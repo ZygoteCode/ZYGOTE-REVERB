@@ -3,6 +3,7 @@
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Core/Smoothing.h"
 #include "DSP/Dynamics/EnvelopeFollower.h"
+#include "DSP/Eq/ParametricEq.h"
 #include "DSP/Filters/Svf.h"
 #include "DSP/Modulation/Lfo.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
@@ -43,18 +44,22 @@ struct DelaySettings
     double duckRangeDb = 0.0, duckThresholdDb = -30.0, duckAttackS = 0.010, duckReleaseS = 0.250;
     // Multi-tap: tap k at tapTime[k] * timeLeft, level and pan (-1 .. 1).
     std::array<double, 4> tapTime { 0.25, 0.5, 0.75, 1.5 }, tapLevel { 0, 0, 0, 0 }, tapPan { -0.5, 0.5, -0.25, 0.25 };
+    // Feedback EQ (v0.3): parametric bands inside the loop, after the cuts and before saturation.
+    ParametricEqSettings feedbackEq;
 };
 
 /** Delay engine (docs/MODULATION.md section 3). Per channel c:
 
         r_c[n]   = read_c(tau_c(n) + wow(n) + flutter(n))            Hermite fractional read
-        f_c[n]   = sat( HP( LP( D_c( r_c ) ) ) )                     feedback path, D = allpass diffuser
+        f_c[n]   = sat( EQ( HP( LP( D_c( r_c ) ) ) ) )               feedback path, D = allpass diffuser
         w_c[n]   = x_c[n] g_in + fb ((1 - k) f_c[n] + k f_{c'}[n])   k = cross-feedback
         y_c[n]   = r_c[n] (1 - duck(n)) + taps
 
     Stability: the one-pole filters and the allpass diffuser have |H| <= 1, the saturation has
     slope <= 1 through the origin, and the 2x2 feedback matrix fb [[1-k, k], [k, 1-k]] has spectral
-    norm fb (k in [0, 1]); with fb < 1 the loop is a contraction. Freeze bypasses filters and
+    norm fb (k in [0, 1]); with fb < 1 the loop is a contraction. The feedback EQ may boost, so the
+    effective feedback is limited to 0.98 / max|EQ HP LP| (feedbackLimit(); loopGainBound() is
+    fb * that maximum): resonant feedback, never a runaway. Freeze bypasses filters, EQ and
     saturation, mutes the input and sets the loop gain to 1 - 1e-6. */
 class DelayEngine
 {
@@ -66,6 +71,11 @@ public:
     void setSettings (const DelaySettings& s) noexcept;
 
     void process (double inL, double inR, double& outL, double& outR) noexcept;
+
+    /** Largest feedback the feedback EQ allows (0.98 without boosts). */
+    [[nodiscard]] double feedbackLimit() const noexcept { return fbLimit; }
+    /** Upper bound of the loop gain (feedback times the path's peak gain); 1 when frozen. */
+    [[nodiscard]] double loopGainBound() const noexcept { return settings.freeze ? 1.0 : settings.feedback * loopPeak; }
 
 private:
     struct Channel
@@ -88,6 +98,9 @@ private:
     double xfade = 1.0, xfadeStep = 0.0, aGlide = 0.0;
     double freezeMix = 0.0, freezeStep = 0.0;
     OnePoleSmoother feedbackGain, crossGain, duckGain;
+    ParametricEq fbEq;
+    ParametricEqSettings cachedEq;
+    double cachedLowCut = -1.0, cachedHighCut = -1.0, loopPeak = 1.0, fbLimit = 0.98;
 };
 
 } // namespace zygote::reverb

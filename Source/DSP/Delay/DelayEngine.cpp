@@ -1,5 +1,7 @@
 #include "DSP/Delay/DelayEngine.h"
 
+#include "DSP/Delay/FeedbackEq.h"
+
 namespace zygote::reverb
 {
 namespace
@@ -15,6 +17,8 @@ namespace
 void DelayEngine::prepare (double sampleRate)
 {
     fs = sampleRate;
+    fbEq.prepare (fs);
+    cachedLowCut = -1.0; // recompute the loop peak for this rate
     for (int c = 0; c < 2; ++c)
     {
         auto& k = ch[(std::size_t) c];
@@ -48,6 +52,7 @@ void DelayEngine::reset() noexcept
         k.diffuser.reset();
         k.fbSample = 0.0;
     }
+    fbEq.reset();
     const double tl = std::clamp (settings.timeLeftS * fs, 1.0, kMaxTimeS * fs);
     const double tr = std::clamp ((settings.mode == DelayMode::Mono ? settings.timeLeftS : settings.timeRightS) * fs, 1.0, kMaxTimeS * fs);
     ch[0].readA = ch[0].readB = ch[0].glideTarget = tl;
@@ -69,6 +74,16 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
     settings.crossFeedback = std::clamp (s.crossFeedback, 0.0, 1.0);
     settings.drive = std::clamp (s.drive, 0.0, 1.0);
     settings.diffusion = std::clamp (s.diffusion, 0.0, 0.8);
+    if (! (s.feedbackEq == cachedEq) || s.lowCutHz != cachedLowCut || s.highCutHz != cachedHighCut)
+    {
+        cachedEq = s.feedbackEq;
+        cachedLowCut = s.lowCutHz;
+        cachedHighCut = s.highCutHz;
+        loopPeak = feedbackLoopPeak (s.feedbackEq, std::clamp (s.lowCutHz, 10.0, 2000.0), std::clamp (s.highCutHz, 500.0, 0.45 * fs), fs);
+        fbLimit = std::min (0.98, 0.98 / std::max (loopPeak, 1.0e-6));
+    }
+    settings.feedback = std::min (settings.feedback, fbLimit);
+    fbEq.setSettings (s.feedbackEq);
 
     for (auto& k : ch)
     {
@@ -168,15 +183,19 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
 
     // Feedback path.
     const double reads[2] = { rL, rR };
-    double fbOut[2];
+    double v[2], fbOut[2];
     for (int c = 0; c < 2; ++c)
     {
         auto& k = ch[(std::size_t) c];
-        double v = (settings.diffusion > 0.0) ? k.diffuser.process (reads[c]) : reads[c];
-        v = k.highCut.process (v);
-        v -= k.lowCut.process (v);
-        v = saturate (v, settings.drive);
-        fbOut[c] = v + freezeMix * (reads[c] - v);
+        double x = (settings.diffusion > 0.0) ? k.diffuser.process (reads[c]) : reads[c];
+        x = k.highCut.process (x);
+        v[c] = x - k.lowCut.process (x);
+    }
+    fbEq.process (v[0], v[1]);
+    for (int c = 0; c < 2; ++c)
+    {
+        const double sat = saturate (v[c], settings.drive);
+        fbOut[c] = sat + freezeMix * (reads[c] - sat);
     }
     const double fb = feedbackGain.next() * (1.0 - freezeMix) + kFreezeGain * freezeMix;
     const double kx = crossGain.next();

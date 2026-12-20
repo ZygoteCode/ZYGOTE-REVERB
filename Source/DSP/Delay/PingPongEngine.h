@@ -2,6 +2,7 @@
 
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Core/Smoothing.h"
+#include "DSP/Eq/ParametricEq.h"
 #include "DSP/Filters/Svf.h"
 #include "DSP/Modulation/Lfo.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
@@ -30,13 +31,16 @@ struct PingPongSettings
     double diffusion = 0.0;      // allpass coefficient per stage
     double modDepthMs = 0.0, modRateHz = 0.5;
     bool freeze = false;
+    // Feedback EQ (v0.3): the same parametric bands on every hop, after the cuts.
+    ParametricEqSettings feedbackEq;
 };
 
 /** Ping-pong delay as a ring of K delay stages (docs/MODULATION.md section 4):
         u_k[n] = fb F_k( r_{k-1}[n] ) + i_k[n],     r_k = read_k(t_k)
         y_L = sum_k l_k r_k,  y_R = sum_k q_k r_k   (stage pans alternate left/right, scaled by width)
     Each hop multiplies by fb, so one trip round the ring has gain fb^K < 1: unconditionally stable
-    (F_k are |H| <= 1 filters/allpasses). Mono compatibility blends the pan law from constant power
+    (F_k are |H| <= 1 filters/allpasses). With a boosting feedback EQ in F_k, fb is limited to
+    0.98 / max|F_k| (feedbackLimit()), so every hop stays a contraction. Mono compatibility blends the pan law from constant power
     (cos/sin) to linear ((1 - p)/2, (1 + p)/2), whose L + R sum is the same for every pan position,
     so repeats keep their relative levels when the mix is folded to mono. */
 class PingPongEngine
@@ -49,6 +53,10 @@ public:
     void reset() noexcept;
     void setSettings (const PingPongSettings& s) noexcept;
     void process (double inL, double inR, double& outL, double& outR) noexcept;
+
+    [[nodiscard]] double feedbackLimit() const noexcept { return fbLimit; }
+    /** Upper bound of the gain of one hop (feedback times the path's peak gain); 1 when frozen. */
+    [[nodiscard]] double loopGainBound() const noexcept { return settings.freeze ? 1.0 : settings.feedback * loopPeak; }
 
 private:
     struct Stage
@@ -67,6 +75,9 @@ private:
     double xfade = 1.0, xfadeStep = 0.0;
     double freezeMix = 0.0, freezeStep = 0.0;
     OnePoleSmoother feedbackGain;
+    std::array<ParametricEq, 2> fbEq; // stage pairs (0,1) and (2,3)
+    ParametricEqSettings cachedEq;
+    double cachedLowCut = -1.0, cachedHighCut = -1.0, loopPeak = 1.0, fbLimit = 0.98;
 };
 
 } // namespace zygote::reverb

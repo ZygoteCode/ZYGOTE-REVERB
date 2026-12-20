@@ -377,3 +377,67 @@ TEST_CASE ("Chorus with eight voices and maximum feedback stays bounded", "[chor
     // Lines settle at x / (1 - fb) = 1.67; the panned sum of 8 voices is at most sqrt(8) times that.
     REQUIRE (peak < 5.0);
 }
+
+TEST_CASE ("Feedback EQ: boosts limit the feedback, cuts shape the repeats, no allocation", "[delay][feedbackeq]")
+{
+    constexpr double fs = 48000.0;
+    DelayEngine d;
+    d.prepare (fs);
+    DelaySettings s;
+    s.timeLeftS = s.timeRightS = 0.05;
+    s.feedback = 0.9;
+    s.lowCutHz = 20.0;
+    s.highCutHz = 20000.0;
+    s.feedbackEq.on = true;
+    s.feedbackEq.bands[0] = { true, EqBandType::Bell, 1000.0, 12.0, 4.0, EqStereoMode::Stereo }; // resonant boost
+    d.setSettings (s);
+    d.reset();
+    REQUIRE (d.feedbackLimit() < 0.30);          // 0.98 / ~4 (+12 dB peak)
+    {
+        DelayEngine plain; // without a feedback EQ the ceiling stays 0.98
+        plain.prepare (fs);
+        DelaySettings ps;
+        ps.feedback = 0.98;
+        plain.setSettings (ps);
+        REQUIRE (plain.feedbackLimit() == 0.98);
+    }
+    REQUIRE (d.loopGainBound() < 0.985);
+    double first = 0.0, last = 0.0;
+    for (int i = 0; i < (int) (8.0 * fs); ++i)
+    {
+        double l = 0.0, r = 0.0;
+        d.process (i == 0 ? 1.0 : 0.0, i == 0 ? 1.0 : 0.0, l, r);
+        REQUIRE (std::isfinite (l));
+        if (i < (int) (0.5 * fs))
+            first += l * l;
+        if (i >= (int) (7.5 * fs))
+            last += l * l;
+    }
+    REQUIRE (last < first); // resonant but decaying
+
+    // Dark feedback: a high-shelf cut keeps the full feedback and shortens the high repeats.
+    PingPongEngine p;
+    p.prepare (fs);
+    PingPongSettings ps;
+    ps.timeS = 0.05;
+    ps.feedback = 0.9;
+    ps.lowCutHz = 20.0;
+    ps.highCutHz = 20000.0;
+    ps.feedbackEq.on = true;
+    ps.feedbackEq.bands[0] = { true, EqBandType::HighShelf, 3000.0, -12.0, 0.707, EqStereoMode::Stereo };
+    p.setSettings (ps);
+    p.reset();
+    REQUIRE (p.feedbackLimit() > 0.97);
+    zygote::test::ScopedAllocationCounter counter;
+    for (int i = 0; i < 20000; ++i)
+    {
+        double l = 0.0, r = 0.0;
+        if (i == 10000)
+        {
+            ps.feedbackEq.bands[1] = { true, EqBandType::Notch, 500.0, 0.0, 3.0, EqStereoMode::Stereo };
+            p.setSettings (ps);
+        }
+        p.process (0.1, -0.1, l, r);
+    }
+    REQUIRE (counter.allocations() == 0);
+}

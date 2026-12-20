@@ -1,5 +1,7 @@
 #include "DSP/Delay/PingPongEngine.h"
 
+#include "DSP/Delay/FeedbackEq.h"
+
 namespace zygote::reverb
 {
 namespace
@@ -13,6 +15,9 @@ namespace
 void PingPongEngine::prepare (double sampleRate)
 {
     fs = sampleRate;
+    for (auto& e : fbEq)
+        e.prepare (fs);
+    cachedLowCut = -1.0;
     for (int k = 0; k < kMaxStages; ++k)
     {
         auto& s = stages[(std::size_t) k];
@@ -43,6 +48,8 @@ void PingPongEngine::reset() noexcept
         s.diffuser.reset();
         s.readA = s.readB;
     }
+    for (auto& e : fbEq)
+        e.reset();
     xfade = 1.0;
     freezeMix = settings.freeze ? 1.0 : 0.0;
     feedbackGain.snapToTarget();
@@ -57,6 +64,17 @@ void PingPongEngine::setSettings (const PingPongSettings& in) noexcept
     settings.asymmetry = std::clamp (in.asymmetry, -0.5, 0.5);
     settings.width = clamp01 (in.width);
     settings.monoCompat = clamp01 (in.monoCompat);
+    if (! (in.feedbackEq == cachedEq) || in.lowCutHz != cachedLowCut || in.highCutHz != cachedHighCut)
+    {
+        cachedEq = in.feedbackEq;
+        cachedLowCut = in.lowCutHz;
+        cachedHighCut = in.highCutHz;
+        loopPeak = feedbackLoopPeak (in.feedbackEq, std::clamp (in.lowCutHz, 10.0, 2000.0), std::clamp (in.highCutHz, 500.0, 0.45 * fs), fs);
+        fbLimit = std::min (0.98, 0.98 / std::max (loopPeak, 1.0e-6));
+    }
+    settings.feedback = std::min (settings.feedback, fbLimit);
+    for (auto& e : fbEq)
+        e.setSettings (in.feedbackEq);
     feedbackGain.setTarget (settings.feedback);
     lfo.setRate (std::clamp (in.modRateHz, 0.05, 5.0));
 
@@ -133,13 +151,23 @@ void PingPongEngine::process (double inL, double inR, double& outL, double& outR
     const double fb = feedbackGain.next() * (1.0 - freezeMix) + kFreezeGain * freezeMix;
     const double inGain = 1.0 - freezeMix;
     const double mono = 0.5 * (inL + inR);
+    std::array<double, kMaxStages> fv {};
     for (int k = 0; k < K; ++k)
     {
         auto& s = stages[(std::size_t) k];
         const double prev = r[(std::size_t) ((k + K - 1) % K)];
         double f = (settings.diffusion > 0.0) ? s.diffuser.process (prev) : prev;
         f = s.highCut.process (f);
-        f -= s.lowCut.process (f);
+        fv[(std::size_t) k] = f - s.lowCut.process (f);
+    }
+    fbEq[0].process (fv[0], fv[1]);
+    if (K > 2)
+        fbEq[1].process (fv[2], fv[3]);
+    for (int k = 0; k < K; ++k)
+    {
+        auto& s = stages[(std::size_t) k];
+        const double prev = r[(std::size_t) ((k + K - 1) % K)];
+        double f = fv[(std::size_t) k];
         f += freezeMix * (prev - f);
 
         double injection = 0.0;
