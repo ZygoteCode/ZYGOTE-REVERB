@@ -35,6 +35,14 @@ int main()
         std::printf ("| `%s` | %s | %s | %s | %s | %s | %s |\n", s.id.c_str(), s.name.c_str(), kinds[(int) s.kind], range.c_str(),
                      def.c_str(), s.unit.c_str(), s.group.c_str());
     }
-    std::printf ("\n%d parameters (%d fixed, %d routing sends).\n", numParameters(), (int) kNumFixed, numParameters() - (int) kNumFixed);
+    int sends = 0, eqs = 0, geqs = 0;
+    for (const auto& s : specs())
+    {
+        sends += s.group == "Routing" && s.id.rfind ("snd_", 0) == 0;
+        eqs += s.group == "EQ";
+        geqs += s.group == "GEQ";
+    }
+    std::printf ("\n%d parameters (%d fixed, %d routing sends, %d parametric EQ, %d graphic EQ).\n", numParameters(), (int) kNumFixed,
+                 sends, eqs, geqs);
     return 0;
 }

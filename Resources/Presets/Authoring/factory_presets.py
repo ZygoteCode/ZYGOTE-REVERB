@@ -11,6 +11,11 @@ spectral transformation) are deliberately left out instead of being imitated. Co
 (v0.2) use only the plug-in's built-in synthetic IRs (velvet-noise recipes, docs/CONVOLUTION_ENGINE.md):
 no recorded or third-party impulse response is referenced or bundled.
 
+v0.3 adds presets built on the EQ system and the intelligent controls (decay EQ, feedback EQ,
+graphic EQ, modulation EQ, ducking with input or sidechain key, transient guard, vocal clarity,
+adaptive damping, frozen modulation); every earlier preset is re-serialised with the new parameters at
+their neutral defaults, so it sounds exactly as before (library version 1.1.0).
+
 Run:  .venv\\Scripts\\python.exe Resources\\Presets\\Authoring\\factory_presets.py
 """
 from __future__ import annotations
@@ -20,11 +25,11 @@ import re
 import shutil
 from pathlib import Path
 
-from presetlib import (CONV_ONLY, EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, chorus, conv, defaults, delay, diffuser, flanger,
-                       out, pingpong, routes, space, validate)
+from presetlib import (CONV_ONLY, EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, band, chorus, clarity, conv, damping, decay_eq, defaults,
+                       delay, diffuser, duck, eq, flanger, geq, guard, modeq, out, pingpong, routes, space, validate)
 
 OUT = ROOT / "Resources" / "Presets" / "Factory"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 LIBRARY: list[dict] = []
 
 
@@ -560,6 +565,197 @@ P("Reversed Cathedral", X, "Velvet Cathedral IR played backwards and cut to 60 %
 P("Convolution Glue Room", M, "Velvet Room IR cut to 40 % with a 200 Hz low cut, at a very low level.", "Mix bus, drum bus.",
   "Subtle shared ambience.", "Keep it low: a static room on a whole mix is easily audible.",
   conv("Velvet Room", length=40, lowcut=200, highcut=12000), CONV_ONLY, out(wet=-24))
+# --- v0.3: EQ system and intelligent controls (docs/EQ.md, docs/SMART.md) ----------------------------
+DLY_ONLY = routes(("in", "dly", 100), ("dly", "out", 100))
+PP_ONLY = routes(("in", "pp", 100), ("pp", "out", 100))
+CHO_ONLY = routes(("in", "cho", 100), ("cho", "out", 100))
+FLA_ONLY = routes(("in", "fla", 100), ("fla", "out", 100))
+
+P("Clear Vocal Plate", V, "Plate whose feed is de-essed and whose low-mids are kept from building up.", "Lead vocals with strong sibilants.",
+  "A smooth plate behind the voice with no hissing esses and no boxy bloom.", "De-essing acts only on what feeds the plate: the dry voice keeps its own sibilants.",
+  space("plate", 50, 1.6, low=1.0, high=0.8, pre=35, diffusion=85, modulation=25, highCross=6000), TAIL_ONLY,
+  clarity(deess=9, deess_freq=5500, mud=4, mud_freq=320), out(wet=-12, lowcut=180, highcut=14000))
+P("Ducked Vocal Hall", V, "Hall whose late field ducks while the singer sings and blooms in the gaps.", "Lead vocals in busy arrangements.",
+  "Words stay clear; the hall opens up at the end of each phrase.", "Ducking follows the input level: adjust the threshold to the track.",
+  space("hall", 70, 2.8, low=1.1, high=0.55, pre=40, diffusion=80, modulation=30), REVERB,
+  duck(9, thresh=-30, attack=5, hold=80, release=350, target="Late"), out(wet=-12, lowcut=180, highcut=9500))
+P("Vocal Clarity Room", V, "Room fed through an input EQ that removes rumble and boxiness before the reverb.", "Vocals recorded in untreated rooms.",
+  "Room tone without low-mid mud.", "The input EQ shapes only what enters the effects, not the dry voice.",
+  space("room", 45, 0.9, low=1.0, high=0.6, pre=15), REVERB, eq("in", band(1, "Low Cut 24", 160), band(3, "Bell", 350, -4, 1.2)),
+  clarity(mud=3), out(wet=-12, highcut=10000))
+P("Air Plate", V, "Plate with a high-shelf lift on the tail and a de-esser on its feed, so the air does not hiss.", "Breathy pop vocals.",
+  "Open, airy top end around the voice.", "The shelf lifts noise and breaths in the tail as well.",
+  space("plate", 45, 1.8, low=1.0, high=0.9, pre=40, diffusion=85), TAIL_ONLY, eq("late", band(7, "High Shelf", 8000, 4)),
+  clarity(deess=8, deess_freq=6500), out(wet=-14, lowcut=250))
+P("Rap Vocal Space", V, "Short, tight ambience that ducks while the rapper speaks.", "Rap and fast spoken vocals.",
+  "Depth between lines without blurring fast words.", "Very short by design: no audible tail.",
+  space("ambience", 35, 0.5, pre=8), REVERB, duck(8, thresh=-28, attack=2, hold=30, release=200, target="Wet"),
+  clarity(deess=6), out(wet=-13, lowcut=220, highcut=9000))
+P("Dark Decay Vocal Hall", V, "Hall whose highs decay faster than its mids (decay EQ), so the tail darkens as it fades.", "Ballad vocals.",
+  "A bright start that mellows naturally, without a dull static EQ.", "Darkening is gradual: the first reflections stay bright.",
+  space("hall", 65, 2.4, low=1.0, high=1.0, pre=35), REVERB, decay_eq({4000: 0.6, 8000: 0.45, 16000: 0.35}),
+  out(wet=-13, lowcut=180))
+P("Sibilance-Safe Bright Plate", V, "Bright plate with strong de-essing on its feed.", "Bright pop vocals.",
+  "Shine without esses splashing into the reverb.", "Strong settings can dull bright consonants in the tail.",
+  space("plate", 50, 1.5, low=0.9, high=0.95, pre=45, highCross=6500), TAIL_ONLY, clarity(deess=12, deess_freq=5000),
+  eq("late", band(7, "High Shelf", 6000, 3)), out(wet=-13, lowcut=250, highcut=16000))
+P("Ballad Hall Guarded", V, "Long hall with a transient guard, so plosives and hard attacks do not splash into the tail.", "Slow vocals, piano ballads.",
+  "Long smooth tail that does not flare on 'p' and 'b' sounds.", "The guard softens the attack of the reverb, not of the dry voice.",
+  space("hall", 80, 3.5, low=1.15, high=0.5, pre=50), REVERB, guard(6, sensitivity=55, recovery=90), clarity(deess=6),
+  out(wet=-14, lowcut=180, highcut=9000))
+
+P("Live Vocal Ducked Slap", S, "Room with a quiet sixteenth-note slap, both ducked under the singing.", "Live and rock vocals.",
+  "Slap and room fill the gaps, not the words.", "The slap is synced to the host tempo.",
+  space("room", 40, 0.8, pre=10), delay("1/16", feedback=10, lowcut=250, highcut=4500),
+  routes(("in", "er", 100), ("in", "late", 100), ("er", "late", 30), ("er", "out", 100), ("late", "out", 100), ("in", "dly", 100), ("dly", "out", 70)),
+  duck(6, thresh=-30, target="Wet"), out(wet=-12))
+P("Choir Clarity Hall", S, "Large hall with the low-mid tamer, so dense choir chords do not muddy the tail.", "Choirs, vocal groups.",
+  "Big hall with clear harmonies.", "The tamer reacts to the tail's own balance: a very bass-heavy choir is cut more.",
+  space("hall", 85, 3.2, low=1.1, high=0.55, pre=30, modulation=25), REVERB, clarity(mud=5, mud_freq=250),
+  out(wet=-11, lowcut=120, highcut=9000))
+P("Spoken Word Room", S, "Small natural room with an input low cut and sibilance control.", "Podcasts, voice-over, audiobooks.",
+  "A believable room around the voice without rumble or hiss.", "Subtle by design.",
+  space("room", 30, 0.45, pre=6), REVERB, eq("in", band(1, "Low Cut 24", 120)), clarity(deess=6),
+  out(wet=-16, lowcut=200, highcut=9000))
+P("Musical Theatre Hall", S, "Stage hall whose late field ducks under the lyrics.", "Musical theatre and cabaret vocals.",
+  "Lyrics stay clear while the hall blooms between lines.", "Late-only ducking keeps the early sense of the stage.",
+  space("hall", 75, 2.2, pre=35), REVERB, duck(6, thresh=-32, release=450, target="Late"), out(wet=-12, lowcut=160, highcut=10000))
+
+P("Drum Room Guarded", R, "Drum room with a transient guard: hits enter the room softer, the room tone stays.", "Drum kits, percussion.",
+  "Punchy drums with a room that does not splash on every hit.", "Stronger guard settings make the room less audible on hits.",
+  space("room", 50, 0.9, pre=5, diffusion=70), REVERB, guard(9, sensitivity=60, recovery=70), out(wet=-10, lowcut=120, highcut=10000))
+P("Tight Room No Boxiness", R, "Room with a static cut at 400 Hz on the tail and adaptive damping on the low-mids.", "Any source in a small room.",
+  "Room ambience without the cardboard-box tone.", "Removes some warmth along with the boxiness.",
+  space("room", 35, 0.7), REVERB, eq("late", band(3, "Bell", 400, -4, 1.4)), damping(5, freq=450, q=1.2), out(wet=-12, lowcut=150))
+P("Wooden Room Warm Decay", R, "Room whose 125-250 Hz octaves ring longer (decay EQ).", "Acoustic instruments, vocals.",
+  "Warm bloom in the low mids, like a wooden room.", "Longer low mids can crowd a dense mix.",
+  space("room", 55, 1.1, low=1.0, high=0.6), REVERB, decay_eq({125: 1.4, 250: 1.3}), out(wet=-12, lowcut=80, highcut=9000))
+
+P("Dark Tail Hall", H, "Hall whose decay shortens step by step above 2 kHz (decay EQ).", "Orchestral and acoustic sources.",
+  "A natural hall tail that darkens as it fades.", "Darkening is in the decay, not in the level: the onset stays bright.",
+  space("hall", 75, 3.0, low=1.0, high=1.0, pre=40), REVERB, decay_eq({2000: 0.85, 4000: 0.65, 8000: 0.45, 16000: 0.3}),
+  out(wet=-12, lowcut=120))
+P("Bright Tail Hall", H, "Hall whose highs last as long as its mids while the lows decay faster.", "Strings, synths, airy vocals.",
+  "An open, shimmering tail without boom.", "Bright tails emphasise sibilance: consider the clarity de-esser.",
+  space("hall", 70, 2.6, low=1.0, high=1.0, pre=30), REVERB, decay_eq({31.5: 0.5, 63: 0.6, 125: 0.8, 4000: 1.1, 8000: 1.1}),
+  out(wet=-12, lowcut=100))
+P("Concert Hall Bass Bloom", H, "Large hall whose lowest octaves ring longer (decay EQ).", "Orchestras, organ, cinematic scores.",
+  "Rich low-end bloom typical of large concert halls.", "Long lows need room in the mix.",
+  space("hall", 85, 2.4, low=1.0, high=0.6, pre=35), REVERB, decay_eq({63: 1.5, 125: 1.4, 250: 1.2}), out(wet=-12, lowcut=40, highcut=10000))
+P("Clean Low Hall", H, "Hall with an input low cut and a decay EQ that shortens everything below 125 Hz.", "Full arrangements, bass-heavy sources.",
+  "A big hall that never rumbles.", "Less low-end weight than a natural hall.",
+  space("hall", 70, 2.5, low=1.0, high=0.6), REVERB, eq("in", band(1, "Low Cut 24", 90)),
+  decay_eq({31.5: 0.5, 63: 0.6, 125: 0.8}), out(wet=-12, highcut=10000))
+
+P("Steel Plate Tamed", PL, "Bright plate with adaptive damping around 3.5 kHz that tames ringing only when it builds up.", "Snare, vocals, guitars.",
+  "Brilliant plate without harsh ring.", "Damping reacts to the tail's balance: very bright sources are cut more often.",
+  space("plate", 55, 2.2, low=1.0, high=0.95, diffusion=80, highCross=7000), TAIL_ONLY, damping(6, freq=3500, q=1.5, sensitivity=60),
+  out(wet=-12, lowcut=200))
+P("Plate Short Lows", PL, "Plate whose low octaves decay quickly (decay EQ).", "Dense mixes, vocals, keys.",
+  "Plate sheen without low-end wash.", "Thin on bass-heavy sources by design.",
+  space("plate", 50, 1.8, low=1.0, high=0.7), TAIL_ONLY, decay_eq({31.5: 0.4, 63: 0.45, 125: 0.6, 250: 0.8}), out(wet=-12, lowcut=60))
+P("Drum Plate Guarded", PL, "Snare plate with a transient guard: the hit feeds the plate softer, the tail stays.", "Snare, toms, claps.",
+  "Plate tail without a splashy front.", "The guard reduces the reverb of the attack, not the attack itself.",
+  space("plate", 45, 1.4, low=1.0, high=0.7, pre=10), TAIL_ONLY, guard(8, sensitivity=55, recovery=60), out(wet=-10, lowcut=200, highcut=11000))
+
+P("Vocal Chamber Clarity", C, "Chamber with clarity de-essing and low-mid taming.", "Vocals, spoken word.",
+  "A dense chamber that keeps consonants clean.", "Clarity stages act on the reverb only.",
+  space("chamber", 50, 1.4, pre=25), REVERB, clarity(deess=7, mud=3), out(wet=-12, lowcut=180, highcut=10000))
+P("Chamber Mid Focus", C, "Chamber shaped by a 10-band graphic EQ on the wet: thin lows, focused mids, soft top.", "Guitars, keys, backing vocals.",
+  "A chamber that sits behind the source in the mids.", "Strong shaping: not a neutral chamber.",
+  space("chamber", 55, 1.5, pre=20), REVERB, geq("out", 10, {31.5: -60, 63: -40, 125: -15, 1000: 20, 2000: 25, 8000: -30, 16000: -50}),
+  out(wet=-12))
+
+P("Frozen Still Pad", A, "Frozen hall tail with the delay-line modulation held as well: a static drone without pitch drift.", "Pads, drones, sound design.",
+  "An infinite, motionless sustain of whatever was playing when frozen.", "Frozen means no decay: switch Freeze off to release it.",
+  space("hall", 90, 8.0, low=1.1, high=0.6, modulation=40, freeze=True), TAIL_ONLY, out(dry=-60, wet=-6, width=130, lowcut=100, highcut=10000),
+  freezeMod=True)
+P("Glacier Decay", A, "Very long cathedral whose highs outlast the lows (decay EQ).", "Ambient pads, piano, textures.",
+  "A cold, glistening tail that keeps its air.", "Long bright tails accumulate: keep the wet level low on busy material.",
+  space("cathedral", 95, 9.0, low=1.0, high=0.8, modulation=45, lines=32), REVERB, decay_eq({31.5: 0.6, 63: 0.7, 4000: 1.3, 8000: 1.4, 16000: 1.2}),
+  out(wet=-10, lowcut=120))
+P("Cinematic Swell Ducked", A, "Huge space ducked by the input, so it swells after each phrase.", "Cinematic leads, vocals, solo instruments.",
+  "A wash that rises in the silences.", "Ducking depth depends on the input level.",
+  space("cathedral", 90, 6.0, modulation=40), REVERB, duck(15, thresh=-35, attack=10, hold=120, release=900, target="Wet"),
+  out(wet=-8, lowcut=120))
+P("Sidechain Pump Hall", A, "Hall ducked by the sidechain input: feed a kick or a rhythm to make the reverb pump.", "Electronic music, pads, vocals.",
+  "Rhythmic pumping of the reverb in time with the key.", "Needs a key on the sidechain input; without one the plug-in input keys the ducking (shown in the Smart panel).",
+  space("hall", 75, 3.0), REVERB, duck(12, thresh=-24, attack=1, hold=20, release=180, source="Sidechain", target="Wet"), out(wet=-9))
+
+P("Ducked Vocal Delay", D, "Quarter-note delay ducked by the input on the whole wet bus.", "Vocals, lead instruments.",
+  "Repeats appear between phrases, not over them.", "Synced to the host tempo.",
+  delay("1/4", feedback=35, lowcut=200, highcut=5000), DLY_ONLY, duck(12, thresh=-30, attack=3, hold=60, release=250, target="Wet"), out(wet=-10))
+P("Telephone Delay", D, "Delay whose feedback EQ thins every repeat a little more (low and high shelves cut, mids lifted).", "Vocals, guitars, effects.",
+  "Repeats that turn into a distant, narrow-band echo.", "The feedback is limited so the loop always stays stable.",
+  delay("1/8D", feedback=45, lowcut=300, highcut=4000), DLY_ONLY,
+  eq("fb", band(1, "Low Shelf", 500, -6), band(2, "Bell", 1500, 3, 1.0), band(3, "High Shelf", 3000, -6)), out(wet=-10))
+P("Resonant Dub Delay", D, "Dark, driven delay with a feedback EQ peak at 800 Hz that colours every repeat.", "Dub, reggae, snare and vocal throws.",
+  "Repeats that resonate more and more as they fade.", "Feedback is capped by the loop's peak gain: the resonance comes from the EQ, not from runaway feedback.",
+  delay("1/4D", feedback=75, lowcut=150, highcut=3500, drive=20), DLY_ONLY, eq("fb", band(2, "Bell", 800, 4, 2.0)), out(wet=-11))
+P("Darkening Repeats", D, "Delay with a high-shelf cut inside the loop: each repeat is darker than the one before.", "Guitars, synths, vocals.",
+  "Natural darkening of the echo trail.", "Long trail at high feedback.",
+  delay("1/4", feedback=60, lowcut=100, highcut=12000), DLY_ONLY, eq("fb", band(3, "High Shelf", 2500, -3)), out(wet=-10))
+P("Kick-Keyed Delay", D, "Dotted-eighth delay ducked by the sidechain.", "Electronic music: synths and vocals over a kick.",
+  "Repeats that breathe with the kick.", "Needs a key on the sidechain input; without one the plug-in input keys the ducking.",
+  delay("1/8D", feedback=45), DLY_ONLY, duck(15, thresh=-24, attack=1, hold=30, release=200, source="Sidechain", target="Wet"), out(wet=-9))
+
+P("Ping Pong Ducked", PP, "Eighth-note ping-pong ducked by the input.", "Vocals, leads.",
+  "Bouncing repeats in the gaps only.", "Synced to the host tempo.",
+  pingpong("1/8", feedback=50), PP_ONLY, duck(12, thresh=-30, release=250, target="Wet"), out(wet=-10))
+P("Ping Pong Thinning", PP, "Ping-pong with a low-shelf cut inside the loop: repeats lose their bass as they bounce.", "Full-range sources, keys.",
+  "Wide repeats that do not build up low end.", "The first repeat is already slightly thinner.",
+  pingpong("1/8D", feedback=55), PP_ONLY, eq("fb", band(1, "Low Shelf", 400, -3)), out(wet=-10))
+
+P("Bass-Safe Chorus", CH, "Chorus whose modulation stops below 200 Hz (modulation EQ).", "Bass guitar, full mixes, synth bass.",
+  "Chorus shimmer on top, steady and in-tune low end.", "The split is phase-coherent but the low band is not chorused at all.",
+  chorus(voices=3, depth=3.0, rate=0.5), modeq(200, 0), CHO_ONLY, out(dry=0, wet=-4))
+P("Steady Low Ensemble", CH, "Six-voice ensemble with a quarter of the modulation below 300 Hz.", "Strings, pads, organs.",
+  "Rich ensemble with a stable foundation.", "Strong effect on solo sources.",
+  chorus(voices=6, delay_ms=16, spread=12, depth=3.5, rate=0.7, randomness=45, feedback=10), modeq(300, 25), CHO_ONLY,
+  out(dry=-2, wet=-3, width=130))
+P("Keys Chorus Clean Lows", CH, "Two-voice triangle chorus with little modulation below 250 Hz.", "Electric piano, clavinet, organ.",
+  "Classic keys chorus without wobbly bass notes.", "Inspired by classic choruses, not a model of one.",
+  chorus(voices=2, delay_ms=11, spread=3, depth=2.8, rate=0.45, shape="Triangle", randomness=5), modeq(250, 20), CHO_ONLY, out(dry=0, wet=-3))
+
+P("Bass-Safe Flanger", F, "Flanger that leaves the band below 250 Hz unflanged.", "Bass, drums, full mixes.",
+  "Jet sweep on top, solid low end.", "Comb filtering above the crossover by design.",
+  flanger(manual=2.5, depth=80, rate=0.2, feedback=40), modeq(250, 0), FLA_ONLY, out(dry=-60, wet=-6))
+P("Drum Bus Flanger", F, "Slow, half-mix flanger with steady lows for drum buses.", "Drum buses, loops.",
+  "Movement on cymbals and snare while the kick stays put.", "Through the whole bus: use sparingly.",
+  flanger(manual=1.5, depth=70, rate=0.1, feedback=30, mix=60), modeq(150, 10), FLA_ONLY, out(dry=-60, wet=-6))
+
+P("Hybrid Hall Clear", HY, "Velvet Hall IR with a tuned FDN tail, de-essed and kept free of low-mid build-up.", "Vocals, acoustic instruments.",
+  "A dense convolution hall that stays clear.", "Clarity stages act on the feed and the wet bus, not on the IR itself.",
+  conv("Velvet Hall", mode="Hybrid"), CONV_ONLY, clarity(deess=6, mud=3), out(wet=-11))
+P("Delay into Ducked Hall", HY, "Quarter-note delay feeding a hall whose late field ducks under the source.", "Vocals, leads.",
+  "Echoes that bloom into a hall in the gaps.", "Synced delay: set the host tempo.",
+  space("hall", 70, 2.5), delay("1/4", feedback=30, lowcut=200, highcut=6000),
+  routes(("in", "dly", 100), ("dly", "out", 70), ("dly", "late", 60), ("in", "er", 100), ("er", "late", 30), ("er", "out", 80), ("late", "out", 100)),
+  duck(9, thresh=-30, target="Late"), out(wet=-11))
+
+P("Acoustic Guitar Clarity", I, "Room with an input low cut and the low-mid tamer.", "Acoustic guitar, mandolin.",
+  "Natural space without body boom.", "Less warmth than the plain acoustic guitar room.",
+  space("room", 45, 1.0, low=1.0), REVERB, eq("in", band(1, "Low Cut 24", 120)), clarity(mud=4, mud_freq=250), out(wet=-12, highcut=10000))
+P("Piano Hall Clean Low-Mids", I, "Piano hall with the low-mid tamer and low modulation.", "Acoustic piano.",
+  "Full piano hall without a woolly left hand.", "Low modulation keeps the pitch stable.",
+  space("hall", 75, 2.2, modulation=10), REVERB, clarity(mud=4, mud_freq=280), out(wet=-12, lowcut=80))
+P("Drum Hall Guarded", I, "Large hall for drums with a strong transient guard.", "Drums, percussion.",
+  "Big drum space whose hits do not flood the hall.", "The hall is quieter on loud hits by design.",
+  space("hall", 70, 2.0, pre=10), REVERB, guard(12, sensitivity=65, recovery=60), out(wet=-12, lowcut=150))
+P("Synth Pad Space Damped", I, "Pad hall with slow adaptive damping in the upper mids.", "Synth pads, strings.",
+  "Lush space that does not get harsh when the pad opens up.", "Slow damping: fast changes pass before it reacts.",
+  space("hall", 80, 4.0, modulation=45), REVERB, damping(6, freq=2000, q=0.8, sensitivity=55, attack=40, release=500), out(wet=-10, lowcut=150))
+
+P("Mix Glue Graphic Ambience", M, "Low-level ambience shaped by a 10-band graphic EQ that removes lows and the top of the wet.", "Mix bus, stems.",
+  "Cohesion without mud or hiss.", "Very subtle.",
+  space("ambience", 45, 0.5), REVERB, geq("out", 10, {31.5: -100, 63: -80, 125: -40, 8000: -30, 16000: -60}), out(wet=-24))
+P("Bus Room Late Duck", M, "Mix-bus room whose late field ducks on loud passages.", "Mix bus, drum bus.",
+  "Room glue that gets out of the way when the mix is loud.", "Ducking follows the bus level: adjust the threshold.",
+  space("room", 45, 0.8), REVERB, duck(6, thresh=-20, release=400, target="Late"), out(wet=-22, lowcut=250, highcut=9000))
+
+P("Resonant Decay Bell", X, "Hall with a parametric decay band at 700 Hz that rings three times longer than the rest.", "Sound design, drones, experimental mixes.",
+  "A tail that sings one note as it fades (the tail analysis finds it).", "Deliberately resonant: not for natural spaces.",
+  space("hall", 70, 2.5), REVERB, decay_eq(b1=(700, 6, 3.0)), out(wet=-10))
 # fmt: on
 
 

@@ -176,7 +176,7 @@ TEST_CASE ("Factory library: valid, uniquely named presets in every category", "
             REQUIRE (info.intendedResult.isNotEmpty());
             REQUIRE (info.limitations.isNotEmpty());
         }
-    REQUIRE (factory >= 200);
+    REQUIRE (factory >= 250);
     REQUIRE (categories.size() == 15);
 }
 

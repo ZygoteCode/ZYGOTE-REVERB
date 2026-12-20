@@ -80,13 +80,16 @@ def main() -> None:
              "- I preset di convoluzione (v0.2) usano solo le IR sintetiche incorporate (ricette velvet noise generate",
              "  dal plug-in): nessuna IR registrata o di terzi è referenziata o distribuita. Il test d'integrazione",
              "  attende la costruzione dell'IR prima del rendering.",
+             "- I preset della v0.3 usano il sistema EQ (decay EQ, feedback EQ, EQ grafici e parametrici, modulation",
+             "  EQ) e i controlli intelligenti. I preset con ducking da sidechain sono misurati senza chiave: il",
+             "  ducking ripiega sull'ingresso, come nel plug-in quando nessun sidechain è collegato.",
              "- Le colonne T30/EDT sotto sono misurate su questa build (impulso, solo wet, freeze disattivato per la",
              "  misura). Per i preset di delay, chorus e flanger senza coda riverberante le misure non sono",
              "  significative e sono omesse. Per le IR non esponenziali (gated, reverse, nonlinear, bloom) T30/EDT",
              "  descrivono la curva di Schroeder misurata, non un decadimento esponenziale.", "",
-             f"**{len(presets)} preset** in {len(by_cat)} categorie. Obiettivo della specifica: 250 preset originali;",
-             "le voci che richiedono elaborazioni non ancora implementate (reverse delay, shimmer con pitch shift, granulare,",
-             "trasformazioni spettrali) arriveranno con quelle funzioni, non come imitazioni.", ""]
+             f"**{len(presets)} preset** in {len(by_cat)} categorie (obiettivo della specifica: 250 preset originali).",
+             "Le voci che richiedono elaborazioni non ancora implementate (reverse delay, shimmer con pitch shift,",
+             "granulare, trasformazioni spettrali) arriveranno con quelle funzioni, non come imitazioni.", ""]
     for cat in by_cat:
         lines += [f"## {cat} ({len(by_cat[cat])})", "", "| Preset | Descrizione | Uso | Algoritmo | T60 impostato | T30 misurato | EDT | Routing |",
                   "|---|---|---|---|---|---|---|---|"]

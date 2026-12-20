@@ -161,3 +161,77 @@ def conv(source: str = "Velvet Hall", mode: str = "Convolution", level: float = 
 
 
 CONV_ONLY = routes(("in", "conv", 100), ("conv", "out", 100))
+
+
+# --- v0.3: EQ system and intelligent controls (docs/EQ.md, docs/SMART.md) ---------------------------
+EQ_SLOTS = {"in": "In", "er": "Er", "late": "Late", "dly": "Dly", "out": "Out", "fb": "Fb"}
+ISO = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
+       3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000]
+OCTAVES = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+GEQ_SIZES = {10: "10 Bands", 15: "15 Bands", 31: "31 Bands"}
+
+
+def band(n: int, kind: str, freq: float, gain: float = 0.0, q: float | None = None, stereo: str = "Stereo") -> dict:
+    """One parametric band (n = 1 .. 8, feedback EQ 1 .. 3). Q defaults to 1 for bell, notch and
+    band pass, 0.707 otherwise, so a band whose default type differs never inherits a wrong Q."""
+    if q is None:
+        q = 1.0 if kind in ("Bell", "Notch", "Band Pass") else 0.707
+    return {"n": n, "type": kind, "freq": float(freq), "gain": float(gain), "q": float(q), "stereo": stereo}
+
+
+def eq(slot: str, *bands: dict) -> dict:
+    sid = "eq" + EQ_SLOTS[slot]
+    p = {sid + "On": True}
+    for b in bands:
+        base = f"{sid}B{b['n']}"
+        p.update({base + "On": True, base + "Type": b["type"], base + "Freq": b["freq"], base + "Gain": b["gain"],
+                  base + "Q": b["q"], base + "Stereo": b["stereo"]})
+    return p
+
+
+def geq(slot: str, size: int, sliders: dict, rng: str = "12 dB", stereo: str = "Stereo") -> dict:
+    """Graphic EQ: sliders {ISO frequency: percent of the range}; only the slots of the chosen grid."""
+    sid = "geq" + {"in": "In", "out": "Out"}[slot]
+    p = {sid + "Bands": GEQ_SIZES[size], sid + "Range": rng, sid + "Stereo": stereo}
+    for f, percent in sliders.items():
+        i = ISO.index(f)
+        used = (i % 3 == 2) if size == 10 else ((i % 2 == 1 and i < 30) if size == 15 else True)
+        if not used:
+            raise ValueError(f"{f} Hz is not a slot of the {size}-band grid")
+        p[f"{sid}S{i + 1:02d}"] = float(percent)
+    return p
+
+
+def decay_eq(scales: dict | None = None, b1: tuple | None = None, b2: tuple | None = None) -> dict:
+    """Decay EQ: octave T60 multipliers {centre: x} and parametric decay bands (freq, q, x)."""
+    p = {}
+    for f, x in (scales or {}).items():
+        p[f"decEq{OCTAVES.index(f) + 1:02d}"] = float(x)
+    for i, b in enumerate((b1, b2)):
+        if b is not None:
+            f, q, x = b
+            p.update({f"decB{i + 1}On": True, f"decB{i + 1}Freq": float(f), f"decB{i + 1}Q": float(q), f"decB{i + 1}Scale": float(x)})
+    return p
+
+
+def duck(rng: float, thresh: float = -24.0, attack: float = 5.0, hold: float = 50.0, release: float = 300.0,
+         source: str = "Input", target: str = "Late") -> dict:
+    return {"duckRange": rng, "duckThresh": thresh, "duckAttack": attack, "duckHold": hold, "duckRelease": release,
+            "duckSource": source, "duckTarget": target}
+
+
+def guard(amount: float, sensitivity: float = 50.0, recovery: float = 80.0) -> dict:
+    return {"tgAmount": amount, "tgSensitivity": sensitivity, "tgRecovery": recovery}
+
+
+def clarity(deess: float = 0.0, deess_freq: float = 6000.0, mud: float = 0.0, mud_freq: float = 300.0) -> dict:
+    return {"clrDeEss": deess, "clrDeEssFreq": deess_freq, "clrMud": mud, "clrMudFreq": mud_freq}
+
+
+def damping(depth: float, freq: float = 2500.0, q: float = 1.0, sensitivity: float = 50.0, attack: float = 20.0,
+            release: float = 300.0) -> dict:
+    return {"adDepth": depth, "adFreq": freq, "adQ": q, "adSensitivity": sensitivity, "adAttack": attack, "adRelease": release}
+
+
+def modeq(crossover: float = 300.0, low_depth: float = 100.0) -> dict:
+    return {"modXover": crossover, "modLowDepth": low_depth}
