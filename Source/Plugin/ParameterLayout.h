@@ -1,0 +1,37 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "DSP/Engine/ParameterSpecs.h"
+
+#include <array>
+
+namespace zygote::reverb::plugin
+{
+/** Version of the saved state layout (stored as an attribute to migrate old sessions). */
+inline constexpr int kStateVersion = 1;
+
+/** Upper bound of the parameter count (fixed table + sends), for allocation-free snapshots. */
+inline constexpr int kMaxParameters = 256;
+
+/** Session-level settings that presets neither store nor apply: bypass and the two safety
+    stages (a preset must never switch the Cycle Guard or the output protection off). */
+bool isExcludedFromPresets (const juce::String& parameterId);
+
+/** JUCE parameters built from the JUCE-free specification table (Source/DSP/Engine/ParameterSpecs). */
+juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+/** Cached raw-value pointers; read() copies every plain value into a fixed array (RT-safe). */
+class ParameterReader
+{
+public:
+    explicit ParameterReader (juce::AudioProcessorValueTreeState& state);
+    void read (std::array<float, kMaxParameters>& out) const noexcept;
+    [[nodiscard]] int size() const noexcept { return count; }
+
+private:
+    std::array<std::atomic<float>*, kMaxParameters> raw {};
+    int count = 0;
+};
+
+} // namespace zygote::reverb::plugin

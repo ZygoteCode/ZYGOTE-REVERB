@@ -1,0 +1,106 @@
+#include "Plugin/ParameterLayout.h"
+
+namespace zygote::reverb::plugin
+{
+namespace
+{
+    juce::String formatValue (float v, const std::string& unit)
+    {
+        if (unit == "dB")
+            return (v <= -59.95f ? juce::String ("-inf") : juce::String (v, 1)) + " dB";
+        if (unit == "Hz")
+        {
+            if (v >= 1000.0f)
+                return juce::String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz";
+            return (v < 10.0f ? juce::String (v, 2) : (v < 100.0f ? juce::String (v, 1) : juce::String (juce::roundToInt (v)))) + " Hz";
+        }
+        if (unit == "ms")
+            return v < 10.0f ? juce::String (v, 2) + " ms" : (v < 100.0f ? juce::String (v, 1) + " ms" : juce::String (juce::roundToInt (v)) + " ms");
+        if (unit == "s")
+            return juce::String (v, v < 10.0f ? 2 : 1) + " s";
+        if (unit == "%")
+            return juce::String (juce::roundToInt (v)) + " %";
+        if (unit == "x")
+            return juce::String (v, 2) + "x";
+        if (unit == "deg")
+            return juce::String (juce::roundToInt (v)) + juce::String::fromUTF8 (" \xc2\xb0");
+        return juce::String (v, 2);
+    }
+
+    float parseValue (const juce::String& text)
+    {
+        const auto t = text.trim();
+        float v = t.getFloatValue();
+        if (t.containsIgnoreCase ("khz"))
+            v *= 1000.0f;
+        if (t.containsIgnoreCase ("-inf"))
+            v = -60.0f;
+        return v;
+    }
+} // namespace
+
+bool isExcludedFromPresets (const juce::String& id)
+{
+    return id == "bypass" || id == "cycleGuard" || id == "protection";
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    for (const auto& s : params::specs())
+    {
+        const juce::ParameterID pid { juce::String (s.id), 1 };
+        const juce::String name (s.name);
+        switch (s.kind)
+        {
+            case params::Kind::Float:
+            {
+                juce::NormalisableRange<float> range (s.min, s.max);
+                if (s.skewCentre > s.min && s.skewCentre < s.max)
+                    range.setSkewForCentre (s.skewCentre);
+                const std::string unit = s.unit;
+                layout.add (std::make_unique<juce::AudioParameterFloat> (
+                    pid, name, range, s.def,
+                    juce::AudioParameterFloatAttributes()
+                        .withLabel (juce::String (unit))
+                        .withStringFromValueFunction ([unit] (float v, int) { return formatValue (v, unit); })
+                        .withValueFromStringFunction ([] (const juce::String& t) { return parseValue (t); })));
+                break;
+            }
+            case params::Kind::Bool:
+                layout.add (std::make_unique<juce::AudioParameterBool> (pid, name, s.def >= 0.5f));
+                break;
+            case params::Kind::Choice:
+            {
+                juce::StringArray choices;
+                for (const auto& c : s.choices)
+                    choices.add (juce::String (c));
+                layout.add (std::make_unique<juce::AudioParameterChoice> (pid, name, choices, (int) s.def));
+                break;
+            }
+            case params::Kind::Int:
+                layout.add (std::make_unique<juce::AudioParameterInt> (pid, name, (int) s.min, (int) s.max, (int) s.def));
+                break;
+        }
+    }
+    return layout;
+}
+
+ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& state)
+{
+    const auto& table = params::specs();
+    count = std::min ((int) table.size(), kMaxParameters);
+    for (int i = 0; i < count; ++i)
+    {
+        raw[(std::size_t) i] = state.getRawParameterValue (juce::String (table[(std::size_t) i].id));
+        jassert (raw[(std::size_t) i] != nullptr);
+    }
+}
+
+void ParameterReader::read (std::array<float, kMaxParameters>& out) const noexcept
+{
+    for (int i = 0; i < count; ++i)
+        out[(std::size_t) i] = raw[(std::size_t) i]->load (std::memory_order_relaxed);
+}
+
+} // namespace zygote::reverb::plugin

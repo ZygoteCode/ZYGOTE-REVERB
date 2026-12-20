@@ -1,0 +1,79 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "GUI/Controls.h"
+#include "GUI/Displays.h"
+#include "GUI/Meters.h"
+#include "GUI/Panels.h"
+#include "GUI/PresetBar.h"
+#include "GUI/ZygoteLookAndFeel.h"
+#include "Plugin/ParameterLayout.h"
+
+namespace zygote::reverb::plugin
+{
+class ZygoteReverbProcessor;
+
+/** ZYGOTE REVERB editor ("spatial workstation"): header with presets, algorithm selector,
+    analysis displays (decay, early reflections, routing graph), meters and output controls, and
+    one panel per module of ZUSTE plus the ZUEIM routing matrix. All analysis shown is derived
+    from the same parameter-to-engine mapping the audio thread uses. */
+class ZygoteReverbEditor final : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit ZygoteReverbEditor (ZygoteReverbProcessor& processor);
+    ~ZygoteReverbEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    /** Selects the analysis display (0 decay, 1 early, 2 graph) and the module panel (tab order). */
+    void showView (int display, int panel)
+    {
+        showDisplay (display);
+        showPanel (panel);
+    }
+    /** Pulls meters and the display model from the processor now (tools and tests). */
+    void refreshNow() { timerCallback(); refreshModel (true); }
+
+private:
+    void timerCallback() override;
+    void refreshModel (bool force);
+    void showDisplay (int index);
+    void showPanel (int index);
+
+    ZygoteReverbProcessor& processor;
+    ui::ZygoteLookAndFeel lookAndFeel;
+    juce::TooltipWindow tooltips { this, 600 };
+
+    ui::PresetBar presetBar;
+    ui::SegmentedSelector algorithmSelector;
+    ui::ChoiceBox densityBox;
+    ui::Toggle freezeToggle, bypassToggle;
+
+    juce::OwnedArray<juce::TextButton> displayTabs;
+    ui::DecayDisplay decayDisplay;
+    ui::EarlyDisplay earlyDisplay;
+    ui::GraphDisplay graphDisplay;
+    int currentDisplay = 0;
+
+    ui::LevelMeter inMeter { "IN", ui::LevelMeter::Kind::Level }, outMeter { "OUT", ui::LevelMeter::Kind::Level },
+        wetMeter { "WET", ui::LevelMeter::Kind::Level };
+    ui::Knob dryKnob, wetKnob, widthKnob, outputKnob;
+    ui::Toggle protectionToggle;
+    juce::Label statusLabel;
+
+    juce::OwnedArray<juce::TextButton> panelTabs;
+    juce::OwnedArray<juce::Component> panels;
+    int currentPanel = 0;
+
+    juce::Rectangle<int> headerArea, mainArea;
+    std::array<float, kMaxParameters> lastValues {};
+    bool haveValues = false;
+    int ticks = 0;
+    ui::DisplayModel model;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteReverbEditor)
+};
+
+} // namespace zygote::reverb::plugin

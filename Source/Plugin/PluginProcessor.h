@@ -1,0 +1,104 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "DSP/Engine/ParameterMapping.h"
+#include "DSP/Engine/ZusteEngine.h"
+#include "Plugin/ParameterLayout.h"
+#include "Presets/PresetManager.h"
+
+namespace zygote::reverb::plugin
+{
+/** Lock-free values published by the audio thread once per block and read by the GUI.
+    Peaks are maxima since the last GUI read (raise with compare-exchange, take with exchange),
+    so no short event is lost whatever the host block size. Other fields hold the latest value. */
+struct MeterState
+{
+    std::atomic<float> inputPeak[2] {}, outputPeak[2] {}, wetPeak[2] {};
+    std::atomic<float> guardReductionDb {}, protectionReductionDb {};
+    std::atomic<float> wetCorrelation { 1.0f };
+    std::atomic<int> stabilityStatus { 0 };   // StabilityReport::Status
+    std::atomic<float> gainBound {}, marginDb {};
+    std::atomic<int> cycleMask { 0 };         // bit n: node n lies on a feedback cycle
+    std::atomic<int> numInputChannels { 2 };
+
+    static void raise (std::atomic<float>& a, float v) noexcept
+    {
+        float current = a.load (std::memory_order_relaxed);
+        while (v > current && ! a.compare_exchange_weak (current, v, std::memory_order_relaxed)) {}
+    }
+    static float take (std::atomic<float>& a) noexcept { return a.exchange (0.0f, std::memory_order_relaxed); }
+};
+
+/** ZYGOTE REVERB audio processor (JUCE side). All signal processing lives in the JUCE-independent
+    zygote_reverb_dsp library; this class adapts host callbacks, parameters, tempo, state and
+    meters to it. Latency: 0 samples. */
+class ZygoteReverbProcessor final : public juce::AudioProcessor
+{
+public:
+    ZygoteReverbProcessor();
+    ~ZygoteReverbProcessor() override;
+
+    void prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock) override;
+    void releaseResources() override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+    using AudioProcessor::processBlockBypassed;
+
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override;
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override;
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    juce::AudioProcessorParameter* getBypassParameter() const override;
+
+    juce::AudioProcessorValueTreeState& getValueTreeState() noexcept { return state; }
+    MeterState& getMeters() noexcept { return meters; }
+
+    /** Message thread: current plain parameter values in specs() order. */
+    void readParameters (std::array<float, kMaxParameters>& out) const noexcept { reader.read (out); }
+    /** Message thread: tempo used for synchronised times (last value seen by the audio thread). */
+    double getLastTempo() const noexcept { return lastTempo.load (std::memory_order_relaxed); }
+    double getCurrentSampleRate() const noexcept { return currentSampleRate.load (std::memory_order_relaxed); }
+
+    /** Created on first use, on the message thread (it reads preset files). */
+    presets::PresetManager& getPresetManager();
+
+protected:
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+
+private:
+    juce::AudioProcessorEditor* createEditor() override;
+    void publishMeters() noexcept;
+
+    juce::AudioProcessorValueTreeState state;
+    ParameterReader reader;
+    ZusteEngine engine;
+    MeterState meters;
+    std::array<float, kMaxParameters> snapshot {};
+    juce::AudioParameterBool* bypassParameter = nullptr;
+    std::unique_ptr<presets::PresetManager> presetManager;
+
+    // Soft bypass (20 ms crossfade) with a pre-allocated dry copy.
+    juce::AudioBuffer<float> dryCopy;
+    double bypassMix = 0.0, bypassStep = 0.0;
+    bool engineIdle = false;
+
+    std::atomic<double> lastTempo { 120.0 }, currentSampleRate { 48000.0 };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteReverbProcessor)
+};
+
+} // namespace zygote::reverb::plugin

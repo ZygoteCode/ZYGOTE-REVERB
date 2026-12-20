@@ -1,0 +1,261 @@
+#include "Plugin/PluginEditor.h"
+
+#include "Plugin/PluginProcessor.h"
+
+namespace zygote::reverb::plugin
+{
+namespace c = zygote::ui::colours;
+
+namespace
+{
+    const char* const kAlgorithmHelp[] = {
+        "Room: small to large rooms, dense early reflections, short to medium decays.",
+        "Chamber: hard-walled echo chamber, strong early reflections, smooth medium decays.",
+        "Hall: concert-hall proportions, later early reflections, long smooth tails.",
+        "Cathedral: very large volumes, sparse early field, very long tails (32 lines when needed).",
+        "Plate: no room reflections, very fast echo build-up from dense short lines.",
+        "Ambience: very small spaces, early reflections dominate, short tails.",
+    };
+} // namespace
+
+ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
+    : AudioProcessorEditor (p),
+      processor (p),
+      presetBar (p.getPresetManager(), p.getValueTreeState()),
+      algorithmSelector (p.getValueTreeState(), "algorithm", "Algorithm",
+                         [] (int i, const juce::String&) { return juce::String (kAlgorithmHelp[juce::jlimit (0, 5, i)]); }),
+      densityBox (p.getValueTreeState(), "quality", "Density", ui::parameterTooltip ("quality", "Density")),
+      freezeToggle (p.getValueTreeState(), "freeze", "FREEZE", ui::parameterTooltip ("freeze", "Freeze")),
+      bypassToggle (p.getValueTreeState(), "bypass", "BYPASS", "Bypasses the whole plug-in (20 ms crossfade)."),
+      dryKnob (p.getValueTreeState(), "dry", "Dry", c::input, "Level of the unprocessed signal."),
+      wetKnob (p.getValueTreeState(), "wet", "Wet", c::accent, "Level of the wet bus (every route sent to the output)."),
+      widthKnob (p.getValueTreeState(), "width", "Width", c::accent, ui::parameterTooltip ("width", "Width")),
+      outputKnob (p.getValueTreeState(), "outputGain", "Output", c::input, "Final output gain."),
+      protectionToggle (p.getValueTreeState(), "protection", "PROTECTION", ui::parameterTooltip ("protection", "Output protection"))
+{
+    auto& state = p.getValueTreeState();
+    for (auto* comp : std::initializer_list<juce::Component*> { &presetBar, &algorithmSelector, &densityBox, &freezeToggle, &bypassToggle,
+                                                                &decayDisplay, &earlyDisplay, &graphDisplay, &inMeter, &outMeter, &wetMeter,
+                                                                &dryKnob, &wetKnob, &widthKnob, &outputKnob, &protectionToggle, &statusLabel })
+        addAndMakeVisible (comp);
+
+    statusLabel.setFont (ui::font (11.5f));
+    statusLabel.setColour (juce::Label::textColourId, c::textSecondary);
+    statusLabel.setJustificationType (juce::Justification::topLeft);
+
+    const char* displayNames[] = { "DECAY", "EARLY", "GRAPH" };
+    for (int i = 0; i < 3; ++i)
+    {
+        auto* b = displayTabs.add (new juce::TextButton (displayNames[i]));
+        b->setClickingTogglesState (false);
+        b->onClick = [this, i] { showDisplay (i); };
+        addAndMakeVisible (b);
+    }
+
+    struct PanelDef
+    {
+        const char* tab;
+        const char* group;
+        juce::Colour colour;
+    };
+    const PanelDef defs[] = { { "REVERB", "Reverb", c::late },      { "EARLY", "Early", c::early },      { "DELAY", "Delay", c::delay },
+                              { "PING-PONG", "PingPong", c::pingPong }, { "CHORUS", "Chorus", c::chorus }, { "FLANGER", "Flanger", c::flanger },
+                              { "DIFFUSER", "Diffusion", c::diffusion }, { "ROUTING", "Routing", c::accent }, { "OUTPUT", "Output", c::input } };
+    for (int i = 0; i < (int) std::size (defs); ++i)
+    {
+        auto* b = panelTabs.add (new juce::TextButton (defs[i].tab));
+        b->setClickingTogglesState (false);
+        b->setColour (juce::TextButton::buttonOnColourId, defs[i].colour.withAlpha (0.35f));
+        b->onClick = [this, i] { showPanel (i); };
+        addAndMakeVisible (b);
+        juce::Component* panel = nullptr;
+        if (juce::String (defs[i].group) == "Routing")
+            panel = new ui::RoutingPanel (state);
+        else if (juce::String (defs[i].group) == "Reverb")
+            panel = new ui::ModulePanel (state, "Reverb", defs[i].colour, { "algorithm", "quality", "freeze" });
+        else if (juce::String (defs[i].group) == "Output")
+            panel = new ui::ModulePanel (state, "Output", defs[i].colour, { "dry", "wet", "width", "outputGain", "bypass", "protection" });
+        else
+            panel = new ui::ModulePanel (state, defs[i].group, defs[i].colour);
+        panels.add (panel);
+        addChildComponent (panel);
+    }
+
+    // Look-and-feel after the children exist, so every child picks it up.
+    setLookAndFeel (&lookAndFeel);
+    showDisplay (0);
+    showPanel (0);
+    setSize (1200, 800);
+    refreshModel (true);
+    startTimerHz (30);
+}
+
+ZygoteReverbEditor::~ZygoteReverbEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+void ZygoteReverbEditor::showDisplay (int index)
+{
+    currentDisplay = index;
+    decayDisplay.setVisible (index == 0);
+    earlyDisplay.setVisible (index == 1);
+    graphDisplay.setVisible (index == 2);
+    for (int i = 0; i < displayTabs.size(); ++i)
+        displayTabs[i]->setToggleState (i == index, juce::dontSendNotification);
+}
+
+void ZygoteReverbEditor::showPanel (int index)
+{
+    currentPanel = index;
+    for (int i = 0; i < panels.size(); ++i)
+    {
+        panels[i]->setVisible (i == index);
+        panelTabs[i]->setToggleState (i == index, juce::dontSendNotification);
+    }
+}
+
+void ZygoteReverbEditor::refreshModel (bool force)
+{
+    std::array<float, kMaxParameters> v {};
+    processor.readParameters (v);
+    auto& meters = processor.getMeters();
+    const int status = meters.stabilityStatus.load (std::memory_order_relaxed);
+    const int mask = meters.cycleMask.load (std::memory_order_relaxed);
+    const bool changed = force || ! haveValues || v != lastValues || status != model.stabilityStatus || mask != model.cycleMask;
+    if (! changed)
+        return;
+    lastValues = v;
+    haveValues = true;
+
+    reverb::SpaceModel space;
+    const double fs = processor.getCurrentSampleRate();
+    model.settings = params::mapToEngine (v.data(), processor.getLastTempo(), fs, space);
+    model.pattern = reverb::computeImageSources (model.settings.early.room);
+    model.sampleRate = fs;
+    model.mixingTimeS = space.mixingTimeS;
+    model.stabilityStatus = status;
+    model.cycleMask = mask;
+    model.gainBound = meters.gainBound.load (std::memory_order_relaxed);
+    model.marginDb = meters.marginDb.load (std::memory_order_relaxed);
+    decayDisplay.setModel (model);
+    earlyDisplay.setModel (model);
+    graphDisplay.setModel (model);
+}
+
+void ZygoteReverbEditor::timerCallback()
+{
+    auto& m = processor.getMeters();
+    const float dt = 1.0f / 30.0f;
+    const int inCh = m.numInputChannels.load (std::memory_order_relaxed);
+    inMeter.push (MeterState::take (m.inputPeak[0]), MeterState::take (m.inputPeak[1]),
+                  inCh, dt);
+    outMeter.push (MeterState::take (m.outputPeak[0]), MeterState::take (m.outputPeak[1]),
+                   2, dt);
+    wetMeter.push (MeterState::take (m.wetPeak[0]), MeterState::take (m.wetPeak[1]), 2, dt);
+
+    if (++ticks % 3 == 0)
+    {
+        refreshModel (false);
+        presetBar.update();
+        const float guard = MeterState::take (m.guardReductionDb);
+        const float protect = MeterState::take (m.protectionReductionDb);
+        model.guardReductionDb = guard;
+        juce::String s;
+        s << "Correlation (wet): " << juce::String (m.wetCorrelation.load (std::memory_order_relaxed), 2) << "\n";
+        s << "Latency: 0 samples\n";
+        s << "Tempo: " << juce::String (processor.getLastTempo(), 1) << " BPM\n";
+        s << "Cycle Guard: " << (guard > 0.05f ? "active -" + juce::String (guard, 1) + " dB" : juce::String ("idle")) << "\n";
+        s << "Protection: " << (protect > 0.05f ? "active -" + juce::String (protect, 1) + " dB" : juce::String ("idle"));
+        statusLabel.setText (s, juce::dontSendNotification);
+        if (guard > 0.05f && currentDisplay == 2)
+            graphDisplay.setModel (model);
+    }
+}
+
+void ZygoteReverbEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (c::background);
+    juce::ColourGradient vignette (juce::Colour (0xff1b1e23), (float) getWidth() * 0.5f, 0.0f, c::background, (float) getWidth() * 0.5f,
+                                   (float) getHeight(), false);
+    g.setGradientFill (vignette);
+    g.fillRect (getLocalBounds());
+
+    auto h = headerArea.toFloat();
+    g.setColour (c::textPrimary);
+    g.setFont (ui::displayFont (h.getHeight() * 0.46f));
+    g.drawText ("ZYGOTE REVERB", h.withTrimmedLeft (18.0f), juce::Justification::centredLeft);
+    const float titleW = juce::GlyphArrangement::getStringWidth (ui::displayFont (h.getHeight() * 0.46f), "ZYGOTE REVERB");
+    g.setColour (c::textMuted);
+    g.setFont (ui::font (h.getHeight() * 0.21f, true));
+    g.drawText (juce::String (juce::CharPointer_UTF8 ("SPATIAL & TEMPORAL ENGINE  \xc2\xb7  ZUSTE")), h.withTrimmedLeft (30.0f + titleW),
+                juce::Justification::centredLeft);
+    g.setColour (c::panelEdge);
+    g.drawHorizontalLine (headerArea.getBottom(), 0.0f, (float) getWidth());
+
+    ui::drawPanel (g, mainArea.toFloat());
+}
+
+void ZygoteReverbEditor::resized()
+{
+    auto r = getLocalBounds();
+    headerArea = r.removeFromTop (56);
+    {
+        auto h = headerArea.reduced (12, 12);
+        bypassToggle.setBounds (h.removeFromRight (96));
+        h.removeFromRight (12);
+        presetBar.setBounds (h.removeFromRight (520));
+    }
+    r.reduce (12, 8);
+
+    auto selectorRow = r.removeFromTop (34);
+    freezeToggle.setBounds (selectorRow.removeFromRight (96).reduced (0, 4));
+    selectorRow.removeFromRight (10);
+    densityBox.setBounds (selectorRow.removeFromRight (190));
+    selectorRow.removeFromRight (16);
+    algorithmSelector.setBounds (selectorRow);
+    r.removeFromTop (8);
+
+    mainArea = r.removeFromTop (350);
+    auto m = mainArea.reduced (8);
+    auto meters = m.removeFromLeft (120);
+    const int mw = meters.getWidth() / 3;
+    inMeter.setBounds (meters.removeFromLeft (mw).reduced (2, 0));
+    wetMeter.setBounds (meters.removeFromLeft (mw).reduced (2, 0));
+    outMeter.setBounds (meters.reduced (2, 0));
+    m.removeFromLeft (8);
+
+    auto right = m.removeFromRight (250);
+    auto knobs = right.removeFromTop (220);
+    const int kw = knobs.getWidth() / 2, kh = knobs.getHeight() / 2;
+    dryKnob.setBounds (knobs.getX(), knobs.getY(), kw, kh);
+    wetKnob.setBounds (knobs.getX() + kw, knobs.getY(), kw, kh);
+    widthKnob.setBounds (knobs.getX(), knobs.getY() + kh, kw, kh);
+    outputKnob.setBounds (knobs.getX() + kw, knobs.getY() + kh, kw, kh);
+    right.removeFromTop (6);
+    protectionToggle.setBounds (right.removeFromTop (24));
+    right.removeFromTop (4);
+    statusLabel.setBounds (right);
+    m.removeFromRight (8);
+
+    auto tabs = m.removeFromTop (26);
+    const int tw = 90;
+    for (int i = 0; i < displayTabs.size(); ++i)
+        displayTabs[i]->setBounds (tabs.getX() + i * (tw + 6), tabs.getY(), tw, tabs.getHeight());
+    m.removeFromTop (4);
+    decayDisplay.setBounds (m);
+    earlyDisplay.setBounds (m);
+    graphDisplay.setBounds (m);
+
+    r.removeFromTop (10);
+    auto tabRow = r.removeFromTop (28);
+    const int ptw = tabRow.getWidth() / juce::jmax (1, panelTabs.size());
+    for (int i = 0; i < panelTabs.size(); ++i)
+        panelTabs[i]->setBounds (tabRow.getX() + i * ptw, tabRow.getY(), ptw - 4, tabRow.getHeight());
+    r.removeFromTop (6);
+    for (auto* panel : panels)
+        panel->setBounds (r);
+}
+
+} // namespace zygote::reverb::plugin

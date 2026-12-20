@@ -1,0 +1,234 @@
+#include "GUI/Panels.h"
+
+#include "DSP/Engine/ParameterSpecs.h"
+#include "DSP/Routing/InteractionMatrix.h"
+
+#include <map>
+
+namespace zygote::ui
+{
+namespace params = zygote::reverb::params;
+
+juce::String parameterTooltip (const juce::String& id, const juce::String& fallback)
+{
+    static const std::map<juce::String, juce::String> help {
+        { "size", "Size of the space: scales the late-network delay lines and the early-reflection room." },
+        { "decay", "Mid-band decay time T60 of the late tail (60 dB of decay)." },
+        { "lowDecay", "Decay time below the low crossover, as a multiple of the mid decay (decay EQ, not an output EQ)." },
+        { "highDecay", "Decay time above the high crossover, as a multiple of the mid decay: lower values make the tail darken as it decays." },
+        { "lowCross", "Crossover between the low and mid decay bands." },
+        { "highCross", "Crossover between the mid and high decay bands." },
+        { "preDelay", "Time between the dry sound and the first reflection." },
+        { "diffusion", "Input allpass diffusion of the tail: smooths the onset without changing the decay time." },
+        { "modulation", "Slow random modulation of the delay lines (depth scaled per algorithm)." },
+        { "quality", "Delay lines of the network. Raised automatically when the decay needs more modal density." },
+        { "freeze", "Holds the current tail indefinitely and mutes new input into the tail." },
+        { "earlyShape", "Proportions of the virtual room of the early reflections." },
+        { "earlyDistance", "Source distance from the listener inside the room." },
+        { "earlySpread", "Spacing of the two virtual microphones: stereo width of the early reflections." },
+        { "earlyDamping", "High-frequency absorption of the walls (stronger for later reflections)." },
+        { "dlyFeedback", "Repeats feedback. The feedback path is passive (filters, saturation, cross-feed), so it stays stable below 100 %." },
+        { "dlyCross", "Share of the feedback sent to the opposite channel." },
+        { "dlyTimeMode", "Crossfade: clean jump to the new time. Glide: tape-like pitch bend." },
+        { "dlyDuck", "Lowers the repeats while the input is loud." },
+        { "ppMono", "Blends the pan law towards linear so repeats keep their levels when folded to mono." },
+        { "choRandom", "Seeded random modulation mixed into the LFO: less periodic, reproducible movement." },
+        { "flaMode", "Through-zero: the swept path crosses a delayed reference, giving complete cancellation at the zero point." },
+        { "cycleGuard", "Protects feedback cycles between nodes when stability cannot be guaranteed. Idle below +12 dBFS." },
+        { "protection", "Output protection above +6 dBFS (clipping prevention). Idle in normal use." },
+        { "width", "Mid/Side width of the wet signal (0 % mono, 200 % extra wide)." },
+    };
+    if (auto it = help.find (id); it != help.end())
+        return it->second;
+    return fallback;
+}
+
+//==================================================================================================
+ModulePanel::ModulePanel (juce::AudioProcessorValueTreeState& state, const juce::String& group, juce::Colour a,
+                          const juce::StringArray& excluded)
+    : accent (a)
+{
+    for (const auto& s : params::specs())
+    {
+        const juce::String id (s.id);
+        if (juce::String (s.group) != group || excluded.contains (id))
+            continue;
+        const juce::String name (s.name);
+        const auto tip = parameterTooltip (id, name);
+        juce::Component* c = nullptr;
+        switch (s.kind)
+        {
+            case params::Kind::Float:
+            case params::Kind::Int:    c = new Knob (state, s.id.c_str(), name, accent, tip); break;
+            case params::Kind::Bool:   c = new Toggle (state, s.id.c_str(), name.toUpperCase(), tip); break;
+            case params::Kind::Choice: c = new ChoiceBox (state, s.id.c_str(), name, tip); break;
+        }
+        controls.add (c);
+        addAndMakeVisible (c);
+    }
+}
+
+void ModulePanel::paint (juce::Graphics& g)
+{
+    drawPanel (g, getLocalBounds().toFloat());
+    g.setColour (accent.withAlpha (0.8f));
+    g.fillRect (getLocalBounds().toFloat().removeFromTop (2.0f).reduced (8.0f, 0.0f));
+}
+
+void ModulePanel::resized()
+{
+    auto r = getLocalBounds().reduced (10, 8);
+    const int n = controls.size();
+    if (n == 0)
+        return;
+    const int rows = n > 10 ? 2 : 1;
+    const int perRow = (n + rows - 1) / rows;
+    const int cellW = r.getWidth() / juce::jmax (1, perRow);
+    const int cellH = r.getHeight() / rows;
+    for (int i = 0; i < n; ++i)
+    {
+        const int row = i / perRow, col = i % perRow;
+        auto cell = juce::Rectangle<int> (r.getX() + col * cellW, r.getY() + row * cellH, cellW, cellH).reduced (4, 2);
+        auto* c = controls[i];
+        if (dynamic_cast<Knob*> (c) != nullptr)
+            c->setBounds (cell.withSizeKeepingCentre (juce::jmin (cell.getWidth(), 96), cell.getHeight()));
+        else
+            c->setBounds (cell.withSizeKeepingCentre (juce::jmin (cell.getWidth(), 130), juce::jmin (cell.getHeight(), 48)));
+    }
+}
+
+//==================================================================================================
+namespace
+{
+    // Display order: input first, then the nodes; destinations: the nodes, then the output.
+    const int kRowOrder[8] = { reverb::kInputSource, 0, 1, 2, 3, 4, 5, 6 };
+    const int kColOrder[8] = { 0, 1, 2, 3, 4, 5, 6, reverb::kWetOutput };
+    const char* const kShort[9] = { "EARLY", "TAIL", "DELAY", "P-PONG", "CHORUS", "FLANGER", "DIFFUSE", "INPUT", "OUT" };
+    const char* const kSwitchIds[7] = { "onEarly", "onLate", "onDelay", "onPingPong", "onChorus", "onFlanger", "onDiffusion" };
+} // namespace
+
+RoutingPanel::RoutingPanel (juce::AudioProcessorValueTreeState& s) : state (s)
+{
+    const auto& table = params::specs();
+    for (int ri = 0; ri < 8; ++ri)
+        for (int ci = 0; ci < 8; ++ci)
+        {
+            const int src = kRowOrder[ri], dst = kColOrder[ci];
+            const int idx = params::sendIndex (src, dst);
+            if (idx < 0)
+                continue;
+            Cell cell { src, dst, std::make_unique<juce::Slider>(), nullptr };
+            auto& sl = *cell.slider;
+            sl.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            sl.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            sl.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+            sl.setColour (juce::Slider::rotarySliderFillColourId, src == reverb::kInputSource ? colours::input : nodeColour (src));
+            sl.setPopupDisplayEnabled (true, true, this);
+            sl.setTooltip (juce::String (table[(std::size_t) idx].name));
+            sl.setTitle (juce::String (table[(std::size_t) idx].name));
+            sl.setWantsKeyboardFocus (true);
+            addAndMakeVisible (sl);
+            cell.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, juce::String (table[(std::size_t) idx].id), sl);
+            if (auto* p = state.getParameter (juce::String (table[(std::size_t) idx].id)))
+                sl.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+            cells.push_back (std::move (cell));
+        }
+
+    static const char* switchNames[7] = { "EARLY", "TAIL", "DELAY", "PING-PONG", "CHORUS", "FLANGER", "DIFFUSER" };
+    for (int n = 0; n < reverb::kNumNodes; ++n)
+        addAndMakeVisible (switches.add (new Toggle (state, kSwitchIds[n], switchNames[n], "Switches the node on or off (20 ms fade).")));
+    guard = std::make_unique<Toggle> (state, "cycleGuard", "CYCLE GUARD", parameterTooltip ("cycleGuard", "Cycle Guard"));
+    addAndMakeVisible (*guard);
+
+    for (int p = 0; p < (int) reverb::RoutingPreset::Count; ++p)
+        presetBox.addItem (reverb::routingPresetName ((reverb::RoutingPreset) p), p + 1);
+    presetBox.setTextWhenNothingSelected ("Routing presets...");
+    presetBox.setTooltip ("Loads a routing graph (send levels and node switches). Effect settings are kept.");
+    presetBox.onChange = [this] {
+        const int id = presetBox.getSelectedId();
+        if (id > 0)
+            applyPreset (id - 1);
+        presetBox.setSelectedId (0, juce::dontSendNotification);
+    };
+    addAndMakeVisible (presetBox);
+}
+
+void RoutingPanel::applyPreset (int index)
+{
+    const auto m = reverb::makeRoutingPreset ((reverb::RoutingPreset) index);
+    const auto& table = params::specs();
+    auto set = [this] (const juce::String& id, float plain) {
+        if (auto* p = state.getParameter (id))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (plain));
+            p->endChangeGesture();
+        }
+    };
+    for (int s = 0; s <= reverb::kNumNodes; ++s)
+        for (int d = 0; d <= reverb::kNumNodes; ++d)
+        {
+            const int idx = params::sendIndex (s, d);
+            if (idx >= 0)
+                set (juce::String (table[(std::size_t) idx].id), (float) (100.0 * m.send (s, d)));
+        }
+    for (int n = 0; n < reverb::kNumNodes; ++n)
+        set (kSwitchIds[n], m.enabled[(std::size_t) n] ? 1.0f : 0.0f);
+}
+
+void RoutingPanel::resized()
+{
+    auto r = getLocalBounds().reduced (10, 8);
+    auto side = r.removeFromRight (190);
+    presetBox.setBounds (side.removeFromTop (28));
+    side.removeFromTop (8);
+    guard->setBounds (side.removeFromTop (24));
+    side.removeFromTop (8);
+    for (auto* t : switches)
+        t->setBounds (side.removeFromTop (juce::jmin (22, side.getHeight() / 8)));
+
+    matrixArea = r.withTrimmedLeft (70).withTrimmedTop (18);
+    const int cw = matrixArea.getWidth() / 8, ch = matrixArea.getHeight() / 8;
+    for (auto& c : cells)
+    {
+        int ri = 0, ci = 0;
+        for (int i = 0; i < 8; ++i)
+        {
+            if (kRowOrder[i] == c.source)
+                ri = i;
+            if (kColOrder[i] == c.destination)
+                ci = i;
+        }
+        c.slider->setBounds (juce::Rectangle<int> (matrixArea.getX() + ci * cw, matrixArea.getY() + ri * ch, cw, ch).reduced (2));
+    }
+}
+
+void RoutingPanel::paint (juce::Graphics& g)
+{
+    drawPanel (g, getLocalBounds().toFloat());
+    if (matrixArea.isEmpty())
+        return;
+    const int cw = matrixArea.getWidth() / 8, ch = matrixArea.getHeight() / 8;
+    g.setFont (font (10.0f, true));
+    for (int i = 0; i < 8; ++i)
+    {
+        const int dst = kColOrder[i];
+        g.setColour (dst == reverb::kWetOutput ? colours::output : nodeColour (dst));
+        g.drawText (kShort[dst == reverb::kWetOutput ? 8 : dst], matrixArea.getX() + i * cw, matrixArea.getY() - 16, cw, 14, juce::Justification::centred);
+        const int src = kRowOrder[i];
+        g.setColour (src == reverb::kInputSource ? colours::input : nodeColour (src));
+        g.drawText (kShort[src == reverb::kInputSource ? 7 : src], matrixArea.getX() - 70, matrixArea.getY() + i * ch, 64, ch,
+                    juce::Justification::centredRight);
+    }
+    g.setColour (colours::panelEdge.withAlpha (0.5f));
+    for (int i = 0; i <= 8; ++i)
+    {
+        g.drawHorizontalLine (matrixArea.getY() + i * ch, (float) matrixArea.getX(), (float) matrixArea.getX() + 8 * cw);
+        g.drawVerticalLine (matrixArea.getX() + i * cw, (float) matrixArea.getY(), (float) matrixArea.getY() + 8 * ch);
+    }
+    g.setColour (colours::textMuted);
+    g.setFont (font (9.5f));
+    g.drawText ("FROM \\ TO", matrixArea.getX() - 70, matrixArea.getY() - 16, 66, 14, juce::Justification::centredRight);
+}
+
+} // namespace zygote::ui

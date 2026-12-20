@@ -171,6 +171,8 @@ void ZusteEngine::updateGainBounds() noexcept
     auto& g = telemetry.nodeGainBounds;
     const auto& s = current;
     g[(std::size_t) Node::EarlyReflections] = earlyPatternGain * dbToAmplitude (s.earlyLevelDb);
+    // ||D(z) A|| <= max_i |H_i| for an orthogonal A: the bound is set by the line that loses least
+    // per pass, i.e. the shortest line at the longest band decay (conservative, never optimistic).
     const double loop = s.late.freeze ? 1.0 - 1.0 / kFrozenGainBound : fdn.maxLoopGain();
     g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) / std::max (1.0 - loop, 1.0 / kFrozenGainBound);
 

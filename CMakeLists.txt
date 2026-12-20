@@ -4,6 +4,7 @@
 #
 #  Targets
 #    zygote_reverb_dsp     JUCE-independent C++20 DSP library (all signal processing)
+#    ZygoteReverb          JUCE plugin (VST3 + Standalone) built on top of zygote_reverb_dsp
 #    zygote_reverb_tests   Catch2 unit / stability / regression tests of the DSP library
 # ==============================================================================
 cmake_minimum_required(VERSION 3.25)
@@ -23,8 +24,12 @@ if (MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-option(ZYGOTE_BUILD_TESTS "Build the automated tests" ON)
+option(ZYGOTE_BUILD_PLUGIN "Build the JUCE VST3/Standalone plugin" ON)
+option(ZYGOTE_BUILD_TESTS  "Build the automated tests" ON)
+option(ZYGOTE_BUILD_TOOLS  "Build the offline command-line tools" ON)
+option(ZYGOTE_COPY_PLUGIN  "Copy the VST3 into the system VST3 folder after building (needs admin rights)" OFF)
 
+set(ZYGOTE_JUCE_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/External/JUCE"   CACHE PATH "JUCE source directory")
 set(ZYGOTE_CATCH2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/External/Catch2" CACHE PATH "Catch2 source directory")
 
 include(cmake/ZygoteCompilerOptions.cmake)
@@ -33,6 +38,24 @@ include(cmake/ZygoteCompilerOptions.cmake)
 #  DSP library (pure C++20, no JUCE)
 # ------------------------------------------------------------------------------
 add_subdirectory(Source/DSP)
+
+# ------------------------------------------------------------------------------
+#  Plugin
+# ------------------------------------------------------------------------------
+if (ZYGOTE_BUILD_PLUGIN)
+    if (NOT EXISTS "${ZYGOTE_JUCE_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "JUCE not found in ${ZYGOTE_JUCE_DIR}. Run scripts/fetch_dependencies.ps1 first.")
+    endif()
+    add_subdirectory("${ZYGOTE_JUCE_DIR}" "${CMAKE_BINARY_DIR}/External/JUCE")
+    add_subdirectory(Source)
+endif()
+
+# ------------------------------------------------------------------------------
+#  Offline tools
+# ------------------------------------------------------------------------------
+if (ZYGOTE_BUILD_TOOLS)
+    add_subdirectory(Tools)
+endif()
 
 # ------------------------------------------------------------------------------
 #  Tests

@@ -1,0 +1,191 @@
+#include "Plugin/PluginProcessor.h"
+
+#include "Plugin/PluginEditor.h"
+
+#include <limits>
+
+namespace zygote::reverb::plugin
+{
+namespace
+{
+    constexpr double kBypassFadeS = 0.020;
+    constexpr const char* kStateVersionProperty = "stateVersion";
+} // namespace
+
+ZygoteReverbProcessor::ZygoteReverbProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      state (*this, nullptr, "PARAMETERS", createParameterLayout()),
+      reader (state)
+{
+    bypassParameter = dynamic_cast<juce::AudioParameterBool*> (state.getParameter ("bypass"));
+    (void) params::sendIndex (0, 0);          // initialise the static tables off the audio thread
+    (void) params::defaultSend (0, 0);
+    state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
+}
+
+ZygoteReverbProcessor::~ZygoteReverbProcessor() = default;
+
+const juce::String ZygoteReverbProcessor::getName() const { return "ZYGOTE REVERB"; }
+
+bool ZygoteReverbProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
+    if (out != juce::AudioChannelSet::stereo())
+        return false;
+    return in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
+}
+
+void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
+{
+    currentSampleRate.store (sampleRate, std::memory_order_relaxed);
+    engine.prepare (sampleRate, maximumExpectedSamplesPerBlock);
+    reader.read (snapshot);
+    engine.setSettings (params::mapToEngine (snapshot.data(), lastTempo.load(), sampleRate));
+    engine.reset();
+    dryCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
+    bypassStep = 1.0 / (kBypassFadeS * sampleRate);
+    bypassMix = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
+    engineIdle = bypassMix >= 1.0;
+    setLatencySamples (engine.getLatencySamples());
+}
+
+void ZygoteReverbProcessor::releaseResources() {}
+
+void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    const int inChannels = getTotalNumInputChannels();
+    meters.numInputChannels.store (inChannels, std::memory_order_relaxed);
+    if (n <= 0 || buffer.getNumChannels() < 2)
+        return;
+    if (inChannels == 1)
+        buffer.copyFrom (1, 0, buffer, 0, 0, n); // mono in: both engine inputs get the signal
+
+    if (auto* head = getPlayHead())
+        if (auto pos = head->getPosition())
+            if (auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
+                lastTempo.store (*bpm, std::memory_order_relaxed);
+
+    for (int c = 0; c < 2; ++c)
+        MeterState::raise (meters.inputPeak[c], buffer.getMagnitude (c, 0, n));
+
+    const double bypassTarget = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
+    if (bypassTarget >= 1.0 && bypassMix >= 1.0)
+    {
+        if (! engineIdle)
+        {
+            engine.reset(); // a later un-bypass starts from silence, not from a stale tail
+            engineIdle = true;
+        }
+        for (int c = 0; c < 2; ++c)
+            MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
+        return;
+    }
+    engineIdle = false;
+
+    const bool fading = bypassTarget > 0.0 || bypassMix > 0.0;
+    if (fading && n <= dryCopy.getNumSamples())
+        for (int c = 0; c < 2; ++c)
+            dryCopy.copyFrom (c, 0, buffer, c, 0, n);
+
+    reader.read (snapshot);
+    engine.setSettings (params::mapToEngine (snapshot.data(), lastTempo.load (std::memory_order_relaxed), getSampleRate()));
+    engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n);
+
+    if (fading && n <= dryCopy.getNumSamples())
+    {
+        float* l = buffer.getWritePointer (0);
+        float* r = buffer.getWritePointer (1);
+        const float* dl = dryCopy.getReadPointer (0);
+        const float* dr = dryCopy.getReadPointer (1);
+        for (int i = 0; i < n; ++i)
+        {
+            bypassMix = (bypassMix < bypassTarget) ? std::min (bypassTarget, bypassMix + bypassStep)
+                                                   : std::max (bypassTarget, bypassMix - bypassStep);
+            l[i] += (float) bypassMix * (dl[i] - l[i]);
+            r[i] += (float) bypassMix * (dr[i] - r[i]);
+        }
+    }
+    publishMeters();
+    for (int c = 0; c < 2; ++c)
+        MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
+}
+
+void ZygoteReverbProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    // Zero latency: passing the input through unchanged is the exact bypass.
+    if (getTotalNumInputChannels() == 1 && buffer.getNumChannels() >= 2)
+        buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());
+}
+
+void ZygoteReverbProcessor::publishMeters() noexcept
+{
+    const auto& t = engine.getTelemetry();
+    for (int c = 0; c < 2; ++c)
+        MeterState::raise (meters.wetPeak[c], t.wetPeak[c]);
+    MeterState::raise (meters.guardReductionDb, t.guardReductionDb);
+    MeterState::raise (meters.protectionReductionDb, t.protectionReductionDb);
+    meters.wetCorrelation.store (t.wetCorrelation, std::memory_order_relaxed);
+    meters.stabilityStatus.store ((int) t.stability.status, std::memory_order_relaxed);
+    meters.gainBound.store ((float) t.stability.gainBound, std::memory_order_relaxed);
+    meters.marginDb.store ((float) t.stability.marginDb, std::memory_order_relaxed);
+    int mask = 0;
+    for (int i = 0; i < kNumNodes; ++i)
+        if (t.stability.inCycle[(std::size_t) i])
+            mask |= 1 << i;
+    meters.cycleMask.store (mask, std::memory_order_relaxed);
+}
+
+double ZygoteReverbProcessor::getTailLengthSeconds() const
+{
+    std::array<float, kMaxParameters> v {};
+    reader.read (v);
+    using namespace params;
+    if (v[(std::size_t) freeze] >= 0.5f || v[(std::size_t) dlyFreeze] >= 0.5f || v[(std::size_t) ppFreeze] >= 0.5f)
+        return std::numeric_limits<double>::infinity();
+    const double t60 = v[(std::size_t) decay] * std::max ({ 1.0f, v[(std::size_t) lowDecay], v[(std::size_t) highDecay] });
+    // Delay tails: repeats fall by 20 log10(fb) dB per period; time to -60 dB.
+    auto echoTail = [] (double period, double fb) { return fb > 0.001 ? period * std::log (1.0e-3) / std::log (fb) : period; };
+    const double delayTail = echoTail (std::max (v[(std::size_t) dlyTimeL], v[(std::size_t) dlyTimeR]) * 1.0e-3,
+                                       v[(std::size_t) dlyFeedback] * 0.01);
+    const double ppTail = echoTail (v[(std::size_t) ppTime] * 1.0e-3, v[(std::size_t) ppFeedback] * 0.01);
+    return std::min (120.0, v[(std::size_t) preDelay] * 1.0e-3 + std::max ({ t60, delayTail, ppTail }));
+}
+
+juce::AudioProcessorParameter* ZygoteReverbProcessor::getBypassParameter() const { return bypassParameter; }
+
+void ZygoteReverbProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto copy = state.copyState();
+    copy.setProperty (kStateVersionProperty, kStateVersion, nullptr);
+    if (auto xml = copy.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void ZygoteReverbProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        if (xml->hasTagName (state.state.getType()))
+        {
+            auto tree = juce::ValueTree::fromXml (*xml);
+            // Parameters missing from older states keep their defaults (APVTS behaviour).
+            state.replaceState (tree);
+            state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
+        }
+}
+
+presets::PresetManager& ZygoteReverbProcessor::getPresetManager()
+{
+    if (presetManager == nullptr)
+        presetManager = std::make_unique<presets::PresetManager> (state);
+    return *presetManager;
+}
+
+juce::AudioProcessorEditor* ZygoteReverbProcessor::createEditor() { return new ZygoteReverbEditor (*this); }
+
+} // namespace zygote::reverb::plugin
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new zygote::reverb::plugin::ZygoteReverbProcessor(); }

@@ -167,7 +167,7 @@ RoutingMatrix makeRoutingPreset (RoutingPreset preset) noexcept
         case RoutingPreset::Experimental:
             on ({ ER, LT, DL, CH, FL });
             r.setSend (IN, ER, 1.0); r.setSend (ER, FL, 1.0); r.setSend (FL, LT, 0.8); r.setSend (IN, LT, 0.4);
-            r.setSend (LT, CH, 0.8); r.setSend (CH, DL, 0.5); r.setSend (DL, LT, 0.08);
+            r.setSend (LT, CH, 0.8); r.setSend (CH, DL, 0.5); r.setSend (DL, LT, 0.04); // rho ~ 0.88 at defaults
             r.setSend (FL, OUT, 0.5); r.setSend (CH, OUT, 0.8); r.setSend (DL, OUT, 0.4);
             break;
     }

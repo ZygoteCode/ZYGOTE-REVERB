@@ -1,0 +1,74 @@
+# ------------------------------------------------------------------------------
+#  Shared plugin code
+#  An INTERFACE library holding the processor, editor, parameter and preset sources, so that the
+#  plugin target and the integration tests compile exactly the same code.
+# ------------------------------------------------------------------------------
+add_library(zygote_reverb_plugin_shared INTERFACE)
+
+# Factory presets are embedded in the binary so the plugin never depends on installed files.
+file(GLOB_RECURSE ZYGOTE_FACTORY_PRESET_FILES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/Resources/Presets/Factory/*.json")
+if (ZYGOTE_FACTORY_PRESET_FILES)
+    juce_add_binary_data(zygote_reverb_factory_presets
+        HEADER_NAME ZygoteFactoryPresets.h
+        NAMESPACE ZygoteFactoryPresets
+        SOURCES ${ZYGOTE_FACTORY_PRESET_FILES})
+    set_target_properties(zygote_reverb_factory_presets PROPERTIES FOLDER "ZYGOTE")
+    target_link_libraries(zygote_reverb_plugin_shared INTERFACE zygote_reverb_factory_presets)
+endif()
+
+target_sources(zygote_reverb_plugin_shared INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/PluginProcessor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/PluginEditor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/ParameterLayout.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Presets/PresetManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/ZygoteLookAndFeel.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Controls.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Meters.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/PresetBar.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Displays.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Panels.cpp"
+)
+
+target_include_directories(zygote_reverb_plugin_shared INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+
+target_compile_definitions(zygote_reverb_plugin_shared INTERFACE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_MODAL_LOOPS_PERMITTED=0
+    ZYGOTE_VERSION_STRING="${PROJECT_VERSION}"
+)
+
+target_link_libraries(zygote_reverb_plugin_shared INTERFACE
+    zygote_reverb_dsp
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
+
+# ------------------------------------------------------------------------------
+#  Plugin target
+# ------------------------------------------------------------------------------
+juce_add_plugin(ZygoteReverb
+    COMPANY_NAME                "ZygoteCode"
+    COMPANY_WEBSITE             "https://github.com/ZygoteCode/ZYGOTE-REVERB"
+    BUNDLE_ID                   "com.zygotecode.zygotereverb"
+    PLUGIN_MANUFACTURER_CODE    Zygt
+    PLUGIN_CODE                 ZgRv
+    PRODUCT_NAME                "ZYGOTE REVERB"
+    PLUGIN_NAME                 "ZYGOTE REVERB"
+    DESCRIPTION                 "Unified reverb, delay, ping-pong, chorus and flanger processor"
+    VERSION                     "${PROJECT_VERSION}"
+    FORMATS                     VST3 Standalone
+    VST3_CATEGORIES             Fx Reverb
+    IS_SYNTH                    FALSE
+    NEEDS_MIDI_INPUT            FALSE
+    NEEDS_MIDI_OUTPUT           FALSE
+    IS_MIDI_EFFECT              FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD     ${ZYGOTE_COPY_PLUGIN}
+    VST3_AUTO_MANIFEST          TRUE
+)
+
+target_link_libraries(ZygoteReverb PRIVATE zygote_reverb_plugin_shared)
+set_target_properties(ZygoteReverb PROPERTIES FOLDER "ZYGOTE")
