@@ -47,9 +47,12 @@ struct SvfCoefficients
     double m0 = 1.0, m1 = 0.0, m2 = 0.0;
 
     /** Frequency response at normalised angular frequency w (rad/sample). */
-    [[nodiscard]] std::complex<double> response (double w) const noexcept
+    [[nodiscard]] std::complex<double> response (double w) const noexcept { return responseAtTan (std::tan (0.5 * w)); }
+
+    /** Same, from t = tan(w/2) (lets callers evaluate many stages on one frequency grid). */
+    [[nodiscard]] std::complex<double> responseAtTan (double t) const noexcept
     {
-        const std::complex<double> s (0.0, std::tan (0.5 * w) / g); // bilinear: s = j tan(w/2) / g
+        const std::complex<double> s (0.0, t / g); // bilinear: s = j tan(w/2) / g
         const std::complex<double> d = s * s + k * s + 1.0;
         return m0 + m1 * s / d + m2 / d;
     }
