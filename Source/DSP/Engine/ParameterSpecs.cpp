@@ -117,7 +117,9 @@ const std::vector<Spec>& specs()
                 {
                     Spec sp;
                     sp.id = std::string ("snd_") + kSourceIds[s] + "_" + kDestinationIds[d];
-                    sp.name = std::string ("Send ") + nodeName (s) + " > " + nodeName (d);
+                    // Row index kNumNodes is the input, column index kNumNodes the output (same number).
+                    sp.name = std::string ("Send ") + (s == kInputSource ? "Input" : nodeName (s)) + " > "
+                              + (d == kWetOutput ? "Output" : nodeName (d));
                     sp.kind = Kind::Float;
                     sp.min = 0.0f;
                     sp.max = 100.0f;

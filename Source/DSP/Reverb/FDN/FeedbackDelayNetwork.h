@@ -67,7 +67,8 @@ public:
     void process (double inL, double inR, double& outL, double& outR) noexcept;
 
     /** Largest |H_i(e^jw)| over active lines and a log-spaced grid (20 Hz .. Nyquist). < 1 means the
-        recirculation is contractive. */
+        recirculation is contractive. Cached: recomputed only after setDecay / setNumLines /
+        setDelayLengths / prepare (the grid evaluation costs ~75 us). */
     [[nodiscard]] double maxLoopGain() const noexcept;
 
 private:
@@ -90,6 +91,7 @@ private:
     FeedbackMatrixType matrix = FeedbackMatrixType::Hadamard;
     double modDepth = 0.0;
     double freezeTarget = 0.0, freezeMix = 0.0, freezeStep = 0.0;
+    mutable double cachedLoopGain = -1.0; // < 0: to be recomputed
     std::array<double, kMaxLines> work {};
 };
 

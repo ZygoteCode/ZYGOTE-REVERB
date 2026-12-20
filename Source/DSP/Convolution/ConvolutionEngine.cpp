@@ -59,6 +59,7 @@ void ConvolutionEngine::clearSlot (Slot& slot) noexcept
         }
         seg.jobItem = seg.jobItems = 0;
         seg.jobActive = false;
+        seg.leftDone = false;
         seg.boundaries = 0;
     }
 }
@@ -70,6 +71,8 @@ void ConvolutionEngine::resetState() noexcept
         sh.fdlHead = 0;
         sh.counter = 0;
         sh.valid = 0;
+        sh.windowEnd = 0;
+        sh.fftPending = 0;
     }
     for (auto& h : history)
         std::fill (h.begin(), h.end(), 0.0f);
@@ -208,33 +211,41 @@ void ConvolutionEngine::macItem (Slot& slot, int s, int item) noexcept
     }
 }
 
-void ConvolutionEngine::finishBlock (Slot& slot, int s, std::array<std::vector<float>, 2>& destination) noexcept
+void ConvolutionEngine::finishChannel (Slot& slot, int s, int c, std::array<std::vector<float>, 2>& destination) noexcept
 {
     auto& sh = shared[(std::size_t) s];
     auto& seg = slot.seg[(std::size_t) s];
     const int B = sh.block;
-    for (int c = 0; c < 2; ++c)
-    {
-        sh.fft.inverse (seg.acc[(std::size_t) c].data(), sh.frame.data());
-        std::copy (sh.frame.begin() + B, sh.frame.end(), destination[(std::size_t) c].begin()); // valid half (overlap-save)
-        std::fill (seg.acc[(std::size_t) c].begin(), seg.acc[(std::size_t) c].end(), std::complex<float> {});
-    }
+    sh.fft.inverse (seg.acc[(std::size_t) c].data(), sh.frame.data());
+    std::copy (sh.frame.begin() + B, sh.frame.end(), destination[(std::size_t) c].begin()); // valid half (overlap-save)
+    std::fill (seg.acc[(std::size_t) c].begin(), seg.acc[(std::size_t) c].end(), std::complex<float> {});
+}
+
+void ConvolutionEngine::inputFft (int s, int c, int windowEnd) noexcept
+{
+    auto& sh = shared[(std::size_t) s];
+    const int B = sh.block, B1 = B + 1;
+    const int start = windowEnd - 2 * B + 1; // the last 2B samples up to the boundary sample
+    for (int i = 0; i < 2 * B; ++i)
+        sh.frame[(std::size_t) i] = history[(std::size_t) c][(std::size_t) ((start + i) & (kHistory - 1))];
+    sh.fft.forward (sh.frame.data(), sh.fdl[(std::size_t) c].data() + (std::size_t) sh.fdlHead * (std::size_t) B1);
 }
 
 void ConvolutionEngine::boundary (int s) noexcept
 {
     auto& sh = shared[(std::size_t) s];
-    const int B = sh.block, B1 = B + 1;
-    // Input spectra of the last 2B samples (shared by every slot and path).
     sh.fdlHead = (sh.fdlHead + 1) % sh.capacity;
-    for (int c = 0; c < 2; ++c)
+    if (! ConvolutionPlan::kSpread[s])
     {
-        const int start = historyPos - 2 * B + 1; // window ends at the newest sample (historyPos)
-        for (int i = 0; i < 2 * B; ++i)
-            sh.frame[(std::size_t) i] = history[(std::size_t) c][(std::size_t) ((start + i) & (kHistory - 1))];
-        sh.fft.forward (sh.frame.data(), sh.fdl[(std::size_t) c].data() + (std::size_t) sh.fdlHead * (std::size_t) B1);
+        inputFft (s, 0, historyPos);
+        inputFft (s, 1, historyPos);
+        sh.valid = std::min (sh.valid + 1, sh.capacity);
     }
-    sh.valid = std::min (sh.valid + 1, sh.capacity);
+    else
+    {
+        sh.windowEnd = historyPos; // the input FFTs follow at B/32 and 2B/32
+        sh.fftPending = 2;
+    }
 
     for (auto& slot : slots)
     {
@@ -247,13 +258,15 @@ void ConvolutionEngine::boundary (int s) noexcept
         {
             for (int m = 0; m < items; ++m)
                 macItem (slot, s, m);
-            finishBlock (slot, s, seg.current);
+            finishChannel (slot, s, 0, seg.current);
+            finishChannel (slot, s, 1, seg.current);
         }
         else
         {
             // The block computed during the last period becomes audible; a new job starts.
             std::swap (seg.current, seg.pending);
             seg.jobActive = true;
+            seg.leftDone = false;
             seg.jobItem = 0;
             seg.jobItems = items;
         }
@@ -298,26 +311,45 @@ void ConvolutionEngine::process (double inL, double inR, double& outL, double& o
         startGain = std::min (1.0, startGain + fadeStep);
     }
 
-    // 3. Spread jobs: items scheduled uniformly over the period, inverse FFT on its last sample.
+    // 3. Spread segments: input FFTs, multiply-accumulate items and output IFFTs at separate instants.
     for (int s = 0; s < kSegments; ++s)
     {
         if (! ConvolutionPlan::kSpread[s])
             continue;
-        const int B = shared[(std::size_t) s].block;
-        const int position = shared[(std::size_t) s].counter;
+        auto& sh = shared[(std::size_t) s];
+        const int B = sh.block, position = sh.counter;
+        if (sh.fftPending == 2 && position >= B / 32)
+        {
+            inputFft (s, 0, sh.windowEnd);
+            sh.fftPending = 1;
+        }
+        else if (sh.fftPending == 1 && position >= 2 * B / 32)
+        {
+            inputFft (s, 1, sh.windowEnd);
+            sh.fftPending = 0;
+            sh.valid = std::min (sh.valid + 1, sh.capacity);
+        }
+        if (sh.fftPending != 0)
+            continue; // the newest partition is not ready yet: no item runs before it
+        const int macStart = 3 * B / 32, macSpan = 26 * B / 32, leftAt = 30 * B / 32, rightAt = 31 * B / 32;
         for (auto& slot : slots)
         {
             auto& seg = slot.seg[(std::size_t) s];
-            if (slot.kernel == nullptr || ! seg.jobActive || seg.jobItems == 0)
+            if (slot.kernel == nullptr || ! seg.jobActive)
                 continue;
-            const long long M = seg.jobItems;
-            while (seg.jobItem < seg.jobItems && ((long long) seg.jobItem * B) / M <= position)
+            const long long M = std::max (1, seg.jobItems);
+            while (seg.jobItem < seg.jobItems && macStart + ((long long) seg.jobItem * macSpan) / M <= position)
                 macItem (slot, s, seg.jobItem++);
-            if (position == B - 1)
+            if (! seg.leftDone && position >= leftAt)
             {
                 while (seg.jobItem < seg.jobItems)
                     macItem (slot, s, seg.jobItem++);
-                finishBlock (slot, s, seg.pending);
+                finishChannel (slot, s, 0, seg.pending);
+                seg.leftDone = true;
+            }
+            else if (seg.leftDone && position >= rightAt)
+            {
+                finishChannel (slot, s, 1, seg.pending);
                 seg.jobActive = false;
             }
         }

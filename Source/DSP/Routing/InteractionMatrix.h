@@ -25,6 +25,8 @@ inline constexpr int kNumNodes = static_cast<int> (Node::Count);
 inline constexpr int kInputSource = kNumNodes; // row index of the plug-in input in the send matrix
 inline constexpr int kWetOutput = kNumNodes;   // column index of the wet output bus
 
+/** Name of node `node`; for kNumNodes it returns "Input" (the row index of the input). Callers that
+    mean the wet output (the same index as a column) must name it themselves. */
 const char* nodeName (int node) noexcept;
 
 /** Send levels sends[source][destination] (linear gain, 0 .. 1). Sources: the nodes and the input;

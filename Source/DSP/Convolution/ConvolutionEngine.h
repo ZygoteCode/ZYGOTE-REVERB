@@ -24,6 +24,10 @@ namespace zygote::reverb
     engine is idle (no work); a kernel installed then starts from a cleared input state, exact from
     that sample on, with a 50 ms fade-in if input was already flowing.
 
+    Per-sample load: in the spread segments (512, 4096) the two input FFTs, the multiply-accumulate
+    items and the two output IFFTs of a period are each given their own instants (B/32, 2B/32,
+    [3B/32, 29B/32), 30B/32, 31B/32), so no sample computes more than one large FFT.
+
     Real-time contract: all buffers are allocated in prepare(); process(), setKernel() and reset()
     never allocate, and reset() costs O(64k samples), not O(FDL size): frequency-domain entries
     older than the reset are masked by a per-segment validity count instead of being cleared.
@@ -65,7 +69,9 @@ private:
         std::array<std::vector<std::complex<float>>, 2> fdl;       // per input: capacity * (B + 1)
         int fdlHead = 0;
         int counter = 0;
-        int valid = 0; // FDL entries written since the last reset (older ones read as zero)
+        int valid = 0;      // FDL entries written since the last reset (older ones read as zero)
+        int windowEnd = 0;  // spread segments: history position of the last boundary
+        int fftPending = 0; // spread segments: input FFTs still to do for that boundary (2, 1, 0)
     };
 
     struct SlotSegment
@@ -73,7 +79,7 @@ private:
         std::array<std::vector<std::complex<float>>, 2> acc;       // per output: B + 1
         std::array<std::vector<float>, 2> current, pending;         // per output: B
         int jobItem = 0, jobItems = 0;
-        bool jobActive = false;
+        bool jobActive = false, leftDone = false;
         int boundaries = 0;
     };
 
@@ -88,7 +94,8 @@ private:
     [[nodiscard]] bool isWarm (const Slot& slot) const noexcept;
     void slotOutput (const Slot& slot, double& outL, double& outR) const noexcept;
     void macItem (Slot& slot, int s, int item) noexcept;
-    void finishBlock (Slot& slot, int s, std::array<std::vector<float>, 2>& destination) noexcept;
+    void finishChannel (Slot& slot, int s, int channel, std::array<std::vector<float>, 2>& destination) noexcept;
+    void inputFft (int s, int channel, int windowEnd) noexcept;
     void boundary (int s) noexcept;
 
     std::array<SharedSegment, kSegments> shared;

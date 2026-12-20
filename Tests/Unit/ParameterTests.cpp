@@ -71,6 +71,8 @@ TEST_CASE ("Convolution parameters: real-time controls and kernel build spec", "
     REQUIRE (t_id (sendIndex ((int) Node::Convolution, kWetOutput)) == "snd_conv_out");
     REQUIRE (t_id (sendIndex (kInputSource, (int) Node::Convolution)) == "snd_in_conv");
     REQUIRE (t_id (sendIndex ((int) Node::Convolution, (int) Node::LateTail)) == "snd_conv_late");
+    REQUIRE (specs()[(std::size_t) sendIndex ((int) Node::EarlyReflections, kWetOutput)].name == "Send Early Reflections > Output");
+    REQUIRE (specs()[(std::size_t) sendIndex (kInputSource, (int) Node::Convolution)].name == "Send Input > Convolution");
     REQUIRE_FALSE (mapToEngine (v.data(), 120.0, 48000.0).routing.enabled[(std::size_t) Node::Convolution]);
     REQUIRE (convolutionSource (v.data()) == 2); // Velvet Hall
     REQUIRE (specs()[(std::size_t) convSource].choices[0] == "User IR File");

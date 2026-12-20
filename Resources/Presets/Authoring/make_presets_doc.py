@@ -45,6 +45,8 @@ def measure(params: dict) -> tuple[float, float, int]:
     p["dlyFreeze"] = False
     p["ppFreeze"] = False
     seconds = min(1.6 * float(p["decay"]) + 2.0, 50.0)
+    if p.get("onConv"):
+        seconds = max(seconds, 13.0 if p.get("convMode") == "Convolution" else 1.6 * 6.0 * float(p["convTailDecay"]) + 2.0)
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "ir.wav"
         out = subprocess.run([str(RENDER), str(wav), "--seconds", f"{seconds:.2f}"] + numeric(p), check=True,
@@ -68,30 +70,49 @@ def main() -> None:
              "(`schema: zygote-reverb-preset`, `schemaVersion: 1`) con nome, categoria, descrizione, caso d'uso",
              "(*intendedSource*), risultato previsto (*intendedResult*), limiti (*limitations*), autore, versione e",
              "**tutti** i parametri (algoritmo, decadimento, EQ, tempi e sincronizzazione, stereo, grafo di routing",
-             "completo con le 56 mandate e gli interruttori dei nodi). I valori mancanti in un file prendono il default;",
+             "completo con le 72 mandate e gli interruttori degli 8 nodi). I valori mancanti in un file prendono il default;",
              "le scelte sono salvate per nome. Bypass, Cycle Guard e protezione d'uscita non fanno parte dei preset.", "",
              "## Validazione", "",
              "- Lo script di authoring valida ogni valore contro tipi, range e scelte della specifica dei parametri.",
              "- Il test d'integrazione carica ogni preset nel plug-in reale e lo rende (burst di rumore a −12 dBFS e",
              "  coda): uscita finita, sotto il tetto di protezione, e routing aciclico o stabile garantito dal bound",
              "  del piccolo guadagno — tranne *Chaotic Feedback*, che lo dichiara nei suoi limiti.",
+             "- I preset di convoluzione (v0.2) usano solo le IR sintetiche incorporate (ricette velvet noise generate",
+             "  dal plug-in): nessuna IR registrata o di terzi è referenziata o distribuita. Il test d'integrazione",
+             "  attende la costruzione dell'IR prima del rendering.",
              "- Le colonne T30/EDT sotto sono misurate su questa build (impulso, solo wet, freeze disattivato per la",
              "  misura). Per i preset di delay, chorus e flanger senza coda riverberante le misure non sono",
-             "  significative e sono omesse.", "",
+             "  significative e sono omesse. Per le IR non esponenziali (gated, reverse, nonlinear, bloom) T30/EDT",
+             "  descrivono la curva di Schroeder misurata, non un decadimento esponenziale.", "",
              f"**{len(presets)} preset** in {len(by_cat)} categorie. Obiettivo della specifica: 250 preset originali;",
-             "le voci che richiedono elaborazioni non ancora implementate (reverse, shimmer con pitch shift, granulare,",
+             "le voci che richiedono elaborazioni non ancora implementate (reverse delay, shimmer con pitch shift, granulare,",
              "trasformazioni spettrali) arriveranno con quelle funzioni, non come imitazioni.", ""]
     for cat in by_cat:
         lines += [f"## {cat} ({len(by_cat[cat])})", "", "| Preset | Descrizione | Uso | Algoritmo | T60 impostato | T30 misurato | EDT | Routing |",
                   "|---|---|---|---|---|---|---|---|"]
         for p in sorted(by_cat[cat], key=lambda x: x["name"]):
             prm = p["parameters"]
-            reverb_on = prm.get("onLate") or prm.get("onEarly")
+            algorithmic = prm.get("onLate") or prm.get("onEarly")
+            convolution = prm.get("onConv")
+            reverb_on = algorithmic or convolution
             t30, edt, status = measure(prm)
             t30s = f"{t30:.2f} s" if reverb_on and np.isfinite(t30) else "—"
             edts = f"{edt:.2f} s" if reverb_on and np.isfinite(edt) else "—"
-            alg = prm["algorithm"] if reverb_on else "—"
-            dec = f"{prm['decay']:.2f} s" if reverb_on else "—"
+            parts = []
+            if algorithmic:
+                parts.append(prm["algorithm"])
+            if convolution:
+                parts.append(("Hybrid" if prm["convMode"] == "Hybrid" else "Conv") + " · " + prm["convSource"]
+                             + (" (rev.)" if prm["convReverse"] else ""))
+            alg = " + ".join(parts) if parts else "—"
+            if algorithmic:
+                dec = f"{prm['decay']:.2f} s"
+            elif convolution and prm["convMode"] == "Hybrid":
+                dec = f"IR × {prm['convTailDecay']:.2f}"
+            elif convolution:
+                dec = "IR"
+            else:
+                dec = "—"
             lines.append(f"| **{p['name']}** | {p['description']} | {p['intendedSource']} | {alg} | {dec} | {t30s} | {edts} | {STATUS[status]} |")
             print(f"{cat:24s} {p['name']:28s} T30 {t30s:>8s} {STATUS[status]}", flush=True)
         lines.append("")

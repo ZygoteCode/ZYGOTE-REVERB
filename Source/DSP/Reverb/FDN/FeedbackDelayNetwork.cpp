@@ -11,6 +11,7 @@ namespace
 
 void FeedbackDelayNetwork::prepare (double sampleRate, double maxDelaySeconds)
 {
+    cachedLoopGain = -1.0;
     fs = sampleRate;
     maxDelaySamples = (int) std::ceil (maxDelaySeconds * fs) + 8;
     for (auto& l : lines)
@@ -48,6 +49,7 @@ void FeedbackDelayNetwork::setSeed (std::uint64_t seed) noexcept
 
 void FeedbackDelayNetwork::setNumLines (int n) noexcept
 {
+    cachedLoopGain = -1.0;
     int p = 4;
     while (p < n && p < kMaxLines)
         p <<= 1;
@@ -78,6 +80,7 @@ void FeedbackDelayNetwork::updateGainVectors() noexcept
 
 void FeedbackDelayNetwork::setDelayLengths (const double* samples, int count) noexcept
 {
+    cachedLoopGain = -1.0;
     for (int i = 0; i < std::min (count, kMaxLines); ++i)
         lines[(std::size_t) i].length = std::clamp (samples[i], 4.0, (double) (maxDelaySamples - 4) - modDepth);
 }
@@ -92,6 +95,7 @@ void FeedbackDelayNetwork::setModulation (double depthSamples, double rateHz) no
 
 void FeedbackDelayNetwork::setDecay (const DecaySpec& spec) noexcept
 {
+    cachedLoopGain = -1.0;
     const double tMid = std::max (spec.t60Mid, 0.01);
     const double tLow = std::max (spec.t60Low, 0.01);
     const double tHigh = std::max (spec.t60High, 0.01);
@@ -144,6 +148,8 @@ void FeedbackDelayNetwork::process (double inL, double inR, double& outL, double
 
 double FeedbackDelayNetwork::maxLoopGain() const noexcept
 {
+    if (cachedLoopGain >= 0.0)
+        return cachedLoopGain;
     double worst = 0.0;
     for (int i = 0; i < numLines; ++i)
     {
@@ -156,6 +162,7 @@ double FeedbackDelayNetwork::maxLoopGain() const noexcept
             worst = std::max (worst, g);
         }
     }
+    cachedLoopGain = worst;
     return worst;
 }
 

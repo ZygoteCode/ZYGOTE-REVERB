@@ -1,18 +1,223 @@
 // zygote_reverb_perf - CPU cost of the engine (docs/MEASUREMENTS.md section 5).
 // Prints, per configuration and sample rate, the processing time as a percentage of real time
-// for one core (stereo, 512-sample blocks, 20 s of noise; best of 3 runs).
+// for one core (stereo, 512-sample blocks, 20 s of noise; best of 3 runs), then the cost of the
+// convolution node per IR length and layout, and the distribution of per-block processing times
+// (mean, 99.9th percentile, maximum) to show whether long IRs cause CPU spikes.
+//
+//   zygote_reverb_perf [--conv-only]
+#include "DSP/Convolution/ConvolutionNode.h"
+#include "DSP/Core/Fft.h"
 #include "DSP/Core/Random.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
 
+#include <algorithm>
 #include <chrono>
+#include <complex>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
-int main()
+namespace
+{
+using namespace zygote::reverb;
+
+IrData noiseIr (double seconds, int channels, double fs)
+{
+    Random rng (77u);
+    IrData ir;
+    ir.sampleRate = fs;
+    const int n = (int) std::lround (seconds * fs);
+    ir.channels.assign ((std::size_t) channels, std::vector<float> ((std::size_t) n));
+    for (auto& c : ir.channels)
+        for (int i = 0; i < n; ++i)
+            c[(std::size_t) i] = (float) (rng.nextBipolar() * std::pow (10.0, -3.0 * i / (0.8 * n)));
+    return ir;
+}
+
+EngineSettings convolutionOnly (double fs)
+{
+    auto v = params::defaultValues();
+    auto s = params::mapToEngine (v.data(), 120.0, fs);
+    s.routing = makeRoutingPreset (RoutingPreset::ConvolutionSpace);
+    s.dryDb = -120.0;
+    return s;
+}
+
+/** Per-block times (seconds) of `seconds` of noise through the engine. */
+std::vector<double> blockTimes (const EngineSettings& settings, const PreparedConvolution* conv, double fs, int block, double seconds)
+{
+    auto e = std::make_unique<ZusteEngine>();
+    e->setSettings (settings);
+    e->prepare (fs, block);
+    e->setConvolution (conv);
+    std::vector<float> l ((std::size_t) block), r ((std::size_t) block);
+    Random rng (1u);
+    const int blocks = (int) (seconds * fs / block);
+    std::vector<double> times;
+    times.reserve ((std::size_t) blocks);
+    for (int b = 0; b < blocks; ++b)
+    {
+        for (int i = 0; i < block; ++i)
+        {
+            l[(std::size_t) i] = (float) (0.1 * rng.nextBipolar());
+            r[(std::size_t) i] = (float) (0.1 * rng.nextBipolar());
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        e->setSettings (settings);
+        e->process (l.data(), r.data(), block);
+        times.push_back (std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count());
+    }
+    return times;
+}
+
+void convolutionTables()
+{
+    struct Row
+    {
+        const char* name;
+        double seconds;
+        int channels;
+        bool hybrid;
+    };
+    const Row rows[] = { { "0.5 s stereo IR", 0.5, 2, false },  { "2 s stereo IR", 2.0, 2, false },
+                         { "5 s stereo IR", 5.0, 2, false },    { "10 s stereo IR", 10.0, 2, false },
+                         { "10 s true-stereo IR", 10.0, 4, false }, { "Hybrid (80 ms of a 5 s IR + tail)", 5.0, 2, true } };
+    std::printf ("\n| Convolution node only | 44.1 kHz | 48 kHz | 96 kHz | 192 kHz |\n|---|---|---|---|---|\n");
+    for (const auto& row : rows)
+    {
+        std::printf ("| %s |", row.name);
+        for (double fs : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        {
+            ConvolutionBuildSpec spec;
+            spec.mode = row.hybrid ? ConvolutionMode::Hybrid : ConvolutionMode::Convolution;
+            auto prepared = prepareConvolution (noiseIr (row.seconds, row.channels, fs), spec, fs);
+            const auto settings = convolutionOnly (fs);
+            double best = 1.0e9;
+            for (int run = 0; run < 2; ++run)
+            {
+                const auto t = blockTimes (settings, prepared.get(), fs, 512, 10.0);
+                double sum = 0.0;
+                for (double x : t)
+                    sum += x;
+                best = std::min (best, sum);
+            }
+            std::printf (" %.2f %% |", 100.0 * best / 10.0);
+            std::fflush (stdout);
+        }
+        std::printf ("\n");
+    }
+
+    // Raw maxima include operating-system noise; the per-position median (median over all 4096-sample
+    // cycles of the block at each position in the cycle) shows the deterministic load pattern.
+    std::printf ("\n| Per-block time, 10 s stereo IR, 48 kHz | block | mean | worst cycle position (median) | 99.9 %% | max (incl. OS noise) |\n|---|---|---|---|---|---|\n");
+    for (int block : { 32, 64, 512 })
+    {
+        ConvolutionBuildSpec spec;
+        auto prepared = prepareConvolution (noiseIr (10.0, 2, 48000.0), spec, 48000.0);
+        auto t = blockTimes (convolutionOnly (48000.0), prepared.get(), 48000.0, block, 20.0);
+        const int perCycle = std::max (1, 4096 / block);
+        const std::size_t skip = (std::size_t) perCycle * 8; // warm-up: 8 cycles
+        double sum = 0.0;
+        for (std::size_t i = skip; i < t.size(); ++i)
+            sum += t[i];
+        const double mean = sum / (double) (t.size() - skip);
+        double worstMedian = 0.0;
+        for (int pos = 0; pos < perCycle; ++pos)
+        {
+            std::vector<double> v;
+            for (std::size_t i = skip + (std::size_t) pos; i < t.size(); i += (std::size_t) perCycle)
+                v.push_back (t[i]);
+            std::nth_element (v.begin(), v.begin() + (std::ptrdiff_t) (v.size() / 2), v.end());
+            worstMedian = std::max (worstMedian, v[v.size() / 2]);
+        }
+        std::vector<double> sorted (t.begin() + (std::ptrdiff_t) skip, t.end());
+        std::sort (sorted.begin(), sorted.end());
+        const double p999 = sorted[(std::size_t) (0.999 * (double) (sorted.size() - 1))], mx = sorted.back();
+        const double duration = block / 48000.0;
+        std::printf ("| | %d (%.2f ms) | %.0f us (%.0f %%) | %.0f us (%.0f %%) | %.0f us | %.0f us |\n", block, duration * 1.0e3,
+                     mean * 1.0e6, 100.0 * mean / duration, worstMedian * 1.0e6, 100.0 * worstMedian / duration, p999 * 1.0e6, mx * 1.0e6);
+        std::fflush (stdout);
+    }
+}
+} // namespace
+
+void microBenchmarks()
+{
+    // FFT cost per transform.
+    for (int order : { 7, 10, 13 })
+    {
+        RealFft<float> fft;
+        fft.prepare (order);
+        const int n = 1 << order;
+        std::vector<float> x ((std::size_t) n, 0.25f);
+        std::vector<std::complex<float>> X ((std::size_t) (n / 2 + 1));
+        const int reps = std::max (50, 4000000 / n);
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int r = 0; r < reps; ++r)
+        {
+            fft.forward (x.data(), X.data());
+            fft.inverse (X.data(), x.data());
+        }
+        const double us = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() * 1.0e6 / (2.0 * reps);
+        std::printf ("RealFft<float> %5d points: %8.2f us per transform\n", n, us);
+    }
+    // Cost of one setSettings() call with nothing changed (done once per host block).
+    {
+        auto e = std::make_unique<ZusteEngine>();
+        const auto settings = params::mapToEngine (params::defaultValues().data(), 120.0, 48000.0);
+        e->setSettings (settings);
+        e->prepare (48000.0, 512);
+        const int reps = 2000;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int r = 0; r < reps; ++r)
+            e->setSettings (settings);
+        const double us = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() * 1.0e6 / reps;
+        std::printf ("ZusteEngine::setSettings (unchanged): %8.2f us per call\n", us);
+        const auto t1 = std::chrono::steady_clock::now();
+        double sink = 0.0;
+        for (int r = 0; r < reps; ++r)
+            sink += e->getLateNetwork().maxLoopGain();
+        const double us2 = std::chrono::duration<double> (std::chrono::steady_clock::now() - t1).count() * 1.0e6 / reps;
+        std::printf ("FeedbackDelayNetwork::maxLoopGain: %8.2f us per call (%g)\n", us2, sink / reps);
+    }
+}
+
+int main (int argc, char** argv)
 {
     using namespace zygote::reverb;
+    if (argc > 1 && std::strcmp (argv[1], "--conv-only") == 0)
+    {
+        convolutionTables();
+        return 0;
+    }
+    if (argc > 1 && std::strcmp (argv[1], "--micro") == 0)
+    {
+        microBenchmarks();
+        return 0;
+    }
+    if (argc > 1 && std::strcmp (argv[1], "--spikes") == 0)
+    {
+        // Diagnostic: the slowest blocks and where they fall in the partition periods.
+        const int block = 64;
+        ConvolutionBuildSpec spec;
+        auto prepared = prepareConvolution (noiseIr (10.0, 2, 48000.0), spec, 48000.0);
+        const auto t = blockTimes (convolutionOnly (48000.0), prepared.get(), 48000.0, block, 20.0);
+        std::vector<int> order (t.size());
+        for (std::size_t i = 0; i < order.size(); ++i)
+            order[i] = (int) i;
+        std::sort (order.begin(), order.end(), [&t] (int a, int b) { return t[(std::size_t) a] > t[(std::size_t) b]; });
+        for (int k = 0; k < 40; ++k)
+        {
+            const int i = order[(std::size_t) k];
+            const long long first = (long long) i * block;
+            std::printf ("block %6d  %8.1f us  start mod 4096 = %4lld  mod 512 = %3lld\n", i, t[(std::size_t) i] * 1.0e6, first % 4096, first % 512);
+        }
+        return 0;
+    }
     struct Config
     {
         const char* name;
@@ -24,7 +229,7 @@ int main()
         { "Hall, 16 lines (default)", {}, false },
         { "Cathedral, 32 lines, 8 s", { { algorithm, 3.0f }, { quality, 2.0f }, { decay, 8.0f } }, false },
         { "Plate, 16 lines", { { algorithm, 4.0f } }, false },
-        { "All seven nodes on (Experimental routing)", { { quality, 1.0f } }, true },
+        { "Experimental routing, seven algorithmic nodes", { { quality, 1.0f } }, true },
     };
     std::printf ("| Configuration | 44.1 kHz | 48 kHz | 96 kHz | 192 kHz |\n|---|---|---|---|---|\n");
     for (const auto& c : configs)
@@ -77,5 +282,6 @@ int main()
         }
         std::printf ("\n");
     }
+    convolutionTables();
     return 0;
 }

@@ -4,7 +4,9 @@ Tabella generata da `zygote_reverb_paramdoc` a partire dalla stessa specifica us
 (`Source/DSP/Engine/ParameterSpecs.*`). Gli ID sono stabili: host e sessioni li memorizzano, non vanno
 mai rinominati né riusati. I parametri di gruppo *Routing* `snd_<sorgente>_<destinazione>` sono le mandate
 della matrice ZUEIM (vedi [ROUTING.md](ROUTING.md)). Bypass, Cycle Guard e protezione d'uscita non sono
-salvati nei preset.
+salvati nei preset. Il gruppo *Convolution* (v0.2) controlla il nodo CONV: sorgente IR, start, lunghezza,
+reverse, modo, split e ordine a 4 canali ricostruiscono il kernel fuori dall'audio thread (vedi
+[CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md)); gli altri controlli agiscono in tempo reale.
 
 | ID | Name | Type | Range | Default | Unit | Group |
 |---|---|---|---|---|---|---|
@@ -93,6 +95,20 @@ salvati nei preset.
 | `difAmount` | Diffuser Amount | float | 0 .. 100 | 60 | % | Diffusion |
 | `difStages` | Diffuser Stages | int | 2 .. 8 | 6 |  | Diffusion |
 | `difSize` | Diffuser Size | float | 2 .. 60 (skewed) | 18 | ms | Diffusion |
+| `convMode` | Conv Mode | choice | Convolution / Hybrid | Convolution |  | Convolution |
+| `convSource` | IR Source | choice | User IR File / Velvet Room / Velvet Hall / Velvet Cathedral / Velvet Plate / Dark Velvet Chamber / Gated Room / Gated Hall / Reverse Swell / Reverse Long / Nonlinear Burst / Bloom Space / Sparse Grain | Velvet Hall |  | Convolution |
+| `convOrder` | 4-Channel Order | choice | LL LR RL RR / LL RL LR RR | LL LR RL RR |  | Convolution |
+| `convLevel` | Conv Level | float | -24 .. 12 | 0 | dB | Convolution |
+| `convPreDelay` | Conv Pre-Delay | float | 0 .. 500 (skewed) | 0 | ms | Convolution |
+| `convStart` | IR Start | float | 0 .. 500 (skewed) | 0 | ms | Convolution |
+| `convLength` | IR Length | float | 1 .. 100 | 100 | % | Convolution |
+| `convReverse` | IR Reverse | bool | off / on | off |  | Convolution |
+| `convLowCut` | Conv Low Cut | float | 20 .. 1000 (skewed) | 20 | Hz | Convolution |
+| `convHighCut` | Conv High Cut | float | 1000 .. 20000 (skewed) | 20000 | Hz | Convolution |
+| `convWidth` | Conv Width | float | 0 .. 200 | 100 | % | Convolution |
+| `convSplit` | Hybrid Split | float | 40 .. 500 (skewed) | 80 | ms | Convolution |
+| `convTailDecay` | Hybrid Decay | float | 0.25 .. 4 (skewed) | 1 | x | Convolution |
+| `convTailLevel` | Hybrid Tail Level | float | -24 .. 12 | 0 | dB | Convolution |
 | `onEarly` | Early On | bool | off / on | on |  | Routing |
 | `onLate` | Tail On | bool | off / on | on |  | Routing |
 | `onDelay` | Delay On | bool | off / on | off |  | Routing |
@@ -100,55 +116,71 @@ salvati nei preset.
 | `onChorus` | Chorus On | bool | off / on | off |  | Routing |
 | `onFlanger` | Flanger On | bool | off / on | off |  | Routing |
 | `onDiffusion` | Diffuser On | bool | off / on | off |  | Routing |
+| `onConv` | Convolution On | bool | off / on | off |  | Routing |
 | `snd_er_late` | Send Early Reflections > Late Tail | float | 0 .. 100 | 30 | % | Routing |
 | `snd_er_dly` | Send Early Reflections > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_pp` | Send Early Reflections > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_cho` | Send Early Reflections > Chorus | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_fla` | Send Early Reflections > Flanger | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_dif` | Send Early Reflections > Diffusion | float | 0 .. 100 | 0 | % | Routing |
-| `snd_er_out` | Send Early Reflections > Input | float | 0 .. 100 | 100 | % | Routing |
+| `snd_er_conv` | Send Early Reflections > Convolution | float | 0 .. 100 | 0 | % | Routing |
+| `snd_er_out` | Send Early Reflections > Output | float | 0 .. 100 | 100 | % | Routing |
 | `snd_late_er` | Send Late Tail > Early Reflections | float | 0 .. 100 | 0 | % | Routing |
 | `snd_late_dly` | Send Late Tail > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_late_pp` | Send Late Tail > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
 | `snd_late_cho` | Send Late Tail > Chorus | float | 0 .. 100 | 0 | % | Routing |
 | `snd_late_fla` | Send Late Tail > Flanger | float | 0 .. 100 | 0 | % | Routing |
 | `snd_late_dif` | Send Late Tail > Diffusion | float | 0 .. 100 | 0 | % | Routing |
-| `snd_late_out` | Send Late Tail > Input | float | 0 .. 100 | 100 | % | Routing |
+| `snd_late_conv` | Send Late Tail > Convolution | float | 0 .. 100 | 0 | % | Routing |
+| `snd_late_out` | Send Late Tail > Output | float | 0 .. 100 | 100 | % | Routing |
 | `snd_dly_er` | Send Delay > Early Reflections | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dly_late` | Send Delay > Late Tail | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dly_pp` | Send Delay > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dly_cho` | Send Delay > Chorus | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dly_fla` | Send Delay > Flanger | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dly_dif` | Send Delay > Diffusion | float | 0 .. 100 | 0 | % | Routing |
-| `snd_dly_out` | Send Delay > Input | float | 0 .. 100 | 0 | % | Routing |
+| `snd_dly_conv` | Send Delay > Convolution | float | 0 .. 100 | 0 | % | Routing |
+| `snd_dly_out` | Send Delay > Output | float | 0 .. 100 | 0 | % | Routing |
 | `snd_pp_er` | Send Ping Pong > Early Reflections | float | 0 .. 100 | 0 | % | Routing |
 | `snd_pp_late` | Send Ping Pong > Late Tail | float | 0 .. 100 | 0 | % | Routing |
 | `snd_pp_dly` | Send Ping Pong > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_pp_cho` | Send Ping Pong > Chorus | float | 0 .. 100 | 0 | % | Routing |
 | `snd_pp_fla` | Send Ping Pong > Flanger | float | 0 .. 100 | 0 | % | Routing |
 | `snd_pp_dif` | Send Ping Pong > Diffusion | float | 0 .. 100 | 0 | % | Routing |
-| `snd_pp_out` | Send Ping Pong > Input | float | 0 .. 100 | 0 | % | Routing |
+| `snd_pp_conv` | Send Ping Pong > Convolution | float | 0 .. 100 | 0 | % | Routing |
+| `snd_pp_out` | Send Ping Pong > Output | float | 0 .. 100 | 0 | % | Routing |
 | `snd_cho_er` | Send Chorus > Early Reflections | float | 0 .. 100 | 0 | % | Routing |
 | `snd_cho_late` | Send Chorus > Late Tail | float | 0 .. 100 | 0 | % | Routing |
 | `snd_cho_dly` | Send Chorus > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_cho_pp` | Send Chorus > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
 | `snd_cho_fla` | Send Chorus > Flanger | float | 0 .. 100 | 0 | % | Routing |
 | `snd_cho_dif` | Send Chorus > Diffusion | float | 0 .. 100 | 0 | % | Routing |
-| `snd_cho_out` | Send Chorus > Input | float | 0 .. 100 | 0 | % | Routing |
+| `snd_cho_conv` | Send Chorus > Convolution | float | 0 .. 100 | 0 | % | Routing |
+| `snd_cho_out` | Send Chorus > Output | float | 0 .. 100 | 0 | % | Routing |
 | `snd_fla_er` | Send Flanger > Early Reflections | float | 0 .. 100 | 0 | % | Routing |
 | `snd_fla_late` | Send Flanger > Late Tail | float | 0 .. 100 | 0 | % | Routing |
 | `snd_fla_dly` | Send Flanger > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_fla_pp` | Send Flanger > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
 | `snd_fla_cho` | Send Flanger > Chorus | float | 0 .. 100 | 0 | % | Routing |
 | `snd_fla_dif` | Send Flanger > Diffusion | float | 0 .. 100 | 0 | % | Routing |
-| `snd_fla_out` | Send Flanger > Input | float | 0 .. 100 | 0 | % | Routing |
+| `snd_fla_conv` | Send Flanger > Convolution | float | 0 .. 100 | 0 | % | Routing |
+| `snd_fla_out` | Send Flanger > Output | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dif_er` | Send Diffusion > Early Reflections | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dif_late` | Send Diffusion > Late Tail | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dif_dly` | Send Diffusion > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dif_pp` | Send Diffusion > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dif_cho` | Send Diffusion > Chorus | float | 0 .. 100 | 0 | % | Routing |
 | `snd_dif_fla` | Send Diffusion > Flanger | float | 0 .. 100 | 0 | % | Routing |
-| `snd_dif_out` | Send Diffusion > Input | float | 0 .. 100 | 0 | % | Routing |
+| `snd_dif_conv` | Send Diffusion > Convolution | float | 0 .. 100 | 0 | % | Routing |
+| `snd_dif_out` | Send Diffusion > Output | float | 0 .. 100 | 0 | % | Routing |
+| `snd_conv_er` | Send Convolution > Early Reflections | float | 0 .. 100 | 0 | % | Routing |
+| `snd_conv_late` | Send Convolution > Late Tail | float | 0 .. 100 | 0 | % | Routing |
+| `snd_conv_dly` | Send Convolution > Delay | float | 0 .. 100 | 0 | % | Routing |
+| `snd_conv_pp` | Send Convolution > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
+| `snd_conv_cho` | Send Convolution > Chorus | float | 0 .. 100 | 0 | % | Routing |
+| `snd_conv_fla` | Send Convolution > Flanger | float | 0 .. 100 | 0 | % | Routing |
+| `snd_conv_dif` | Send Convolution > Diffusion | float | 0 .. 100 | 0 | % | Routing |
+| `snd_conv_out` | Send Convolution > Output | float | 0 .. 100 | 0 | % | Routing |
 | `snd_in_er` | Send Input > Early Reflections | float | 0 .. 100 | 100 | % | Routing |
 | `snd_in_late` | Send Input > Late Tail | float | 0 .. 100 | 100 | % | Routing |
 | `snd_in_dly` | Send Input > Delay | float | 0 .. 100 | 0 | % | Routing |
@@ -156,5 +188,6 @@ salvati nei preset.
 | `snd_in_cho` | Send Input > Chorus | float | 0 .. 100 | 0 | % | Routing |
 | `snd_in_fla` | Send Input > Flanger | float | 0 .. 100 | 0 | % | Routing |
 | `snd_in_dif` | Send Input > Diffusion | float | 0 .. 100 | 0 | % | Routing |
+| `snd_in_conv` | Send Input > Convolution | float | 0 .. 100 | 0 | % | Routing |
 
-148 parameters (92 fixed, 56 routing sends).
+179 parameters (107 fixed, 72 routing sends).

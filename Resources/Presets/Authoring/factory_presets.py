@@ -7,7 +7,9 @@ Research/Python/validate_presets.py measures them through the real engine.
 
 Names come from the specification's library outline (section 14). Entries that would need
 processing the engine does not have yet (reverse delay, pitch-shifted shimmer, granular and
-spectral transformation) are deliberately left out instead of being imitated.
+spectral transformation) are deliberately left out instead of being imitated. Convolution presets
+(v0.2) use only the plug-in's built-in synthetic IRs (velvet-noise recipes, docs/CONVOLUTION_ENGINE.md):
+no recorded or third-party impulse response is referenced or bundled.
 
 Run:  .venv\\Scripts\\python.exe Resources\\Presets\\Authoring\\factory_presets.py
 """
@@ -18,8 +20,8 @@ import re
 import shutil
 from pathlib import Path
 
-from presetlib import (EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, chorus, defaults, delay, diffuser, flanger, out, pingpong,
-                       routes, space, validate)
+from presetlib import (CONV_ONLY, EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, chorus, conv, defaults, delay, diffuser, flanger,
+                       out, pingpong, routes, space, validate)
 
 OUT = ROOT / "Resources" / "Presets" / "Factory"
 VERSION = "1.0.0"
@@ -491,6 +493,73 @@ P("Comb Resonator Space", X, "Flanger with extreme feedback before a short room:
 P("Diffusion Cascade", X, "Delay into two diffusion stages into a long tail: smeared echo cascade.", "Pads, ambient.", "Cascading smeared echoes.", "Echoes lose all definition.",
   space("hall", 75, 4.0, diffusion=100), delay("1/4", feedback=55, diffusion=60), diffuser(85, 8, 45),
   routes(("in", "dly", 100), ("dly", "dif", 100), ("dif", "late", 80), ("late", "out", 100), ("dif", "out", 25)), out(wet=-11))
+
+# --- v0.2: convolution and hybrid (built-in synthetic IRs only) -----------------------------------
+P("Velvet Room", R, "Convolution with the built-in Velvet Room IR: a dense, static small room with discrete early reflections.",
+  "Drums, guitars, dry vocals.", "Natural small-room ambience with an exactly repeatable decay.",
+  "Static (no modulation). The IR is synthetic velvet noise, not a recording of a real room.",
+  conv("Velvet Room", pre=5, lowcut=60), CONV_ONLY, out(wet=-12))
+P("Velvet Concert Hall", H, "Full convolution with the built-in Velvet Hall IR (2.6 s mid-band decay, darker highs).",
+  "Orchestral, piano, choir.", "Large, smooth hall with a fixed early pattern and exponential band decays.",
+  "Static IR: the decay is set by the IR (shorten it with IR Length, or use a Hybrid preset to change it freely).",
+  conv("Velvet Hall", pre=20, lowcut=50), CONV_ONLY, out(wet=-13))
+P("Velvet Cathedral", H, "Full convolution with the built-in Velvet Cathedral IR: 6 s mid-band decay, 10 s long.",
+  "Choir, organ, slow pads.", "Vast, dense space with a very long exponential tail.",
+  "The longest built-in IR (the heaviest convolution); long tails mask fast passages.",
+  conv("Velvet Cathedral", pre=30), CONV_ONLY, out(wet=-15, lowcut=40))
+P("Velvet Plate", PL, "Convolution with the built-in Velvet Plate IR: dense from the first millisecond, bright 2 s decay.",
+  "Vocals, snare, synths.", "Plate-like dense tail without the modulation of the algorithmic plate.",
+  "A synthetic plate character, not a model of a physical plate.",
+  conv("Velvet Plate", pre=25, lowcut=150, highcut=14000), CONV_ONLY, out(wet=-14))
+P("Dark Velvet Chamber", C, "Convolution with the Dark Velvet Chamber IR: early reflections and highs that die away in 0.6 s.",
+  "Vocals, strings, mellow drums.", "Warm, dark chamber.", "Static IR (no modulation).",
+  conv("Dark Velvet Chamber", pre=12, lowcut=80), CONV_ONLY, out(wet=-12))
+P("Velvet Vocal Plate", V, "Velvet Plate IR with 40 ms pre-delay and band limits that keep consonants clear.",
+  "Lead vocals.", "Dense, even plate behind the voice.", "No modulation: sustained notes do not shimmer.",
+  conv("Velvet Plate", pre=40, lowcut=220, highcut=9000), CONV_ONLY, out(wet=-15))
+P("Hybrid Vocal Hall", V, "Hybrid: the first 80 ms of the Velvet Hall IR, then an algorithmic tail matched to the IR and shortened to 85 %.",
+  "Ballads, pop vocals.", "Hall depth with a tail that can be trimmed in real time (Hybrid Decay, Hybrid Tail Level).",
+  "The matched tail follows the IR's band decays and level, not its exact fine structure.",
+  conv("Velvet Hall", mode="Hybrid", pre=35, lowcut=180, highcut=10000, split=80, tail_decay=0.85), CONV_ONLY, out(wet=-14))
+P("Hybrid Cathedral", HY, "Hybrid: 120 ms of the Velvet Cathedral IR handing over to a matched, gently modulated algorithmic tail.",
+  "Pads, choir, ambient guitars.", "A very large space whose tail moves slightly instead of repeating a fixed recording.",
+  "Matching is done in three bands; IRs that do not decay exponentially match less closely at the split.",
+  conv("Velvet Cathedral", mode="Hybrid", pre=25, split=120), CONV_ONLY, out(wet=-14))
+P("Hybrid Extended Hall", HY, "Hybrid: Velvet Hall early field with the matched tail stretched to twice the IR's decay time.",
+  "Slow pads, cinematic beds.", "A hall that keeps the IR's early character but decays twice as long.",
+  "Stretching beyond the IR changes the space; the early part stays fixed.",
+  conv("Velvet Hall", mode="Hybrid", split=100, tail_decay=2.0), CONV_ONLY, out(wet=-15))
+P("Convolution Into Tail", HY, "Velvet Room convolution feeding the algorithmic hall tail (routing preset Convolution Into Tail).",
+  "Drums, piano.", "A small-room early field extended by a long algorithmic tail.",
+  "Two reverbs in series: lower the wet level when both are long.",
+  space("hall", 70, 2.2, low=1.1, high=0.55, pre=10), conv("Velvet Room"),
+  routes(("in", "conv", 100), ("conv", "late", 30), ("in", "late", 20), ("conv", "out", 100), ("late", "out", 60)), out(wet=-12))
+P("Gated Snare Room", I, "Gated Room IR: a dense reverb cut off at 320 ms (the gated drum sound, from a synthetic IR).",
+  "Snare, toms, claps.", "A big room that ends abruptly.",
+  "The gate is part of the IR: it does not follow the input level like a noise gate.",
+  conv("Gated Room", lowcut=150, highcut=12000), CONV_ONLY, out(wet=-10))
+P("Gated Hall Drums", I, "Gated Hall IR: a wide 600 ms gated space.", "Drum bus, toms.", "Huge but tight drum space.",
+  "Fixed gate time (600 ms) regardless of tempo.", conv("Gated Hall", lowcut=120), CONV_ONLY, out(wet=-11))
+P("Nonlinear Drum Burst", I, "Nonlinear Burst IR: rising, then linearly falling envelope over 450 ms.", "Snare, percussion.",
+  "An explosive, unnatural reverb burst.", "Deliberately unnatural.", conv("Nonlinear Burst", lowcut=150), CONV_ONLY, out(wet=-11))
+P("Reverse Swell", A, "Reverse Swell IR: the reverb energy rises for about 2 s, then stops (reverse-reverb effect).",
+  "Vocals, guitars, transitions.", "A swell that follows each note and cuts off.",
+  "Real-time processing is causal: the swell follows the note instead of leading into it (no look-ahead).",
+  conv("Reverse Swell", lowcut=120), CONV_ONLY, out(dry=-6, wet=-10))
+P("Reverse Long", A, "Reverse Long IR: a 4.5 s rising swell.", "Pads, sound design, transitions.", "Slow, dramatic reverse build-up.",
+  "Causal: the swell follows the input; very long build-up.", conv("Reverse Long", lowcut=100), CONV_ONLY, out(dry=-6, wet=-12))
+P("Bloom Pad", A, "Bloom Space IR: a slow 0.4 s attack into a 4 s decay.", "Pads, ambient guitars.",
+  "A soft bloom with no hard reflections.", "The bloom attack smears transients.",
+  conv("Bloom Space", width=140, lowcut=80), CONV_ONLY, out(wet=-11))
+P("Sparse Grain Space", X, "Sparse Grain IR: velvet noise at only 300 pulses per second, so individual grains are audible.",
+  "Sound design, percussion.", "A granular, crackling reverb.", "Intentionally grainy: unsuitable for natural spaces.",
+  conv("Sparse Grain"), CONV_ONLY, out(wet=-12))
+P("Reversed Cathedral", X, "Velvet Cathedral IR played backwards and cut to 60 % of its length.", "Sound design, transitions.",
+  "A massive reverse swell.", "Causal processing: the swell follows the input; long build-up.",
+  conv("Velvet Cathedral", reverse=True, length=60), CONV_ONLY, out(dry=-6, wet=-14))
+P("Convolution Glue Room", M, "Velvet Room IR cut to 40 % with a 200 Hz low cut, at a very low level.", "Mix bus, drum bus.",
+  "Subtle shared ambience.", "Keep it low: a static room on a whole mix is easily audible.",
+  conv("Velvet Room", length=40, lowcut=200, highcut=12000), CONV_ONLY, out(wet=-24))
 # fmt: on
 
 

@@ -13,9 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 EXCLUDED = {"bypass", "cycleGuard", "protection"}  # session settings, never stored in presets
-NODES = ["er", "late", "dly", "pp", "cho", "fla", "dif"]
+NODES = ["er", "late", "dly", "pp", "cho", "fla", "dif", "conv"]
 SWITCH = {"er": "onEarly", "late": "onLate", "dly": "onDelay", "pp": "onPingPong", "cho": "onChorus",
-          "fla": "onFlanger", "dif": "onDiffusion"}
+          "fla": "onFlanger", "dif": "onDiffusion", "conv": "onConv"}
 
 
 def _load_specs() -> dict:
@@ -86,8 +86,8 @@ def out(dry: float = 0.0, wet: float = -8.0, width: float = 100.0, lowcut: float
 
 
 def routes(*edges) -> dict:
-    """Edges (source, destination, percent); sources in/er/late/dly/pp/cho/fla/dif, destinations
-    er/late/dly/pp/cho/fla/dif/out. Every send not listed is 0; a node is switched on when it
+    """Edges (source, destination, percent); sources in/er/late/dly/pp/cho/fla/dif/conv, destinations
+    er/late/dly/pp/cho/fla/dif/conv/out. Every send not listed is 0; a node is switched on when it
     appears in an edge."""
     p = {}
     for s in ["in"] + NODES:
@@ -148,3 +148,16 @@ def flanger(mode: str = "Classic", manual: float = 2.0, depth: float = 80.0, rat
 
 def diffuser(amount: float = 60.0, stages: int = 6, size: float = 18.0) -> dict:
     return {"difAmount": amount, "difStages": stages, "difSize": size}
+
+
+def conv(source: str = "Velvet Hall", mode: str = "Convolution", level: float = 0.0, pre: float = 0.0, start: float = 0.0,
+         length: float = 100.0, reverse: bool = False, lowcut: float = 20.0, highcut: float = 20000.0, width: float = 100.0,
+         split: float = 80.0, tail_decay: float = 1.0, tail_level: float = 0.0) -> dict:
+    """Convolution node with one of the built-in synthetic IRs (factory presets never reference
+    files: the IR source names are the plug-in's own velvet-noise recipes)."""
+    return {"convSource": source, "convMode": mode, "convLevel": level, "convPreDelay": pre, "convStart": start,
+            "convLength": length, "convReverse": reverse, "convLowCut": lowcut, "convHighCut": highcut,
+            "convWidth": width, "convSplit": split, "convTailDecay": tail_decay, "convTailLevel": tail_level}
+
+
+CONV_ONLY = routes(("in", "conv", 100), ("conv", "out", 100))

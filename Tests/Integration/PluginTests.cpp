@@ -157,7 +157,7 @@ TEST_CASE ("Factory library: valid, uniquely named presets in every category", "
             REQUIRE (info.intendedResult.isNotEmpty());
             REQUIRE (info.limitations.isNotEmpty());
         }
-    REQUIRE (factory >= 180);
+    REQUIRE (factory >= 200);
     REQUIRE (categories.size() == 15);
 }
 
@@ -180,6 +180,8 @@ TEST_CASE ("Every factory preset renders finite, bounded audio with a stable rou
         const auto name = presets[(std::size_t) i].name;
         INFO ("preset: " << name);
         REQUIRE (manager.load (i));
+        if (getPlain (p, "onConv") >= 0.5f)
+            REQUIRE (p.getConvolutionManager().waitUntilIdle (30000)); // IR built before rendering
         p.reset();
         bool finite = true;
         const float peak = renderBurst (p, 2.0, finite);
@@ -190,7 +192,7 @@ TEST_CASE ("Every factory preset renders finite, bounded audio with a stable rou
             REQUIRE (status != 2); // acyclic or guaranteed stable by the small-gain bound
         ++checked;
     }
-    REQUIRE (checked >= 180);
+    REQUIRE (checked >= 200);
 }
 
 TEST_CASE ("Convolution node: built-in IR built off the audio thread and convolved", "[plugin][convolution]")
