@@ -53,7 +53,19 @@ sono progettate per essere scorrelate).
 
 `zygote_reverb_perf`: blocchi stereo di 512 campioni, 20 s di rumore, miglior tempo su 3 esecuzioni,
 in percentuale del tempo reale di un core, a 44,1 / 48 / 96 / 192 kHz, per configurazioni tipiche e per il
-caso peggiore (tutti i sette nodi attivi, chorus a 8 voci).
+caso peggiore (i sette nodi algoritmici attivi, chorus a 8 voci). Nodo CONV (v0.2): solo CONV nel grafo,
+IR di rumore decrescente da 0,5 / 2 / 5 / 10 s stereo, 10 s true stereo e ibrido, 10 s di rumore, miglior
+tempo su 2 esecuzioni; distribuzione dei tempi per blocco (media, 99,9° percentile, massimo) con blocchi
+di 32 / 64 / 512 campioni e IR stereo di 10 s a 48 kHz, per rilevare picchi di CPU.
+
+## 5b. Convoluzione e ibrido
+
+`Research/Python/validate_convolution.py` (con `zygote_reverb_render --ir`): (1) esattezza e latenza —
+IR stereo casuale scritta in WAV, resa dal nodo CONV con impulso unitario e confrontata campione per
+campione con l'IR dopo l'elaborazione del plug-in (trim d'onset, fade di 20 ms, energia unitaria);
+(2) ibrido contro convoluzione completa per le cinque IR incorporate naturali — T30 ed EDT a banda larga,
+T30 d'ottava (125 Hz, 1 kHz, 8 kHz), energia per ottava dopo 100 ms; (3) figura delle EDC
+(`docs/images/conv_hybrid_edc.png`).
 
 ## 6. Confronti con altri prodotti (protocollo, non ancora eseguito)
 

@@ -1,6 +1,7 @@
 // zygote_reverb_perf - CPU cost of the engine (docs/MEASUREMENTS.md section 5).
 // Prints, per configuration and sample rate, the processing time as a percentage of real time
-// for one core (stereo, 512-sample blocks, 20 s of noise; best of 3 runs), then the cost of the
+// for one core (stereo, 512-sample blocks, 20 s of noise; robust estimate: per-block times, median
+// over the 4096-sample cycles for each position in the cycle, averaged), then the cost of the
 // convolution node per IR length and layout, and the distribution of per-block processing times
 // (mean, 99.9th percentile, maximum) to show whether long IRs cause CPU spikes.
 //
@@ -74,6 +75,26 @@ std::vector<double> blockTimes (const EngineSettings& settings, const PreparedCo
     return times;
 }
 
+/** Robust load: for each position in the 4096-sample cycle, the median block time over all cycles;
+    returns {mean of those medians, worst of them} in seconds. Insensitive to bursts of other
+    processes (a burst must hit the same position in most cycles to move a median). */
+std::pair<double, double> robustBlockTime (const std::vector<double>& t, int block)
+{
+    const int perCycle = std::max (1, 4096 / block);
+    const std::size_t skip = std::min (t.size() / 4, (std::size_t) perCycle * 8); // warm-up
+    double sum = 0.0, worst = 0.0;
+    for (int pos = 0; pos < perCycle; ++pos)
+    {
+        std::vector<double> v;
+        for (std::size_t i = skip + (std::size_t) pos; i < t.size(); i += (std::size_t) perCycle)
+            v.push_back (t[i]);
+        std::nth_element (v.begin(), v.begin() + (std::ptrdiff_t) (v.size() / 2), v.end());
+        sum += v[v.size() / 2];
+        worst = std::max (worst, v[v.size() / 2]);
+    }
+    return { sum / perCycle, worst };
+}
+
 void convolutionTables()
 {
     struct Row
@@ -95,17 +116,8 @@ void convolutionTables()
             ConvolutionBuildSpec spec;
             spec.mode = row.hybrid ? ConvolutionMode::Hybrid : ConvolutionMode::Convolution;
             auto prepared = prepareConvolution (noiseIr (row.seconds, row.channels, fs), spec, fs);
-            const auto settings = convolutionOnly (fs);
-            double best = 1.0e9;
-            for (int run = 0; run < 2; ++run)
-            {
-                const auto t = blockTimes (settings, prepared.get(), fs, 512, 10.0);
-                double sum = 0.0;
-                for (double x : t)
-                    sum += x;
-                best = std::min (best, sum);
-            }
-            std::printf (" %.2f %% |", 100.0 * best / 10.0);
+            const auto t = blockTimes (convolutionOnly (fs), prepared.get(), fs, 512, 20.0);
+            std::printf (" %.2f %% |", 100.0 * robustBlockTime (t, 512).first / (512.0 / fs));
             std::fflush (stdout);
         }
         std::printf ("\n");
@@ -119,21 +131,8 @@ void convolutionTables()
         ConvolutionBuildSpec spec;
         auto prepared = prepareConvolution (noiseIr (10.0, 2, 48000.0), spec, 48000.0);
         auto t = blockTimes (convolutionOnly (48000.0), prepared.get(), 48000.0, block, 20.0);
-        const int perCycle = std::max (1, 4096 / block);
-        const std::size_t skip = (std::size_t) perCycle * 8; // warm-up: 8 cycles
-        double sum = 0.0;
-        for (std::size_t i = skip; i < t.size(); ++i)
-            sum += t[i];
-        const double mean = sum / (double) (t.size() - skip);
-        double worstMedian = 0.0;
-        for (int pos = 0; pos < perCycle; ++pos)
-        {
-            std::vector<double> v;
-            for (std::size_t i = skip + (std::size_t) pos; i < t.size(); i += (std::size_t) perCycle)
-                v.push_back (t[i]);
-            std::nth_element (v.begin(), v.begin() + (std::ptrdiff_t) (v.size() / 2), v.end());
-            worstMedian = std::max (worstMedian, v[v.size() / 2]);
-        }
+        const auto [mean, worstMedian] = robustBlockTime (t, block);
+        const std::size_t skip = std::min (t.size() / 4, (std::size_t) std::max (1, 4096 / block) * 8);
         std::vector<double> sorted (t.begin() + (std::ptrdiff_t) skip, t.end());
         std::sort (sorted.begin(), sorted.end());
         const double p999 = sorted[(std::size_t) (0.999 * (double) (sorted.size() - 1))], mx = sorted.back();
@@ -253,31 +252,8 @@ int main (int argc, char** argv)
                 v[(std::size_t) choVoices] = 8.0f;
             }
             const auto settings = mapToEngine (v.data(), 120.0, fs);
-            const int block = 512;
-            const int blocks = (int) (20.0 * fs / block);
-            std::vector<float> l (block), r (block);
-            Random rng (1u);
-            double best = 1.0e9;
-            for (int run = 0; run < 3; ++run)
-            {
-                ZusteEngine e;
-                e.setSettings (settings);
-                e.prepare (fs, block);
-                const auto t0 = std::chrono::steady_clock::now();
-                for (int b = 0; b < blocks; ++b)
-                {
-                    for (int i = 0; i < block; ++i)
-                    {
-                        l[(std::size_t) i] = (float) (0.1 * rng.nextBipolar());
-                        r[(std::size_t) i] = (float) (0.1 * rng.nextBipolar());
-                    }
-                    e.setSettings (settings);
-                    e.process (l.data(), r.data(), block);
-                }
-                const double elapsed = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
-                best = std::min (best, elapsed);
-            }
-            std::printf (" %.2f %% |", 100.0 * best / 20.0);
+            const auto t = blockTimes (settings, nullptr, fs, 512, 20.0);
+            std::printf (" %.2f %% |", 100.0 * robustBlockTime (t, 512).first / (512.0 / fs));
             std::fflush (stdout);
         }
         std::printf ("\n");

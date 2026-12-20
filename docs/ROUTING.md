@@ -5,11 +5,13 @@ Implementazione: `Source/DSP/Routing/InteractionMatrix.*` (grafo, analisi) e
 
 ## 1. Nodi e archi
 
-Sette nodi d'effetto — EARLY (riflessioni iniziali), TAIL (coda FDN), DELAY, PING-PONG, CHORUS,
-FLANGER, DIFFUSER — più l'ingresso del plug-in e il bus wet. Ogni coppia sorgente → destinazione ha un
-livello di mandata `s_ij ∈ [0, 1]` (parametro automatizzabile `snd_<sorgente>_<destinazione>`), escluse
-le auto-mandate (ogni nodo ha il proprio feedback interno) e ingresso → uscita (è il controllo Dry):
-56 mandate in tutto. Ogni nodo si accende/spegne con una dissolvenza di 20 ms; un nodo spento del tutto
+Otto nodi d'effetto — EARLY (riflessioni iniziali), TAIL (coda FDN), DELAY, PING-PONG, CHORUS,
+FLANGER, DIFFUSER e, dalla v0.2, CONV (convoluzione / ibrido, [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md))
+— più l'ingresso del plug-in e il bus wet. Ogni coppia sorgente → destinazione ha un livello di mandata
+`s_ij ∈ [0, 1]` (parametro automatizzabile `snd_<sorgente>_<destinazione>`, sorgente/destinazione
+`er late dly pp cho fla dif conv`, più `in` e `out`), escluse le auto-mandate (ogni nodo ha il proprio
+feedback interno) e ingresso → uscita (è il controllo Dry): 9 × 9 − 8 − 1 = 72 mandate in tutto (56
+nella v0.1; gli ID esistenti non sono cambiati). Ogni nodo si accende/spegne con una dissolvenza di 20 ms; un nodo spento del tutto
 viene azzerato, così alla riaccensione riparte dal silenzio.
 
 Il grafo permette percorsi seriali, paralleli, send/return, split, merge, incroci e cicli di feedback.
@@ -17,7 +19,7 @@ Il grafo permette percorsi seriali, paralleli, send/return, split, merge, incroc
 ## 2. Valutazione causale e invariante al blocco
 
 I nodi sono valutati una volta per campione nell'ordine EARLY, TAIL, DELAY, PING-PONG, CHORUS,
-FLANGER, DIFFUSER. Gli archi verso nodi successivi usano l'uscita del campione corrente; gli archi
+FLANGER, DIFFUSER, CONV. Gli archi verso nodi successivi usano l'uscita del campione corrente; gli archi
 verso nodi precedenti ("archi di ritorno") quella del campione precedente:
 
     u_j[n] = s_in,j x[n] + Σ_{i<j} s_ij y_i[n] + g_guard Σ_{i>j} s_ij y_i[n−1].
@@ -40,8 +42,13 @@ dai suoi parametri:
 | CHORUS | √V / (1 − \|feedback\|) — V voci sommate con 1/√V e pan ≤ 1 |
 | FLANGER | (1 + \|mix\|) / (1 − \|feedback\|) |
 | DIFFUSER | 1 (passa-tutto) |
+| CONV | livello · max(1, width) · (‖H‖∞ stimato + guadagno coda · shelf max / (1 − max\|H_i\|) in modo ibrido) |
 
-In freeze i bound diventano 10⁶ (la rete è quasi priva di perdite).
+In freeze i bound diventano 10⁶ (la rete è quasi priva di perdite). Per CONV, ‖H‖∞ è una **stima
+numerica** (griglia FFT ≥ 4× la lunghezza dell'IR più 1 dB di margine; segmenti e disuguaglianza
+triangolare oltre 2^19 tap; norma di Frobenius per il true stereo), non un limite analitico come per gli
+altri nodi: vedi CONVOLUTION_ENGINE §9. Un'IR di riverbero a energia unitaria ha picchi di ≈ 10 dB,
+quindi un ciclo che passa per CONV è garantito solo con mandate basse.
 
 Con `G[j][i] = s_ij γ_i` per gli archi attivi tra nodi che stanno su un ciclo, l'interconnessione è
 stabile se il **raggio spettrale** `ρ(G) < 1` (teorema del piccolo guadagno per reti di sistemi stabili;
@@ -83,6 +90,8 @@ loro intervento è sempre visibile. Test: un grafo volutamente instabile (DELAY 
 | Stereo Feedback | ping-pong → coda (0,3) e coda → ping-pong (0,05): ciclo garantito stabile ai valori di default |
 | Diffused Delay | delay → diffusore → uscita, diffusore → coda (0,3) |
 | Experimental Network | early → flanger → coda, coda → chorus → delay → coda (0,04): ciclo garantito stabile ai default (ρ ≈ 0,88) |
+| Convolution Space (v0.2) | input → CONV → uscita |
+| Convolution Into Tail (v0.2) | input → CONV → uscita, CONV → coda (0,3), input → coda (0,2), coda → uscita (0,6) |
 
 Il preset "Experimental" aveva inizialmente una mandata delay → coda di 0,08: il display GRAPH lo
 segnalava come non garantito (ρ = 1,105) perché il bound della coda è dominato dalla linea più corta.

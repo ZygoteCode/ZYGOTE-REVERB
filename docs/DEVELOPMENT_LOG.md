@@ -52,3 +52,42 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   frequenza di controllo (le funzioni trigonometriche per campione dominavano) e saltato lo smoothing
   delle mandate quando fermo.
 - **Test:** 50 casi DSP, 5 d'integrazione plug-in, 3 di hosting VST3 reale: tutti superati.
+
+## 2026-12-20 — Convoluzione, ibrido, IR sintetiche (v0.2.0)
+
+- **M5:** convoluzione partizionata non uniforme a latenza zero (testa FIR di 64 tap, segmenti 64 / 512 /
+  4096 con prodotto-accumulo distribuito sul periodo), true stereo, cambio di IR con warm-up e crossfade
+  di 50 ms senza perdere la coda, IR fino a 10 s a qualsiasi frequenza. Strumenti IR: ricampionamento
+  sinc-Kaiser, trim/start/lunghezza/fade/reverse/normalizzazione, analisi (T30, EDT, T30 d'ottava,
+  tempo di mixing, correlazione). 12 IR sintetiche velvet-noise. Modalità ibrida con coda FDN accordata
+  (decadimento dai T30 d'ottava, livello in tre bande misurato su una resa). Nodo CONV nel grafo ZUEIM
+  (8 nodi, 72 mandate), 15 parametri nuovi, pannello CONVOLUTION con display IR, cattura del riverbero
+  algoritmico in IR true stereo, 19 preset nuovi (201 in tutto).
+- **Difetti trovati e corretti durante la v0.2:**
+  - IR sintetiche: la banda media aveva pendenze di 2° ordine a 4 kHz e "colava" nella banda alta (T30
+    alto misurato 1,39 s invece di 1,0 s; riprodotto in Python, confermato azzerando la differenza di
+    decadimento) — ora banco complementare a fase zero (Butterworth 4° ordine avanti-indietro) e analisi
+    sulle ottave centrali, lontano dai crossover;
+  - larghezza delle IR sintetiche: i pesi √((1±ρ)/2) davano correlazione 0,5 a width 100 % — ora a = √ρ,
+    b = √(1−ρ);
+  - `reset()` del motore di convoluzione azzerava FDL fino a 30 MB sul thread audio — ora maschera di
+    validità; un reset durante un cambio teneva il kernel vecchio — ora il più recente;
+  - `prepare()` a una nuova frequenza manteneva un kernel costruito per la vecchia — ora lo scarta;
+  - nomi delle mandate verso l'uscita: "… > Input" fin dalla v0.1.0 (l'indice 8 è sia la riga
+    dell'ingresso sia la colonna dell'uscita) — ora "… > Output" (ID invariati);
+  - analisi: le IR velvet non raggiungono mai densità d'eco 0,9 — ora dichiarate "sparse" invece di un
+    tempo di mixing vuoto;
+  - generatore della documentazione dei preset: ignorava i preset con il solo nodo CONV;
+  - picchi di CPU: fino a 4 FFT da 8192 punti nello stesso campione ogni 4096 (blocco da 64 campioni a
+    450–630 µs contro ~200 µs di media) — ora FFT d'ingresso, prodotto-accumulo e IFFT d'uscita in istanti
+    separati del periodo (posizione peggiore ~100 µs);
+  - `setSettings()` ricalcolava a ogni blocco il guadagno d'anello massimo dell'FDN (78 µs, fin dalla
+    v0.1) — ora in cache (0,9 µs);
+  - misure di CPU sulla macchina condivisa con altre compilazioni: stima robusta (mediana per posizione
+    nel ciclo) e variabilità tra esecuzioni dichiarata in VALIDATION §1.
+- **Misure:** uscita del nodo contro IR elaborata −135 dB d'errore, latenza zero; ibrido contro
+  convoluzione completa: T30 entro 0–6 %, energia tardiva per banda entro ±0,9 dB, EDT 8–20 % più corto
+  (limite dichiarato). CPU a 48 kHz: 2,2–3,5 % di un core per IR stereo da 0,5 a 10 s, 5,5 % per 10 s
+  true stereo; blocco da 64 campioni più pesante del ciclo 104 µs (VALIDATION.md §1 e §6).
+- **Test:** 79 voci CTest (69 casi DSP, 7 d'integrazione plug-in, 3 di hosting VST3), tutte superate.
+

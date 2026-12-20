@@ -1,28 +1,34 @@
-# ZYGOTE REVERB — Rapporto di validazione (v0.1.0)
+# ZYGOTE REVERB — Rapporto di validazione (v0.2.0)
 
 Misure eseguite sul motore reale con il protocollo di [MEASUREMENTS.md](MEASUREMENTS.md):
 `zygote_reverb_render` produce le risposte all'impulso (48 kHz, dry escluso, pre-delay 0, modulazione 0
 per le misure di decadimento), `Research/Python/validate_models.py` le misura con l'harness `zr`
 (verificato contro decadimenti analitici). Dati grezzi: `Research/Reports/generated/validation.json`
-(rigenerabile). Nessun confronto con prodotti commerciali è incluso: non ne sono stati misurati.
+(rigenerabile). Nessun confronto con prodotti commerciali è incluso: non ne sono stati misurati. Le sezioni
+2–4 sono le misure della v0.1.0 (il motore algoritmico non è cambiato); la §1 e la §6 sono della v0.2.0.
 
 ## 1. Costo CPU
 
-`zygote_reverb_perf`, percentuale del tempo reale di un core (stereo, blocchi di 512 campioni, miglior
-tempo su 3 esecuzioni da 20 s), build Release MSVC, macchina di sviluppo:
+`zygote_reverb_perf`, percentuale del tempo reale di un core (stereo, blocchi di 512 campioni, 20 s di
+rumore), build Release MSVC, macchina di sviluppo **condivisa con altri carichi** (altre compilazioni in
+parallelo). Stima robusta: tempo di ogni blocco, mediana su tutti i cicli di 4096 campioni per ogni
+posizione nel ciclo, media delle mediane. Anche così due esecuzioni complete differiscono fino al ~30–50 %
+in alcune celle (frequenza della CPU e carico di fondo sostenuto): la tabella riporta, per cella, la più
+bassa di due esecuzioni. I valori vanno letti come ordine di grandezza su questa macchina.
 
 | Configurazione | 44,1 kHz | 48 kHz | 96 kHz | 192 kHz |
 |---|---|---|---|---|
-| Hall, 16 linee (default) | 3,19 % | 3,54 % | 7,22 % | 14,50 % |
-| Cathedral, 32 linee, 8 s | 5,28 % | 5,56 % | 11,65 % | 23,79 % |
-| Plate (32 linee per la regola di Schroeder a 2,5 s) | 5,07 % | 5,92 % | 17,21 % | 25,14 % |
-| Tutti i sette nodi attivi (routing Experimental, chorus 8 voci) | 4,42 % | 4,97 % | 9,89 % | 22,52 % |
+| Hall, 16 linee (default) | 2,41 % | 2,66 % | 5,31 % | 10,69 % |
+| Cathedral, 32 linee, 8 s | 3,92 % | 4,23 % | 8,34 % | 16,68 % |
+| Plate (32 linee per la regola di Schroeder) | 3,75 % | 4,12 % | 12,55 % | 17,23 % |
+| Routing Experimental, sette nodi algoritmici (chorus 8 voci) | 3,89 % | 4,16 % | 8,45 % | 17,02 % |
 
-Una prima misura (stesse configurazioni) dava 5,35 % / 8,27 % / 9,09 % / 7,72 % a 44,1 kHz: le
-funzioni trigonometriche degli LFO calcolate a ogni campione (una per linea dell'FDN, due per voce del
-chorus) dominavano. Gli LFO ora sono valutati ogni 32 campioni e interpolati linearmente
-(`ControlRateLfo`), e il ciclo di smoothing delle mandate viene saltato quando tutte le mandate sono
-ferme: −40 % circa, test invariati. Ulteriori ottimizzazioni (SIMD sulle linee) sono in roadmap.
+Storia: in v0.1 una prima misura dava 5,35 % (Hall, 44,1 kHz) per le funzioni trigonometriche degli LFO
+calcolate a ogni campione; gli LFO a frequenza di controllo (`ControlRateLfo`) e lo smoothing delle
+mandate saltato quando fermo l'hanno portata a 3,19 %. In v0.2 `setSettings()` (chiamata una volta per
+blocco dell'host) ricalcolava a ogni chiamata il guadagno d'anello massimo dell'FDN su una griglia di
+frequenze: 78 µs per blocco, ora in cache (0,9 µs) — rilevante soprattutto con blocchi piccoli. Il costo
+del nodo CONV è in §6.
 
 ## 2. Decadimento a banda piatta, struttura e stereo
 
@@ -122,10 +128,76 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
   quasi simultanee da pareti lontane. È un limite noto del modello attuale (roadmap: spaziatura legata
   alla dimensione o ricevitori direzionali). Plate non ha riflessioni discrete (IACC ≈ 0,05 da subito).
 
-## 5. Test automatici (stato alla release)
+## 5. Test automatici (stato alla release v0.2.0)
 
-50 casi Catch2 (oltre 5,9 milioni di asserzioni) superati: fondamenta DSP, FDN (precisione del T60,
-contrattività, stabilità con parametri casuali, freeze), riflessioni e diffusione, delay/ping-pong/
-chorus/flanger, motore e grafo (invarianza al blocco, analisi di stabilità, Cycle Guard, assenza di
-allocazioni), modelli d'algoritmo, parametri. A questi si aggiungono i test del plug-in e dei preset
-descritti in [PRESETS.md](PRESETS.md).
+79 voci CTest superate: 69 casi Catch2 della libreria DSP (circa 6 milioni di asserzioni) — fondamenta
+DSP, FDN (precisione del T60, contrattività, stabilità con parametri casuali, freeze), riflessioni e
+diffusione, delay/ping-pong/chorus/flanger, motore e grafo (invarianza al blocco, analisi di stabilità,
+Cycle Guard, assenza di allocazioni), modelli d'algoritmo, parametri, e dalla v0.2 convoluzione (piano
+delle partizioni, esattezza contro convoluzione diretta, latenza zero, true stereo, cambio di IR, reset,
+assenza di allocazioni, IR lunghe e taglio alla capacità), strumenti IR (ricampionamento, elaborazione,
+analisi, IR sintetiche) e nodo CONV (bound di guadagno, accordo ibrido, ciclo di vita); 7 casi
+d'integrazione del plug-in (parametri, stato, layout e bypass, libreria di preset, rendering di tutti i
+201 preset con l'IR costruita, IR incorporata attraverso il processore, file WAV/stato/ricampionamento/
+cattura); 3 casi di hosting VST3 reale.
+
+## 6. Convoluzione e modalità ibrida (v0.2.0)
+
+`Research/Python/validate_convolution.py` con `zygote_reverb_render --ir` (48 kHz).
+
+**Esattezza e latenza.** IR stereo casuale di 1,5 s scritta in WAV e resa dal nodo CONV (impulso
+unitario, solo wet) contro l'IR dopo l'elaborazione del plug-in: errore massimo 8,8·10⁻⁹ (−135 dB
+rispetto al picco), primo campione d'uscita al campione 0 (latenza zero), uscita dopo l'IR 1,1·10⁻¹¹.
+Nei test unitari, con ingressi casuali, l'errore contro la convoluzione diretta resta sotto 2·10⁻⁵ per IR
+da 50 a 20 000 tap; true stereo, cambio di IR e reset sono verificati campione per campione.
+
+**Ibrido contro convoluzione completa** (split 80 ms, IR incorporate naturali; "energia tardiva" =
+energia per ottava dopo 100 ms, ibrido meno convoluzione):
+
+| IR | T30 conv / ibrido | EDT conv / ibrido | T30 125 Hz | T30 1 kHz | T30 8 kHz | energia tardiva Δ 125 / 1k / 8k |
+|---|---|---|---|---|---|---|
+| Velvet Room | 0,69 / 0,69 s | 0,58 / 0,47 s | 0,85 / 0,83 s | 0,83 / 0,82 s | 0,51 / 0,51 s | −0,88 / +0,50 / −0,42 dB |
+| Velvet Hall | 2,35 / 2,36 s | 1,74 / 1,57 s | 3,31 / 3,07 s | 2,57 / 2,54 s | 1,45 / 1,41 s | −0,28 / −0,08 / −0,27 dB |
+| Velvet Cathedral | 5,49 / 5,46 s | 3,87 / 3,72 s | 6,90 / 7,02 s | 5,97 / 5,99 s | 3,12 / 2,98 s | −0,18 / −0,11 / −0,18 dB |
+| Velvet Plate | 1,79 / 1,74 s | 1,76 / 1,40 s | 2,00 / 1,97 s | 2,02 / 2,00 s | 1,70 / 1,54 s | −0,29 / −0,12 / −0,31 dB |
+| Dark Velvet Chamber | 1,55 / 1,46 s | 1,00 / 0,86 s | 1,91 / 1,84 s | 1,59 / 1,57 s | 0,66 / 0,75 s | +0,32 / −0,13 / +0,30 dB |
+
+![EDC convoluzione contro ibrido](images/conv_hybrid_edc.png)
+
+Lettura: T30 a banda larga entro lo 0…6 %, T30 d'ottava entro ~10 % (Velvet Hall 125 Hz −7 %, Dark
+Chamber 8 kHz +14 %), energia tardiva entro ±0,9 dB. **L'EDT dell'ibrido è più corto dell'8…20 %**:
+l'FDN della coda impiega un giro delle sue linee (20…65 ms) per arrivare a piena densità, quindi
+l'energia intorno allo split cala leggermente (limite dichiarato, in roadmap).
+
+**CPU del nodo CONV** (solo CONV nel grafo, IR di rumore decrescente, stesso metodo e stesse avvertenze
+della §1, più bassa di due esecuzioni):
+
+| IR | 44,1 kHz | 48 kHz | 96 kHz | 192 kHz |
+|---|---|---|---|---|
+| 0,5 s stereo | 2,06 % | 2,24 % | 4,60 % | 9,80 % |
+| 2 s stereo | 2,22 % | 2,43 % | 5,45 % | 13,10 % |
+| 5 s stereo | 2,71 % | 2,90 % | 7,10 % | 19,64 % |
+| 10 s stereo | 3,09 % | 3,47 % | 9,71 % | 30,48 % |
+| 10 s true stereo | 4,91 % | 5,54 % | 16,31 % | 53,19 % |
+| Ibrido (80 ms di un'IR di 5 s + coda) | 3,54 % | 3,84 % | 8,06 % | 17,36 % |
+
+Il costo del prodotto-accumulo per campione è proporzionale a N/B (numero di partizioni del segmento
+più grande): a 192 kHz un'IR di 10 s true stereo ha 467 partizioni × 4 percorsi. Un quinto segmento con
+blocchi più grandi (es. 32 768 da 65 536 tap) lo ridurrebbe di circa 8 volte: in roadmap.
+
+**Picchi per blocco** (IR stereo di 10 s, 48 kHz; esecuzione con la macchina quieta; "posizione
+peggiore" = mediana su tutti i cicli di 4096 campioni del blocco più pesante del ciclo):
+
+| Blocco | media | posizione peggiore (mediana) | 99,9 % | massimo (con rumore del sistema) |
+|---|---|---|---|---|
+| 32 (0,67 ms) | 25 µs (4 %) | 98 µs (15 %) | 171 µs | 370 µs |
+| 64 (1,33 ms) | 47 µs (4 %) | 104 µs (8 %) | 121 µs | 174 µs |
+| 512 (10,67 ms) | 373 µs (3 %) | 406 µs (4 %) | 598 µs | 600 µs |
+
+Prima della distribuzione delle FFT dei confini (v0.2 in sviluppo) il blocco da 64 campioni che conteneva
+la fine di un periodo di 4096 campioni costava 450…630 µs contro una media di ~200 µs: le due FFT
+d'ingresso e le due IFFT d'uscita da 8192 punti (78 µs l'una) cadevano nello stesso campione. Ora sono
+in istanti separati del periodo e il carico del ciclo è quasi piatto. Con carico di fondo pesante i
+massimi grezzi arrivano a decine di millisecondi: sono preemption del sistema operativo, non lavoro del
+plug-in (la mediana per posizione non si muove).
+
