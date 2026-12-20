@@ -23,8 +23,7 @@ void FeedbackDelayNetwork::prepare (double sampleRate, double maxDelaySeconds)
     freezeStep = 1.0 / (kFreezeFadeS * fs);
     {
         double q[DecaySpec::kGraphicBands];
-        for (double& v : q)
-            v = GraphicEq::bandQ (10, fs);
+        GraphicEq::bandQs (DecaySpec::kGraphicCentres, DecaySpec::kGraphicBands, fs, q);
         decayDesigner.prepare (DecaySpec::kGraphicCentres, q, DecaySpec::kGraphicBands, fs);
     }
     gridTan.clear();

@@ -22,6 +22,9 @@ struct FlangerSettings
     double feedback = 0.0;       // -0.95 .. 0.95 (sign = feedback polarity)
     double mix = 1.0;            // -1 .. 1 (sign = polarity of the delayed path)
     double stereoPhase = 0.25;   // right-channel LFO phase offset (cycles)
+    // Modulation EQ (v0.3): sweep depth below the crossover, as a fraction of the depth above it.
+    double lowDepth = 1.0;       // 0 .. 1
+    double crossoverHz = 300.0;
 };
 
 /** Flanger (docs/MODULATION.md section 6): a comb filter whose delay is swept.

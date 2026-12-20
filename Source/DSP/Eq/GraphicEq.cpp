@@ -10,7 +10,8 @@ namespace zygote::reverb
 namespace
 {
     constexpr double kReferenceGainDb = 17.0;
-    constexpr double kMidpointWeight = 0.25;
+    constexpr double kMidpointWeight = 1.0; // equal weights: no ripple between the centres
+    constexpr double kWidthExponent = 0.7;
     constexpr double kTikhonov = 1.0e-4;
     constexpr double kMaxBellDb = 48.0; // alternating +-12 dB sliders need ~37 dB bells (31 bands, Q 2)
     constexpr int kControlInterval = 16;
@@ -185,15 +186,15 @@ bool GraphicEq::slotUsed (int bands, int slot) noexcept
     }
 }
 
-double GraphicEq::bandQ (int bands, double fs) noexcept
+void GraphicEq::bandQs (const double* centres, int bands, double fs, double* q) noexcept
 {
-    // Tuned for the weighted two-pass design: worst centre error over random +-12 dB settings
-    // 0.17 .. 0.61 dB (docs/EQ.md section 3). Rates between the classes use the nearest one.
-    const int rateClass = fs < 46000.0 ? 0 : fs < 72000.0 ? 1 : fs < 144000.0 ? 2 : 3;
-    static constexpr double q10[4] = { 0.8, 0.8, 1.0, 1.0 };
-    static constexpr double q15[4] = { 1.1, 1.1, 1.4, 1.5 };
-    static constexpr double q31[4] = { 3.0, 2.0, 2.7, 3.0 };
-    return bands == 10 ? q10[rateClass] : bands == 15 ? q15[rateClass] : q31[rateClass];
+    auto warped = [fs] (double f) { return std::tan (kPi * std::min (f, 0.45 * fs) / fs); };
+    for (int m = 0; m < bands; ++m)
+    {
+        double rho = (m > 0) ? warped (centres[m]) / warped (centres[m - 1]) : warped (centres[1]) / warped (centres[0]);
+        rho = std::pow (std::max (rho, 1.0001), kWidthExponent);
+        q[m] = 1.0 / (rho - 1.0 / rho);
+    }
 }
 
 int GraphicEq::configOf (int bands) noexcept
@@ -210,11 +211,8 @@ void GraphicEq::prepare (double sampleRate)
         int count = 0;
         for (int s = 0; s < kSlots; ++s)
             if (slotUsed (kSizes[c], s))
-            {
-                centres[count] = isoCentres()[(std::size_t) s];
-                q[count] = bandQ (kSizes[c], fs);
-                ++count;
-            }
+                centres[count++] = isoCentres()[(std::size_t) s];
+        bandQs (centres, count, fs, q);
         designers[(std::size_t) c].prepare (centres, q, count, fs);
     }
     mixStep = 1.0 / (kSmoothS * fs);

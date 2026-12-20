@@ -34,6 +34,10 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     chorus.prepare (fs);
     flanger.prepare (fs);
     convNode.prepare (fs);
+    for (ParametricEq* e : { &eqInput, &eqEarly, &eqLate, &eqDelay, &eqPing, &eqOutput })
+        e->prepare (fs);
+    geqInput.prepare (fs);
+    geqOutput.prepare (fs);
 
     for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel })
         s->setTimeConstant (kSmoothS, fs);
@@ -57,17 +61,18 @@ void ZusteEngine::resetNode (int node) noexcept
 {
     switch (static_cast<Node> (node))
     {
-        case Node::EarlyReflections: early.reset(); preEarly[0].reset(); preEarly[1].reset(); break;
+        case Node::EarlyReflections: early.reset(); preEarly[0].reset(); preEarly[1].reset(); eqEarly.reset(); break;
         case Node::LateTail:
             fdn.reset();
+            eqLate.reset();
             for (int c = 0; c < 2; ++c)
             {
                 lateDiffuser[c].reset();
                 preLate[c].reset();
             }
             break;
-        case Node::Delay:     delay.reset(); break;
-        case Node::PingPong:  pingPong.reset(); break;
+        case Node::Delay:     delay.reset(); eqDelay.reset(); break;
+        case Node::PingPong:  pingPong.reset(); eqPing.reset(); break;
         case Node::Chorus:    chorus.reset(); break;
         case Node::Flanger:   flanger.reset(); break;
         case Node::Diffusion: diffusionNode[0].reset(); diffusionNode[1].reset(); break;
@@ -91,6 +96,10 @@ void ZusteEngine::reset() noexcept
     for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel,
                                 &preEarlySamples, &preLateSamples })
         s->snapToTarget();
+    eqInput.reset();
+    eqOutput.reset();
+    geqInput.reset();
+    geqOutput.reset();
     guardPower = 0.0;
     guardGain = 1.0;
     protectGain = 1.0;
@@ -128,20 +137,19 @@ void ZusteEngine::updateGainBounds() noexcept
 {
     auto& g = telemetry.nodeGainBounds;
     const auto& s = current;
-    g[(std::size_t) Node::EarlyReflections] = earlyPatternGain * dbToAmplitude (s.earlyLevelDb);
+    g[(std::size_t) Node::EarlyReflections] = earlyPatternGain * dbToAmplitude (s.earlyLevelDb) * eqEarly.maxGain();
     // ||D(z) A|| <= max_i |H_i| for an orthogonal A: the bound is set by the line that loses least
     // per pass, i.e. the shortest line at the longest band decay (conservative, never optimistic).
     const double loop = s.late.freeze ? 1.0 - 1.0 / kFrozenGainBound : fdn.maxLoopGain();
-    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) / std::max (1.0 - loop, 1.0 / kFrozenGainBound);
+    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) / std::max (1.0 - loop, 1.0 / kFrozenGainBound) * eqLate.maxGain();
 
     double taps = 0.0;
     if (s.delay.mode == DelayMode::MultiTap)
         for (double t : s.delay.tapLevel)
             taps += std::max (t, 0.0);
-    const double fbDelay = s.delay.freeze ? 1.0 : std::clamp (s.delay.feedback, 0.0, 0.98);
-    g[(std::size_t) Node::Delay] = (1.0 + taps) / std::max (1.0 - fbDelay, 1.0 / kFrozenGainBound);
-    const double fbPing = s.pingPong.freeze ? 1.0 : std::clamp (s.pingPong.feedback, 0.0, 0.98);
-    g[(std::size_t) Node::PingPong] = 1.0 / std::max (1.0 - fbPing, 1.0 / kFrozenGainBound);
+    // Loop bounds include the feedback EQ (fb x max|EQ HP LP|, see DelayEngine), then the output EQ.
+    g[(std::size_t) Node::Delay] = (1.0 + taps) / std::max (1.0 - delay.loopGainBound(), 1.0 / kFrozenGainBound) * eqDelay.maxGain();
+    g[(std::size_t) Node::PingPong] = 1.0 / std::max (1.0 - pingPong.loopGainBound(), 1.0 / kFrozenGainBound) * eqPing.maxGain();
     g[(std::size_t) Node::Chorus] = std::sqrt ((double) std::clamp (s.chorus.voices, 1, ChorusEngine::kMaxVoices))
                                     / (1.0 - std::min (std::abs (s.chorus.feedback), 0.7));
     g[(std::size_t) Node::Flanger] = (1.0 + std::min (std::abs (s.flanger.mix), 1.0)) / (1.0 - std::min (std::abs (s.flanger.feedback), 0.95));
@@ -201,6 +209,14 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     chorus.setSettings (s.chorus);
     flanger.setSettings (s.flanger);
     convNode.setSettings (s.conv);
+    eqInput.setSettings (s.eqInput);
+    eqEarly.setSettings (s.eqEarly);
+    eqLate.setSettings (s.eqLate);
+    eqDelay.setSettings (s.eqDelay);
+    eqPing.setSettings (s.eqDelay);
+    eqOutput.setSettings (s.eqOutput);
+    geqInput.setSettings (s.geqInput);
+    geqOutput.setSettings (s.geqOutput);
     if (force || s.diffusion.amount != current.diffusion.amount || s.diffusion.stages != current.diffusion.stages
         || s.diffusion.sizeMs != current.diffusion.sizeMs)
         for (int c = 0; c < 2; ++c)
@@ -248,6 +264,7 @@ void ZusteEngine::processNode (int node, double inL, double inR, double& outL, d
             const double g = earlyLevel.value();
             outL *= g;
             outR *= g;
+            eqEarly.process (outL, outR);
             break;
         }
         case Node::LateTail:
@@ -261,10 +278,17 @@ void ZusteEngine::processNode (int node, double inL, double inR, double& outL, d
             const double g = lateLevel.value();
             outL *= g;
             outR *= g;
+            eqLate.process (outL, outR);
             break;
         }
-        case Node::Delay:     delay.process (inL, inR, outL, outR); break;
-        case Node::PingPong:  pingPong.process (inL, inR, outL, outR); break;
+        case Node::Delay:
+            delay.process (inL, inR, outL, outR);
+            eqDelay.process (outL, outR);
+            break;
+        case Node::PingPong:
+            pingPong.process (inL, inR, outL, outR);
+            eqPing.process (outL, outR);
+            break;
         case Node::Chorus:    chorus.process (inL, inR, outL, outR); break;
         case Node::Flanger:   flanger.process (inL, inR, outL, outR); break;
         case Node::Diffusion:
@@ -318,6 +342,10 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
 
         const double inL = sanitise ((double) left[n]), inR = sanitise ((double) right[n]);
         const double xL = inL * gIn, xR = inR * gIn;
+        // Input EQ: shapes what enters the graph; the dry path stays untouched.
+        double fL = xL, fR = xR;
+        geqInput.process (fL, fR);
+        eqInput.process (fL, fR);
 
         double y[kNumNodes][2] {};
         double backPower = 0.0;
@@ -334,7 +362,7 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
             if (nodeGain[j] <= 0.0)
                 continue;
 
-            double uL = sendNow[kInputSource][j] * xL, uR = sendNow[kInputSource][j] * xR;
+            double uL = sendNow[kInputSource][j] * fL, uR = sendNow[kInputSource][j] * fR;
             double bL = 0.0, bR = 0.0;
             for (int i = 0; i < kNumNodes; ++i)
             {
@@ -382,6 +410,8 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
             wL = wetHighCut[0].process (wL);
             wR = wetHighCut[1].process (wR);
         }
+        geqOutput.process (wL, wR);
+        eqOutput.process (wL, wR);
         const double mid = 0.5 * (wL + wR), side = 0.5 * (wL - wR) * width;
         wL = gWet * (mid + side);
         wR = gWet * (mid - side);

@@ -20,6 +20,36 @@ namespace
     }
 
     LfoShape shapeOf (int i) noexcept { return (LfoShape) std::clamp (i, 0, 4); }
+
+    ParametricEqSettings mapEq (const float* v, int slot) noexcept
+    {
+        ParametricEqSettings e;
+        e.on = on (v, eqOnIndex (slot));
+        for (int b = 0; b < eqSlotBands (slot); ++b)
+        {
+            auto& band = e.bands[(std::size_t) b];
+            band.on = on (v, eqBandIndex (slot, b, EqField::On));
+            band.type = (EqBandType) std::clamp (choice (v, eqBandIndex (slot, b, EqField::Type)), 0, (int) EqBandType::Count - 1);
+            band.freqHz = v[eqBandIndex (slot, b, EqField::Freq)];
+            band.gainDb = v[eqBandIndex (slot, b, EqField::Gain)];
+            band.q = v[eqBandIndex (slot, b, EqField::Q)];
+            band.stereo = (EqStereoMode) std::clamp (choice (v, eqBandIndex (slot, b, EqField::Stereo)), 0, (int) EqStereoMode::Count - 1);
+        }
+        return e;
+    }
+
+    GraphicEqSettings mapGeq (const float* v, int slot) noexcept
+    {
+        static constexpr int kBands[4] = { 0, 10, 15, 31 };
+        static constexpr double kRange[3] = { 6.0, 12.0, 18.0 };
+        GraphicEqSettings g;
+        g.bands = kBands[std::clamp (choice (v, geqIndex (slot, GeqField::Bands)), 0, 3)];
+        g.rangeDb = kRange[std::clamp (choice (v, geqIndex (slot, GeqField::Range)), 0, 2)];
+        g.stereo = (EqStereoMode) std::clamp (choice (v, geqIndex (slot, GeqField::Stereo)), 0, (int) EqStereoMode::Count - 1);
+        for (int i = 0; i < 31; ++i)
+            g.sliders[(std::size_t) i] = std::clamp ((double) v[geqSliderIndex (slot, i)] * 0.01, -1.0, 1.0);
+        return g;
+    }
 } // namespace
 
 std::vector<float> defaultValues()
@@ -60,6 +90,11 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     c.freeze = on (v, freeze);
     model = buildSpaceModel (c, fs);
     e.late = model.late;
+    // Decay EQ (v0.3) on top of the model's three-band decay.
+    for (int k = 0; k < DecaySpec::kGraphicBands; ++k)
+        e.late.decay.graphicScale[(std::size_t) k] = v[decEq01 + k];
+    e.late.decay.bands[0] = { on (v, decB1On), (double) v[decB1Freq], (double) v[decB1Q], (double) v[decB1Scale] };
+    e.late.decay.bands[1] = { on (v, decB2On), (double) v[decB2Freq], (double) v[decB2Q], (double) v[decB2Scale] };
     e.early = model.early;
     e.lateOffsetS = model.lateOffsetS;
     e.earlyLevelDb = v[earlyLevel] + model.earlyOffsetDb;
@@ -113,6 +148,8 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     ch.randomness = pct (v, choRandom);
     ch.stereoSpread = pct (v, choStereo);
     ch.feedback = pct (v, choFeedback);
+    ch.lowDepth = pct (v, modLowDepth);
+    ch.crossoverHz = v[modXover];
 
     // Flanger.
     auto& f = e.flanger;
@@ -124,6 +161,8 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     f.feedback = pct (v, flaFeedback);
     f.mix = pct (v, flaMix);
     f.stereoPhase = v[flaPhase] / 360.0;
+    f.lowDepth = pct (v, modLowDepth);
+    f.crossoverHz = v[modXover];
 
     // Diffusion node.
     e.diffusion.amount = 0.85 * pct (v, difAmount);
@@ -161,6 +200,42 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.wetHighCutHz = v[wetHighCut];
     e.cycleGuard = on (v, cycleGuard);
     e.outputProtection = on (v, protection);
+
+    // EQ system (v0.3).
+    e.eqInput = mapEq (v, (int) EqSlot::Input);
+    e.eqEarly = mapEq (v, (int) EqSlot::Early);
+    e.eqLate = mapEq (v, (int) EqSlot::Late);
+    e.eqDelay = mapEq (v, (int) EqSlot::Delay);
+    e.eqOutput = mapEq (v, (int) EqSlot::Output);
+    e.delay.feedbackEq = mapEq (v, (int) EqSlot::Feedback);
+    e.pingPong.feedbackEq = e.delay.feedbackEq;
+    e.geqInput = mapGeq (v, (int) GeqSlot::Input);
+    e.geqOutput = mapGeq (v, (int) GeqSlot::Output);
+
+    // Intelligent controls (v0.3).
+    auto& sm = e.smart;
+    sm.duckRangeDb = v[duckRange];
+    sm.duckThresholdDb = v[duckThresh];
+    sm.duckAttackS = v[duckAttack] * 1.0e-3;
+    sm.duckHoldS = v[duckHold] * 1.0e-3;
+    sm.duckReleaseS = v[duckRelease] * 1.0e-3;
+    sm.duckFromSidechain = choice (v, duckSource) == 1;
+    sm.duckTarget = std::clamp (choice (v, duckTarget), 0, 2);
+    sm.guardDb = v[tgAmount];
+    sm.guardSensitivity = pct (v, tgSensitivity);
+    sm.guardRecoveryS = v[tgRecovery] * 1.0e-3;
+    sm.deEssDb = v[clrDeEss];
+    sm.deEssHz = v[clrDeEssFreq];
+    sm.lowMidDb = v[clrMud];
+    sm.lowMidHz = v[clrMudFreq];
+    sm.dampDepthDb = v[adDepth];
+    sm.dampHz = v[adFreq];
+    sm.dampQ = v[adQ];
+    sm.dampSensitivity = pct (v, adSensitivity);
+    sm.dampAttackS = v[adAttack] * 1.0e-3;
+    sm.dampReleaseS = v[adRelease] * 1.0e-3;
+    sm.adaptiveDecay = pct (v, adDecay);
+    sm.freezeModulation = on (v, freezeMod);
     return e;
 }
 

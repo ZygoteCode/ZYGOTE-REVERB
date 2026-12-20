@@ -8,13 +8,13 @@
 
 namespace zygote::reverb
 {
-/** Least-squares design of a cascade of bell filters ("accurate cascade" graphic EQ in the sense
-    of Välimäki & Liski, with our own weights; docs/EQ.md section 3). The cascade's dB response is
+/** Least-squares design of a cascade of bell filters (the "accurate cascade" graphic EQ method of
+    Välimäki & Liski, with RBJ/SVF bells; docs/EQ.md section 3). The cascade's dB response is
     modelled as sum_k g_k B_k(f), B_k the dB response of band k at a reference gain (17 dB) divided
-    by that gain. The gains minimise the weighted squared error at the band centres (weight 1) and
-    the geometric midpoints (weight 0.25, target = mean of the neighbouring centres), with a small
-    Tikhonov term; optional refinement passes rebuild B_k at the gains just found, which corrects
-    the non-linearity of large gains. Allocation only in prepare(). */
+    by that gain. The gains minimise the squared error at the band centres and the geometric
+    midpoints (target = mean of the neighbouring centres), with a small Tikhonov term; refinement
+    passes rebuild B_k at the gains just found, which corrects the non-linearity of large gains.
+    Allocation only in prepare(). */
 class GeqDesigner
 {
 public:
@@ -70,8 +70,12 @@ public:
     static constexpr int kSlots = 31;
     static const std::array<double, kSlots>& isoCentres() noexcept;
     [[nodiscard]] static bool slotUsed (int bands, int slot) noexcept;
-    /** Band Q for a band count at a sample rate (tuned for the least-squares design, docs/EQ.md). */
-    [[nodiscard]] static double bandQ (int bands, double sampleRate) noexcept;
+    /** Bell Q of each band from its neighbours in the pre-warped domain (docs/EQ.md section 3):
+            rho_m = tan(pi f_m / fs) / tan(pi f_{m-1} / fs),   Q_m = 1 / (rho_m^b - rho_m^-b),  b = 0.7
+        (b = 1 would put a bell's half-gain point on the next centre; 0.7 was the best width for the
+        least-squares design at every size and rate tested). Near Nyquist the warping widens the
+        ratio and the rule adapts the bandwidth by itself. */
+    static void bandQs (const double* centresHz, int bands, double sampleRate, double* qOut) noexcept;
 
     void prepare (double sampleRate);
     void reset() noexcept;

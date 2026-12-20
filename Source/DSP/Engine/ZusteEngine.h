@@ -4,6 +4,9 @@
 #include "DSP/Delay/DelayEngine.h"
 #include "DSP/Filters/Biquad.h"
 #include "DSP/Delay/PingPongEngine.h"
+#include "DSP/Dynamics/SmartControls.h"
+#include "DSP/Eq/GraphicEq.h"
+#include "DSP/Eq/ParametricEq.h"
 #include "DSP/Modulation/ChorusEngine.h"
 #include "DSP/Modulation/FlangerEngine.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
@@ -69,6 +72,14 @@ struct EngineSettings
     DiffusionSettings diffusion;
     ConvolutionSettings conv;
     RoutingMatrix routing = makeRoutingPreset (RoutingPreset::ClassicSerial);
+
+    // EQ system (v0.3, docs/EQ.md): input EQ (shapes what enters the graph, not the dry), EQs on
+    // the early, late and delay/ping-pong node outputs, output EQ on the wet bus; graphic EQs at
+    // the input and the output. The decay EQ is part of late.decay, the feedback EQ of
+    // delay.feedbackEq / pingPong.feedbackEq.
+    ParametricEqSettings eqInput, eqEarly, eqLate, eqDelay, eqOutput;
+    GraphicEqSettings geqInput, geqOutput;
+    SmartSettings smart;
 
     double preDelayS = 0.020;   // reverb pre-delay (early reflections and late tail)
     double lateOffsetS = 0.010; // the late tail starts this much after the early reflections
@@ -150,6 +161,8 @@ private:
     ChorusEngine chorus;
     FlangerEngine flanger;
     ConvolutionNode convNode;
+    ParametricEq eqInput, eqEarly, eqLate, eqDelay, eqPing, eqOutput;
+    GraphicEq geqInput, geqOutput;
     DelayLine<float> preEarly[2], preLate[2];
     OnePoleSmoother preEarlySamples, preLateSamples;
     double earlyPatternGain = 1.0;

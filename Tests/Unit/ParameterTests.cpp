@@ -24,8 +24,18 @@ TEST_CASE ("Parameter table: unique stable IDs, valid ranges and defaults", "[pa
 {
     const auto& t = specs();
     REQUIRE ((int) t.size() == numParameters());
-    // 8 node sources + input, 8 node destinations + output, minus 8 self-sends and input->output.
-    REQUIRE (numParameters() == kNumFixed + 9 * 9 - 8 - 1);
+    // 8 node sources + input, 8 node destinations + output, minus 8 self-sends and input->output;
+    // then 6 parametric EQs (5 x 8 bands + 3 feedback bands, 6 fields each, plus one switch per
+    // EQ) and 2 graphic EQs (3 settings + 31 sliders).
+    REQUIRE (numParameters() == kNumFixed + (9 * 9 - 8 - 1) + (6 + (5 * 8 + 3) * 6) + 2 * 34);
+    REQUIRE (numParameters() <= 1024); // plug-in snapshot capacity (kMaxParameters)
+    REQUIRE (t[(std::size_t) eqBandIndex ((int) EqSlot::Output, 0, EqField::Freq)].id == "eqOutB1Freq");
+    REQUIRE (t[(std::size_t) eqBandIndex ((int) EqSlot::Feedback, 2, EqField::Stereo)].id == "eqFbB3Stereo");
+    REQUIRE (eqBandIndex ((int) EqSlot::Feedback, 3, EqField::On) == -1);
+    REQUIRE (t[(std::size_t) geqSliderIndex ((int) GeqSlot::Output, 30)].id == "geqOutS31");
+    REQUIRE (t[(std::size_t) geqSliderIndex ((int) GeqSlot::Output, 30)].name == "Output GEQ 20 kHz");
+    REQUIRE (t[(std::size_t) geqSliderIndex ((int) GeqSlot::Input, 2)].name == "Input GEQ 31.5 Hz");
+    REQUIRE (numParameters() == geqSliderIndex ((int) GeqSlot::Output, 30) + 1);
     std::set<std::string> ids;
     for (const auto& s : t)
     {

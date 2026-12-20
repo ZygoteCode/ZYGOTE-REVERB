@@ -11,8 +11,9 @@ namespace zygote::reverb::plugin
 /** Version of the saved state layout (stored as an attribute to migrate old sessions). */
 inline constexpr int kStateVersion = 1;
 
-/** Upper bound of the parameter count (fixed table + sends), for allocation-free snapshots. */
-inline constexpr int kMaxParameters = 256;
+/** Upper bound of the parameter count (fixed table, sends, EQ parameters), for allocation-free
+    snapshots. A test checks numParameters() stays below it. */
+inline constexpr int kMaxParameters = 1024;
 
 /** Session-level settings that presets neither store nor apply: bypass and the two safety
     stages (a preset must never switch the Cycle Guard or the output protection off). */

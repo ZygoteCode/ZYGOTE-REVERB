@@ -165,7 +165,7 @@ TEST_CASE ("Graphic EQ hits the slider gains at the band centres", "[eq][graphic
     GraphicEq eq;
     eq.prepare (fs);
     Random rng (17u);
-    double worst = 0.0;
+    double worst = 0.0, worstBetween = 0.0;
     for (int trial = 0; trial < 12; ++trial)
     {
         GraphicEqSettings s;
@@ -174,16 +174,26 @@ TEST_CASE ("Graphic EQ hits the slider gains at the band centres", "[eq][graphic
         for (int i = 0; i < GraphicEq::kSlots; ++i)
             s.sliders[(std::size_t) i] = trial == 0 ? 1.0 : trial == 1 ? ((i % 2) ? -1.0 : 1.0) : rng.nextBipolar();
         eq.setSettings (s);
+        int previous = -1;
         for (int i = 0; i < GraphicEq::kSlots; ++i)
             if (GraphicEq::slotUsed (bands, i))
             {
                 const double f = GraphicEq::isoCentres()[(std::size_t) i];
                 worst = std::max (worst, std::abs (magDb (eq.response (f)) - 12.0 * s.sliders[(std::size_t) i]));
+                if (previous >= 0)
+                {
+                    // Between two centres the curve follows the mean of their sliders (no ripple).
+                    const double fm = std::sqrt (f * GraphicEq::isoCentres()[(std::size_t) previous]);
+                    const double expect = 6.0 * (s.sliders[(std::size_t) i] + s.sliders[(std::size_t) previous]);
+                    worstBetween = std::max (worstBetween, std::abs (magDb (eq.response (fm)) - expect));
+                }
+                previous = i;
             }
         REQUIRE (eq.maxGain() >= std::abs (eq.response (1000.0)) * 0.999);
     }
-    INFO (bands << " bands at " << fs << " Hz: worst centre error " << worst << " dB");
-    REQUIRE (worst < (fs < 72000.0 ? 0.7 : 0.3));
+    INFO (bands << " bands at " << fs << " Hz: worst error " << worst << " dB at the centres, " << worstBetween << " dB between them");
+    REQUIRE (worst < 1.0);
+    REQUIRE (worstBetween < 1.25);
 }
 
 TEST_CASE ("Graphic EQ processes the designed response; changes glide without allocation", "[eq][graphic][realtime]")

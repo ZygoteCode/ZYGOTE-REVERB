@@ -149,7 +149,52 @@ struct Spec
     X (onChorus,       "onChorus",       "Chorus On",        Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing") \
     X (onFlanger,      "onFlanger",      "Flanger On",       Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing") \
     X (onDiffusion,    "onDiffusion",    "Diffuser On",      Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing") \
-    X (onConv,         "onConv",         "Convolution On",   Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing")
+    X (onConv,         "onConv",         "Convolution On",   Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing") \
+    /* decay EQ (v0.3): T60 multipliers at the ISO octave centres and two parametric decay bands */ \
+    X (decEq01,        "decEq01",        "Decay 31 Hz",      Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq02,        "decEq02",        "Decay 63 Hz",      Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq03,        "decEq03",        "Decay 125 Hz",     Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq04,        "decEq04",        "Decay 250 Hz",     Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq05,        "decEq05",        "Decay 500 Hz",     Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq06,        "decEq06",        "Decay 1 kHz",      Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq07,        "decEq07",        "Decay 2 kHz",      Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq08,        "decEq08",        "Decay 4 kHz",      Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq09,        "decEq09",        "Decay 8 kHz",      Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decEq10,        "decEq10",        "Decay 16 kHz",     Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decB1On,        "decB1On",        "Decay Band 1 On",  Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "DecayEq") \
+    X (decB1Freq,      "decB1Freq",      "Decay Band 1 Freq",Float,   20.0f, 16000.0f, 400.0f, 1000.0f, "Hz", "DecayEq") \
+    X (decB1Q,         "decB1Q",         "Decay Band 1 Q",   Float,    0.2f,  12.0f,    1.0f,   1.0f, "",    "DecayEq") \
+    X (decB1Scale,     "decB1Scale",     "Decay Band 1",     Float,    0.1f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    X (decB2On,        "decB2On",        "Decay Band 2 On",  Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "DecayEq") \
+    X (decB2Freq,      "decB2Freq",      "Decay Band 2 Freq",Float,   20.0f, 16000.0f, 3000.0f, 1000.0f, "Hz", "DecayEq") \
+    X (decB2Q,         "decB2Q",         "Decay Band 2 Q",   Float,    0.2f,  12.0f,    1.0f,   1.0f, "",    "DecayEq") \
+    X (decB2Scale,     "decB2Scale",     "Decay Band 2",     Float,    0.1f,   4.0f,    1.0f,   1.0f, "x",   "DecayEq") \
+    /* modulation EQ (v0.3): chorus / flanger depth below the crossover */ \
+    X (modXover,       "modXover",       "Mod Crossover",    Float,   50.0f, 2000.0f, 300.0f, 300.0f, "Hz",  "Modulation") \
+    X (modLowDepth,    "modLowDepth",    "Mod Low Depth",    Float,    0.0f, 100.0f,  100.0f,   0.0f, "%",   "Modulation") \
+    /* intelligent controls (v0.3) */ \
+    X (duckRange,      "duckRange",      "Duck Range",       Float,    0.0f,  24.0f,    0.0f,   0.0f, "dB",  "Smart") \
+    X (duckThresh,     "duckThresh",     "Duck Threshold",   Float,  -60.0f,   0.0f,  -24.0f,   0.0f, "dB",  "Smart") \
+    X (duckAttack,     "duckAttack",     "Duck Attack",      Float,    0.1f, 100.0f,   10.0f,  10.0f, "ms",  "Smart") \
+    X (duckHold,       "duckHold",       "Duck Hold",        Float,    0.0f, 500.0f,   50.0f,  50.0f, "ms",  "Smart") \
+    X (duckRelease,    "duckRelease",    "Duck Release",     Float,   20.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Smart") \
+    X (duckSource,     "duckSource",     "Duck Source",      Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Smart") \
+    X (duckTarget,     "duckTarget",     "Duck Target",      Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Smart") \
+    X (tgAmount,       "tgAmount",       "Transient Guard",  Float,    0.0f,  24.0f,    0.0f,   0.0f, "dB",  "Smart") \
+    X (tgSensitivity,  "tgSensitivity",  "Guard Sensitivity",Float,    0.0f, 100.0f,   50.0f,   0.0f, "%",   "Smart") \
+    X (tgRecovery,     "tgRecovery",     "Guard Recovery",   Float,   10.0f, 500.0f,   80.0f,  80.0f, "ms",  "Smart") \
+    X (clrDeEss,       "clrDeEss",       "Clarity De-Ess",   Float,    0.0f,  18.0f,    0.0f,   0.0f, "dB",  "Smart") \
+    X (clrDeEssFreq,   "clrDeEssFreq",   "De-Ess Frequency", Float, 3000.0f, 12000.0f, 6000.0f, 6000.0f, "Hz", "Smart") \
+    X (clrMud,         "clrMud",         "Clarity Low-Mid",  Float,    0.0f,  12.0f,    0.0f,   0.0f, "dB",  "Smart") \
+    X (clrMudFreq,     "clrMudFreq",     "Low-Mid Frequency",Float,  120.0f, 800.0f,  300.0f, 300.0f, "Hz",  "Smart") \
+    X (adDepth,        "adDepth",        "Adaptive Damping", Float,    0.0f,  18.0f,    0.0f,   0.0f, "dB",  "Smart") \
+    X (adFreq,         "adFreq",         "Damping Frequency",Float,  100.0f, 12000.0f, 2500.0f, 2000.0f, "Hz", "Smart") \
+    X (adQ,            "adQ",            "Damping Q",        Float,    0.3f,   8.0f,    1.0f,   1.0f, "",    "Smart") \
+    X (adSensitivity,  "adSensitivity",  "Damping Sensitivity",Float,  0.0f, 100.0f,   50.0f,   0.0f, "%",   "Smart") \
+    X (adAttack,       "adAttack",       "Damping Attack",   Float,    1.0f, 200.0f,   20.0f,  20.0f, "ms",  "Smart") \
+    X (adRelease,      "adRelease",      "Damping Release",  Float,   20.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Smart") \
+    X (adDecay,        "adDecay",        "Adaptive Decay",   Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Smart") \
+    X (freezeMod,      "freezeMod",      "Freeze Modulation",Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb")
 // clang-format on
 
 enum Index : int
@@ -169,6 +214,32 @@ inline constexpr int kNumSendDestinations = kNumNodes + 1;
 /** Index of the send parameter source -> destination, or -1 if the pair has none. */
 int sendIndex (int source, int destination) noexcept;
 int numParameters() noexcept;
+
+/** Parametric EQ parameters (v0.3) follow the sends. Slots: input (feeds the graph), early,
+    late, delay (delay and ping-pong outputs), output (wet bus), feedback (inside the delay and
+    ping-pong loops, 3 bands). IDs: eq<Slot>On, eq<Slot>B<k><Field>, e.g. "eqOutB1Freq". */
+enum class EqSlot : int { Input = 0, Early, Late, Delay, Output, Feedback, Count };
+inline constexpr int kEqSlots = (int) EqSlot::Count;
+inline constexpr int kEqMaxBands = 8;
+enum class EqField : int { On = 0, Type, Freq, Gain, Q, Stereo, Count };
+inline constexpr int kEqFields = (int) EqField::Count;
+[[nodiscard]] constexpr int eqSlotBands (int slot) noexcept { return slot == (int) EqSlot::Feedback ? 3 : kEqMaxBands; }
+const char* eqSlotId (int slot) noexcept;   // "In", "Er", "Late", "Dly", "Out", "Fb"
+const char* eqSlotName (int slot) noexcept; // "Input", "Early", ...
+int eqOnIndex (int slot) noexcept;
+int eqBandIndex (int slot, int band, EqField field) noexcept;
+
+/** Graphic EQ parameters (v0.3) follow: input and output. IDs geq<Slot>Bands / Range / Stereo
+    and geq<Slot>S01 .. S31 (sliders in % of the range, one per ISO 1/3-octave slot). */
+enum class GeqSlot : int { Input = 0, Output, Count };
+inline constexpr int kGeqSlots = (int) GeqSlot::Count;
+enum class GeqField : int { Bands = 0, Range, Stereo, Count };
+int geqIndex (int slot, GeqField field) noexcept;
+int geqSliderIndex (int slot, int isoSlot) noexcept;
+
+/** Choice lists shared by the generated parameters (and the GUI). */
+const std::vector<std::string>& eqTypeNames();
+const std::vector<std::string>& eqStereoNames();
 
 /** Full table (fixed parameters, then sends). Built once; thread-safe after first use. */
 const std::vector<Spec>& specs();

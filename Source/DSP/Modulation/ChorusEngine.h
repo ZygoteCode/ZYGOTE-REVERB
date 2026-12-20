@@ -19,6 +19,9 @@ struct ChorusSettings
     double randomness = 0.25;    // 0 .. 1 blend of a per-voice smooth-random LFO
     double stereoSpread = 1.0;   // 0 .. 1 pan spread of the voices
     double feedback = 0.0;       // -0.7 .. 0.7
+    // Modulation EQ (v0.3): depth below the crossover, as a fraction of the depth above it.
+    double lowDepth = 1.0;       // 0 .. 1
+    double crossoverHz = 300.0;
 };
 
 /** Multi-voice chorus (docs/MODULATION.md section 5). Voice v (0 .. V-1):
