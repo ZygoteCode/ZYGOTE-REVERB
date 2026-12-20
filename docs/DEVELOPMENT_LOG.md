@@ -142,3 +142,6 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   positivo su code di rumore e sulle regolazioni reali provate; costo CPU in VALIDATION.md §7.
 - **Test:** 102 voci CTest (DSP, integrazione plug-in con sidechain e analisi della coda, hosting VST3
   con il bus sidechain attivo), tutte superate.
+- **Release:** il titolare ha deciso di pubblicare con decay EQ ed EQ grafico nonostante le segnalazioni
+  brevettuali (documentate in EQ.md §10 e nel report di ricerca). v0.3.0 pubblicata come release GitHub
+  normale (non pre-release) con VST3, standalone e SHA256SUMS.

@@ -16,7 +16,7 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 | M9 — GUI | display principale, EQ, decay map, editor del grafo, pannelli, metering (stile ZYGOTE) | **fatto** per v0.3 (display DECAY/EARLY/GRAPH/EQ, editor EQ unificato con drag and drop, pannelli EQ e SMART, matrice di routing, pannello CONVOLUTION); editor grafico del grafo da fare |
 | M10 — Presets | libreria di fabbrica (obiettivo 250), preset di routing, validazione, metadati, versioni | **250 preset** validati e misurati (19 di convoluzione/ibridi, 49 sulle funzioni della v0.3) + 10 preset di routing |
 | M11 — Benchmark | test DSP e scientifici, CPU, latenza, stabilità, protocollo d'ascolto comparativo | **fatto** per v0.2 (VALIDATION.md, anche convoluzione e ibrido); ascolto comparativo da fare |
-| M12 — Release | VST3, test in DAW, documentazione, build di release, test di regressione | **v0.1.0 e v0.2.0 pubblicate**, v0.3.0 pronta; test nelle DAW dell'utente da fare |
+| M12 — Release | VST3, test in DAW, documentazione, build di release, test di regressione | **v0.1.0, v0.2.0 e v0.3.0 pubblicate**; test nelle DAW dell'utente da fare |
 
 ## Piano di rilascio
 
