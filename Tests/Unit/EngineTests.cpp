@@ -286,3 +286,60 @@ TEST_CASE ("Engine processing and settings updates do not allocate", "[engine][r
     }
     REQUIRE (counter.allocations() == 0);
 }
+
+//==================================================================================================
+#include "DSP/Engine/AlgorithmModels.h"
+
+TEST_CASE ("Algorithm models respect Schroeder's modal-density rule and Lindau's mixing time", "[engine][models]")
+{
+    for (int a = 0; a < kNumAlgorithms; ++a)
+        for (double size : { 0.0, 0.5, 1.0 })
+            for (double decay : { 0.4, 2.0, 8.0 })
+            {
+                SpaceControls c;
+                c.algorithm = (Algorithm) a;
+                c.size = size;
+                c.decayS = decay;
+                c.quality = 1;
+                const auto m = buildSpaceModel (c, kFs);
+                REQUIRE (m.late.lines >= 16);
+                REQUIRE (m.late.maxDelayMs > m.late.minDelayMs);
+                REQUIRE (m.late.maxDelayMs <= 300.0);
+                // Mixing time formula and the derived early window.
+                REQUIRE_THAT (m.mixingTimeS, WithinAbs ((0.58 * std::sqrt (m.roomVolume) + 21.2) * 1.0e-3, 1.0e-12));
+                REQUIRE (m.early.room.maxTimeSeconds >= 0.030);
+                REQUIRE (m.early.room.maxTimeSeconds <= 0.150);
+                // Source and listener inside the room.
+                const auto& r = m.early.room;
+                REQUIRE (r.sx > 0.0); REQUIRE (r.sx < r.lx);
+                REQUIRE (r.sy > 0.0); REQUIRE (r.sy < r.ly);
+                REQUIRE (r.sz > 0.0); REQUIRE (r.sz < r.lz);
+                if (decay <= 2.0)
+                    REQUIRE (m.modalDensityOk);
+            }
+}
+
+TEST_CASE ("Every algorithm model renders a stable tail with the requested decay", "[engine][models]")
+{
+    for (int a = 0; a < kNumAlgorithms; ++a)
+    {
+        SpaceControls c;
+        c.algorithm = (Algorithm) a;
+        c.size = 0.5;
+        c.decayS = 1.5;
+        c.lowDecayRatio = c.highDecayRatio = 1.0;
+        const auto m = buildSpaceModel (c, kFs);
+        EngineSettings s;
+        s.late = m.late;
+        s.early = m.early;
+        s.lateOffsetS = m.lateOffsetS;
+        s.earlyLevelDb = m.earlyOffsetDb;
+        s.preDelayS = 0.0;
+        s.dryDb = -120.0;
+        s.wetDb = 0.0;
+        Stereo in { std::vector<float> ((std::size_t) (3.0 * kFs), 0.0f), std::vector<float> ((std::size_t) (3.0 * kFs), 0.0f) };
+        in.l[0] = in.r[0] = 1.0f;
+        const auto out = render (s, in, 512);
+        REQUIRE_THAT (t30 (out.l, out.r, (int) (0.15 * kFs)), WithinAbs (1.5, 0.15));
+    }
+}
