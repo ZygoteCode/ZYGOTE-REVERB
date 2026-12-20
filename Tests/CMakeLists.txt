@@ -6,6 +6,7 @@ include(Catch)
 add_executable(zygote_reverb_tests
     Support/AllocationCounter.cpp
     Unit/FoundationTests.cpp
+    Unit/FdnTests.cpp
 )
 target_include_directories(zygote_reverb_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(zygote_reverb_tests PRIVATE zygote_reverb_dsp Catch2::Catch2WithMain)

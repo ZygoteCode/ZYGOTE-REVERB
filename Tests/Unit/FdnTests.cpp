@@ -1,0 +1,212 @@
+// Feedback delay network (docs/FDN_THEORY.md): orthogonality, decay accuracy, stability, freeze.
+#include "DSP/Core/MathUtils.h"
+#include "DSP/Core/Random.h"
+#include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
+#include "DSP/Reverb/FDN/FeedbackMatrix.h"
+#include "Support/AllocationCounter.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <vector>
+
+using namespace zygote::reverb;
+using Catch::Matchers::WithinAbs;
+
+namespace
+{
+constexpr double kFs = 48000.0;
+
+/** Mutually prime-ish lengths spread geometrically between lo and hi (test fixture only; the
+    production delay design lives in the algorithm models). */
+std::vector<double> testLengths (int n, double lo, double hi)
+{
+    std::vector<double> m ((std::size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        int v = (int) std::lround (lo * std::pow (hi / lo, (double) i / (n - 1)));
+        auto isPrime = [] (int x) {
+            if (x < 2)
+                return false;
+            for (int d = 2; d * d <= x; ++d)
+                if (x % d == 0)
+                    return false;
+            return true;
+        };
+        while (! isPrime (v))
+            ++v;
+        m[(std::size_t) i] = v;
+    }
+    return m;
+}
+
+/** T30 from a mono energy decay curve (least squares between -5 and -35 dB). */
+double t30 (const std::vector<double>& h, double fs)
+{
+    std::vector<double> edc (h.size());
+    double acc = 0.0;
+    for (std::size_t i = h.size(); i-- > 0;)
+    {
+        acc += h[i] * h[i];
+        edc[i] = acc;
+    }
+    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+    int count = 0;
+    for (std::size_t i = 0; i < h.size(); ++i)
+    {
+        const double db = 10.0 * std::log10 (std::max (edc[i] / edc[0], 1e-300));
+        if (db <= -5.0 && db >= -35.0)
+        {
+            const double t = (double) i / fs;
+            sx += t; sy += db; sxx += t * t; sxy += t * db;
+            ++count;
+        }
+    }
+    const double slope = (count * sxy - sx * sy) / (count * sxx - sx * sx);
+    return -60.0 / slope;
+}
+
+FeedbackDelayNetwork makeFdn (int lines, const DecaySpec& decay, double modDepth = 0.0)
+{
+    FeedbackDelayNetwork fdn;
+    fdn.prepare (kFs, 0.5);
+    fdn.setNumLines (lines);
+    const auto m = testLengths (lines, 0.012 * kFs, 0.090 * kFs);
+    fdn.setDelayLengths (m.data(), lines);
+    fdn.setModulation (modDepth, 0.6);
+    fdn.setDecay (decay);
+    return fdn;
+}
+} // namespace
+
+//==================================================================================================
+TEST_CASE ("Feedback matrices are orthogonal (norm preserving)", "[fdn][matrix]")
+{
+    const int n = GENERATE (4, 8, 16, 32);
+    Random rng (11u);
+    for (auto type : { FeedbackMatrixType::Hadamard, FeedbackMatrixType::Householder })
+        for (int trial = 0; trial < 50; ++trial)
+        {
+            std::vector<double> x ((std::size_t) n);
+            double before = 0.0;
+            for (auto& v : x)
+            {
+                v = rng.nextGaussian();
+                before += v * v;
+            }
+            applyFeedbackMatrix (type, x.data(), n);
+            double after = 0.0;
+            for (double v : x)
+                after += v * v;
+            REQUIRE_THAT (after, WithinAbs (before, 1.0e-12 * before));
+        }
+
+    // Hadamard rows used for the input/output vectors are mutually orthogonal unit vectors.
+    for (int r1 = 0; r1 < n; ++r1)
+        for (int r2 = 0; r2 < n; ++r2)
+        {
+            double dot = 0.0;
+            for (int c = 0; c < n; ++c)
+                dot += hadamardEntry (r1, c, n) * hadamardEntry (r2, c, n);
+            REQUIRE_THAT (dot, WithinAbs (r1 == r2 ? 1.0 : 0.0, 1.0e-12));
+        }
+}
+
+TEST_CASE ("FDN decays at the specified T60 and its loop gain is contractive", "[fdn][decay]")
+{
+    const int lines = GENERATE (8, 16, 32);
+    const double t60 = GENERATE (0.8, 2.5);
+    DecaySpec spec;
+    spec.t60Low = spec.t60Mid = spec.t60High = t60;
+    auto fdn = makeFdn (lines, spec);
+    REQUIRE (fdn.maxLoopGain() < 1.0);
+
+    const int n = (int) ((1.4 * t60 + 0.2) * kFs);
+    std::vector<double> h ((std::size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        double l = 0.0, r = 0.0;
+        fdn.process (i == 0 ? 1.0 : 0.0, 0.0, l, r);
+        h[(std::size_t) i] = l + r;
+    }
+    REQUIRE_THAT (t30 (h, kFs), WithinAbs (t60, 0.05 * t60));
+}
+
+TEST_CASE ("FDN three-band decay keeps every line contractive", "[fdn][decay]")
+{
+    DecaySpec spec { 4.0, 2.0, 0.6, 300.0, 5000.0 };
+    auto fdn = makeFdn (16, spec);
+    const double g = fdn.maxLoopGain();
+    REQUIRE (g < 1.0);
+    // The largest per-pass gain belongs to the longest line at the longest band T60 (4 s at DC).
+    REQUIRE (g > 0.9);
+}
+
+TEST_CASE ("FDN stays bounded under random parameter changes while running", "[fdn][stability]")
+{
+    auto fdn = makeFdn (16, DecaySpec {}, 8.0);
+    Random rng (21u);
+    double peak = 0.0;
+    for (int block = 0; block < 1500; ++block) // 1500 x 960 samples = 30 s
+    {
+        if (block % 10 == 0)
+        {
+            DecaySpec s;
+            s.t60Low = 0.2 + 9.8 * rng.nextUniform();
+            s.t60Mid = 0.2 + 9.8 * rng.nextUniform();
+            s.t60High = 0.2 + 9.8 * rng.nextUniform();
+            s.lowCrossoverHz = 100.0 + 400.0 * rng.nextUniform();
+            s.highCrossoverHz = 2000.0 + 8000.0 * rng.nextUniform();
+            fdn.setDecay (s);
+            REQUIRE (fdn.maxLoopGain() < 1.0);
+            fdn.setModulation (20.0 * rng.nextUniform(), 0.1 + 3.0 * rng.nextUniform());
+        }
+        for (int i = 0; i < 960; ++i)
+        {
+            double l = 0.0, r = 0.0;
+            fdn.process (0.5 * rng.nextBipolar(), 0.5 * rng.nextBipolar(), l, r);
+            REQUIRE (std::isfinite (l));
+            peak = std::max (peak, std::max (std::abs (l), std::abs (r)));
+        }
+    }
+    // Input RMS ~0.29 per channel; even a 10 s T60 keeps the steady state far below this bound.
+    REQUIRE (peak < 40.0);
+}
+
+TEST_CASE ("FDN freeze sustains the tail without growth and mutes new input", "[fdn][freeze]")
+{
+    auto fdn = makeFdn (16, DecaySpec {}, 4.0);
+    Random rng (5u);
+    double l = 0.0, r = 0.0;
+    for (int i = 0; i < (int) kFs; ++i)
+        fdn.process (rng.nextBipolar(), rng.nextBipolar(), l, r);
+    fdn.setFreeze (true);
+    auto energyOver = [&] (double seconds, bool feedNoise) {
+        double e = 0.0;
+        for (int i = 0; i < (int) (seconds * kFs); ++i)
+        {
+            fdn.process (feedNoise ? rng.nextBipolar() : 0.0, 0.0, l, r);
+            e += l * l + r * r;
+        }
+        return e;
+    };
+    (void) energyOver (0.2, false); // fade completes
+    const double early = energyOver (1.0, true);
+    for (int k = 0; k < 18; ++k)
+        (void) energyOver (1.0, true);
+    const double late = energyOver (1.0, true);
+    REQUIRE (late <= early * 1.01);   // never grows (input is muted while frozen)
+    REQUIRE (late >= early * 0.25);   // and sustains (modulation interpolation loses only HF)
+}
+
+TEST_CASE ("FDN processing does not allocate", "[fdn][realtime]")
+{
+    auto fdn = makeFdn (32, DecaySpec {}, 6.0);
+    zygote::test::ScopedAllocationCounter counter;
+    double l = 0.0, r = 0.0;
+    for (int i = 0; i < 48000; ++i)
+        fdn.process (i == 0 ? 1.0 : 0.0, 0.0, l, r);
+    fdn.setDecay (DecaySpec { 3.0, 2.0, 1.0, 200.0, 6000.0 });
+    REQUIRE (counter.allocations() == 0);
+}
