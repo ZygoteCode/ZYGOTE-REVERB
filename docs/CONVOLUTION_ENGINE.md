@@ -172,7 +172,10 @@ attraverso CONV richiede mandate basse.
 
 - Un thread di lavoro osserva i parametri che cambiano il kernel (sorgente, start, lunghezza, reverse,
   modo, split, ordine a 4 canali), il file dell'utente e la frequenza di campionamento; quando restano
-  fermi 120 ms costruisce i dati del nodo. Costruisce solo se il nodo è (o è stato) acceso.
+  fermi 120 ms costruisce i dati del nodo. Costruisce solo se il nodo è (o è stato) acceso. Gira a
+  priorità normale: a priorità bassa (`THREAD_PRIORITY_LOWEST` su Windows), con tutti i core occupati da
+  altri processi, il sistema lo lasciava quasi fermo per oltre 30 s (osservato nel test di regressione
+  dei preset); il thread audio ha comunque priorità real-time.
 - **Consegna senza lock**: puntatore atomico unico (`exchange`); il thread audio lo prende, lo installa
   e ne conferma il numero di serie. Un oggetto viene liberato dal thread di lavoro solo quando un
   oggetto più recente è stato confermato **e** il motore dichiara il vecchio non più in uso (il suo

@@ -2,6 +2,37 @@
 
 All notable changes to ZYGOTE REVERB are documented here. The project follows [Semantic Versioning](https://semver.org/); dates are ISO 8601.
 
+## [0.2.0] - 2026-12-20
+
+Convolution and hybrid reverb.
+
+### Added
+- **Convolution node (CONV)** in the routing graph: zero-latency, non-uniformly partitioned convolution (64-tap direct head, FFT segments of 64 / 512 / 4096 samples) with the multiply-accumulate work and the FFTs of the large segments spread over each block period; mono, stereo and true-stereo IRs (both 4-channel orders); IRs up to 10 s at any sample rate; seamless IR changes (warm-up in a second slot, 50 ms crossfade, tail preserved).
+- **Hybrid mode:** IR early part up to a split time (40–500 ms) with a raised-cosine handover to a 16-line FDN tail; tail decay from the IR's octave-band T30, tail level matched to the IR's late energy in three bands; real-time decay scale and tail level.
+- **IR tools:** offline band-limited resampling (Kaiser-windowed sinc), onset trim, start, length, fade, reverse, unit-energy normalisation; analysis of T30, EDT, octave-band T30, echo-density mixing time and L/R correlation.
+- **12 built-in synthetic IRs** (velvet noise, deterministic): Velvet Room / Hall / Cathedral / Plate, Dark Velvet Chamber, Gated Room / Hall, Reverse Swell / Long, Nonlinear Burst, Bloom Space, Sparse Grain.
+- **IR loading** (WAV / AIFF / FLAC) on a background thread with a lock-free hand-off to the audio thread; the IR path is saved with the session and in user presets.
+- **Capture:** renders the current algorithmic setting into a true-stereo IR file and loads it.
+- **CONVOLUTION panel** with an IR display (envelope, hybrid split and fade, matched tail, analysis, gain bound).
+- 15 parameters (convolution node) and 16 routing sends; routing presets *Convolution Space* and *Convolution Into Tail*.
+- **19 factory presets** using the convolution node (201 in total).
+- Tools: the offline renderer builds the convolution node (`--ir` for files); the CPU benchmark reports convolution cost and per-block peaks; `validate_convolution.py` measures accuracy and the hybrid match.
+
+### Changed
+- Routing graph: 8 nodes and 72 sends (existing parameter IDs unchanged).
+- The small-gain stability analysis includes the convolution node, with an estimated peak gain of the IR.
+- Host tail length includes the convolution node.
+
+### Fixed
+- `setSettings()` re-evaluated the late network's loop gain on a frequency grid for every host block (about 78 µs per block); now cached.
+- Send parameters to the output were named "… > Input"; they are now "… > Output" (IDs unchanged, automation unaffected).
+
+### Known limitations
+- The hybrid tail's early decay time is 8–20 % shorter than the IR's; IRs that do not decay exponentially (gated, reverse, bloom) match less closely in hybrid mode.
+- Very long true-stereo IRs at 192 kHz cost about half a CPU core (10 s); a larger partition size for long IRs is planned.
+- No IR morphing yet; IR analysis has no noise-floor (Lundeby) truncation.
+- Convolution is static: it has no modulation (use the hybrid mode for a moving tail).
+
 ## [0.1.0] - 2026-12-20
 
 First public release.

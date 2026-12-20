@@ -26,7 +26,10 @@ ConvolutionManager::ConvolutionManager (const ParameterReader& r, InUseQuery que
     : juce::Thread ("ZYGOTE REVERB IR builder"), reader (r), inUse (std::move (query))
 {
     (void) builtInSyntheticIrs(); // static table initialised here, not on the audio thread
-    startThread (juce::Thread::Priority::low);
+    // Normal priority: on Windows Priority::low is THREAD_PRIORITY_LOWEST, which normal-priority
+    // threads of other processes can starve for tens of seconds when every core is busy (seen in
+    // the preset regression test while other builds ran). The audio thread is real-time anyway.
+    startThread (juce::Thread::Priority::normal);
 }
 
 ConvolutionManager::~ConvolutionManager()
