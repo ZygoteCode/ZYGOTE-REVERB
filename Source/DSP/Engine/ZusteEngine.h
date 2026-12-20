@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Delay/DelayEngine.h"
+#include "DSP/Filters/Biquad.h"
 #include "DSP/Delay/PingPongEngine.h"
 #include "DSP/Modulation/ChorusEngine.h"
 #include "DSP/Modulation/FlangerEngine.h"
@@ -72,6 +73,8 @@ struct EngineSettings
     double earlyLevelDb = 0.0, lateLevelDb = 0.0;
     double inputGainDb = 0.0, dryDb = 0.0, wetDb = -6.0, outputGainDb = 0.0;
     double width = 1.0;         // 0 .. 2 Mid/Side width of the wet bus
+    double wetLowCutHz = 20.0;  // wet-bus 2nd-order high-pass (bypassed at <= 20 Hz)
+    double wetHighCutHz = 20000.0; // wet-bus 2nd-order low-pass (bypassed at >= 20 kHz)
     bool cycleGuard = true;
     bool outputProtection = true;
 };
@@ -149,6 +152,8 @@ private:
 
     // Output stage
     OnePoleSmoother inputGain, dryGain, wetGain, outputGain, widthSmoothed, earlyLevel, lateLevel;
+    Biquad wetLowCut[2], wetHighCut[2];
+    bool wetLowCutOn = false, wetHighCutOn = false;
 
     // Cycle Guard and output protection
     double guardPower = 0.0, guardGain = 1.0, aGuardPower = 0.0, aGuardAttack = 0.0, aGuardRelease = 0.0;

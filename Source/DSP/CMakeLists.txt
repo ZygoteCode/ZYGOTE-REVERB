@@ -14,6 +14,8 @@ add_library(zygote_reverb_dsp STATIC
     Routing/InteractionMatrix.cpp
     Engine/ZusteEngine.cpp
     Engine/AlgorithmModels.cpp
+    Engine/ParameterSpecs.cpp
+    Engine/ParameterMapping.cpp
 )
 
 target_include_directories(zygote_reverb_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

@@ -1,0 +1,153 @@
+#include "DSP/Engine/ParameterMapping.h"
+
+namespace zygote::reverb::params
+{
+namespace
+{
+    double pct (const float* v, int i) noexcept { return (double) v[i] * 0.01; }
+    bool on (const float* v, int i) noexcept { return v[i] >= 0.5f; }
+    int choice (const float* v, int i) noexcept { return (int) std::lround (v[i]); }
+
+    double syncedSeconds (const float* v, int syncIndex, int msIndex, int divIndex, double bpm) noexcept
+    {
+        if (on (v, syncIndex))
+            return noteDivisionBeats (choice (v, divIndex)) * 60.0 / std::clamp (bpm, 20.0, 999.0);
+        return (double) v[msIndex] * 1.0e-3;
+    }
+
+    LfoShape shapeOf (int i) noexcept { return (LfoShape) std::clamp (i, 0, 4); }
+} // namespace
+
+std::vector<float> defaultValues()
+{
+    std::vector<float> d;
+    for (const auto& s : specs())
+        d.push_back (s.def);
+    return d;
+}
+
+EngineSettings mapToEngine (const float* v, double bpm, double fs) noexcept
+{
+    SpaceModel unused;
+    return mapToEngine (v, bpm, fs, unused);
+}
+
+EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& model) noexcept
+{
+    EngineSettings e;
+
+    // Space (algorithm model).
+    SpaceControls c;
+    c.algorithm = (Algorithm) std::clamp (choice (v, algorithm), 0, kNumAlgorithms - 1);
+    c.size = pct (v, size);
+    c.decayS = v[decay];
+    c.lowDecayRatio = v[lowDecay];
+    c.highDecayRatio = v[highDecay];
+    c.lowCrossoverHz = v[lowCross];
+    c.highCrossoverHz = v[highCross];
+    c.diffusion = pct (v, diffusion);
+    c.modulation = pct (v, modulation);
+    c.modRateHz = v[modRate];
+    c.earlyShape = pct (v, earlyShape);
+    c.sourceDistance = pct (v, earlyDistance);
+    c.earlySpread = pct (v, earlySpread);
+    c.earlyDampingHz = v[earlyDamping];
+    c.quality = std::clamp (choice (v, quality), 0, 2);
+    c.freeze = on (v, freeze);
+    model = buildSpaceModel (c, fs);
+    e.late = model.late;
+    e.early = model.early;
+    e.lateOffsetS = model.lateOffsetS;
+    e.earlyLevelDb = v[earlyLevel] + model.earlyOffsetDb;
+    e.lateLevelDb = v[lateLevel];
+    e.preDelayS = v[preDelay] * 1.0e-3;
+
+    // Delay.
+    auto& d = e.delay;
+    d.mode = (DelayMode) std::clamp (choice (v, dlyMode), 0, 2);
+    d.timeLeftS = std::min (syncedSeconds (v, dlySync, dlyTimeL, dlyDivL, bpm), DelayEngine::kMaxTimeS);
+    d.timeRightS = std::min (syncedSeconds (v, dlySync, dlyTimeR, dlyDivR, bpm), DelayEngine::kMaxTimeS);
+    d.feedback = pct (v, dlyFeedback);
+    d.crossFeedback = pct (v, dlyCross);
+    d.lowCutHz = v[dlyLowCut];
+    d.highCutHz = v[dlyHighCut];
+    d.drive = pct (v, dlyDrive);
+    d.diffusion = 0.8 * pct (v, dlyDiffusion);
+    d.wowDepthMs = 3.0 * pct (v, dlyWow);
+    d.wowRateHz = 0.7;
+    d.flutterDepthMs = 0.25 * pct (v, dlyFlutter);
+    d.flutterRateHz = 7.5;
+    d.duckRangeDb = v[dlyDuck];
+    d.duckThresholdDb = v[dlyDuckThresh];
+    d.timeChange = (choice (v, dlyTimeMode) == 1) ? TimeChange::Glide : TimeChange::Crossfade;
+    d.freeze = on (v, dlyFreeze);
+    d.tapLevel = { pct (v, dlyTap1), pct (v, dlyTap2), pct (v, dlyTap3), pct (v, dlyTap4) };
+
+    // Ping-pong.
+    auto& p = e.pingPong;
+    p.input = (PingPongInput) std::clamp (choice (v, ppInput), 0, 2);
+    p.stages = std::clamp (choice (v, ppStages), 2, 4);
+    p.timeS = std::min (syncedSeconds (v, ppSync, ppTime, ppDiv, bpm), PingPongEngine::kMaxTimeS);
+    p.asymmetry = pct (v, ppAsym);
+    p.feedback = pct (v, ppFeedback);
+    p.width = pct (v, ppWidth);
+    p.monoCompat = pct (v, ppMono);
+    p.lowCutHz = v[ppLowCut];
+    p.highCutHz = v[ppHighCut];
+    p.diffusion = 0.8 * pct (v, ppDiffusion);
+    p.modDepthMs = 2.0 * pct (v, ppMod);
+    p.freeze = on (v, ppFreeze);
+
+    // Chorus.
+    auto& ch = e.chorus;
+    ch.voices = std::clamp (choice (v, choVoices), 1, ChorusEngine::kMaxVoices);
+    ch.delayMs = v[choDelay];
+    ch.spreadMs = v[choSpread];
+    ch.depthMs = v[choDepth];
+    ch.rateHz = v[choRate];
+    ch.shape = shapeOf (choice (v, choShape));
+    ch.randomness = pct (v, choRandom);
+    ch.stereoSpread = pct (v, choStereo);
+    ch.feedback = pct (v, choFeedback);
+
+    // Flanger.
+    auto& f = e.flanger;
+    f.mode = (choice (v, flaMode) == 1) ? FlangerMode::ThroughZero : FlangerMode::Classic;
+    f.manualMs = v[flaManual];
+    f.depth = pct (v, flaDepth);
+    f.rateHz = v[flaRate];
+    f.shape = shapeOf (choice (v, flaShape));
+    f.feedback = pct (v, flaFeedback);
+    f.mix = pct (v, flaMix);
+    f.stereoPhase = v[flaPhase] / 360.0;
+
+    // Diffusion node.
+    e.diffusion.amount = 0.85 * pct (v, difAmount);
+    e.diffusion.stages = std::clamp (choice (v, difStages), 2, 8);
+    e.diffusion.sizeMs = v[difSize];
+
+    // Routing.
+    const int switches[kNumNodes] = { onEarly, onLate, onDelay, onPingPong, onChorus, onFlanger, onDiffusion };
+    for (int n = 0; n < kNumNodes; ++n)
+        e.routing.enabled[(std::size_t) n] = on (v, switches[n]);
+    for (int s = 0; s < kNumSendSources; ++s)
+        for (int dst = 0; dst < kNumSendDestinations; ++dst)
+        {
+            const int idx = sendIndex (s, dst);
+            e.routing.setSend (s, dst, idx >= 0 ? std::clamp ((double) v[idx] * 0.01, 0.0, 1.0) : 0.0);
+        }
+
+    // Output.
+    e.inputGainDb = v[inputGain];
+    e.dryDb = (v[dry] <= -59.9f) ? -120.0 : (double) v[dry];
+    e.wetDb = (v[wet] <= -59.9f) ? -120.0 : (double) v[wet];
+    e.outputGainDb = v[outputGain];
+    e.width = pct (v, width);
+    e.wetLowCutHz = v[wetLowCut];
+    e.wetHighCutHz = v[wetHighCut];
+    e.cycleGuard = on (v, cycleGuard);
+    e.outputProtection = on (v, protection);
+    return e;
+}
+
+} // namespace zygote::reverb::params

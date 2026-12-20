@@ -121,6 +121,11 @@ void ZusteEngine::reset() noexcept
     guardGain = 1.0;
     protectGain = 1.0;
     for (int c = 0; c < 2; ++c)
+    {
+        wetLowCut[c].reset();
+        wetHighCut[c].reset();
+    }
+    for (int c = 0; c < 2; ++c)
         telemetry.inputPeak[c] = telemetry.outputPeak[c] = telemetry.wetPeak[c] = 0.0f;
     telemetry.wetCorrelation = 1.0f;
     telemetry.guardReductionDb = 0.0f; // the stability report and gain bounds stay valid
@@ -206,6 +211,18 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     }
     if (force || s.early.dampingHz != current.early.dampingHz)
         early.setDampingHz (s.early.dampingHz);
+    if (force || s.wetLowCutHz != current.wetLowCutHz)
+    {
+        wetLowCutOn = s.wetLowCutHz > 20.5;
+        for (auto& f : wetLowCut)
+            f.setCoefficients (designBiquad (FilterType::HighPass, s.wetLowCutHz, 0.70710678118654752440, 0.0, fs));
+    }
+    if (force || s.wetHighCutHz != current.wetHighCutHz)
+    {
+        wetHighCutOn = s.wetHighCutHz < 19999.0;
+        for (auto& f : wetHighCut)
+            f.setCoefficients (designBiquad (FilterType::LowPass, s.wetHighCutHz, 0.70710678118654752440, 0.0, fs));
+    }
 
     delay.setSettings (s.delay);
     pingPong.setSettings (s.pingPong);
@@ -369,6 +386,16 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
             wR += sendNow[i][kWetOutput] * y[i][1];
             yPrev[i][0] = y[i][0];
             yPrev[i][1] = y[i][1];
+        }
+        if (wetLowCutOn)
+        {
+            wL = wetLowCut[0].process (wL);
+            wR = wetLowCut[1].process (wR);
+        }
+        if (wetHighCutOn)
+        {
+            wL = wetHighCut[0].process (wL);
+            wR = wetHighCut[1].process (wR);
         }
         const double mid = 0.5 * (wL + wR), side = 0.5 * (wL - wR) * width;
         wL = gWet * (mid + side);
