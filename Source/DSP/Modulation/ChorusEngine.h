@@ -49,7 +49,7 @@ public:
 private:
     struct Voice
     {
-        Lfo lfo, random;
+        ControlRateLfo lfo, random;
         double centre = 0.0;
         double panL = 0.7071, panR = 0.7071;
         int source = 0;

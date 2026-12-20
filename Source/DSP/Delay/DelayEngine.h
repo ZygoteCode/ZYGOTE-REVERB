@@ -83,7 +83,7 @@ private:
     double fs = 48000.0;
     DelaySettings settings;
     std::array<Channel, 2> ch;
-    Lfo wow, flutter;
+    ControlRateLfo wow, flutter;
     EnvelopeFollower duckDetector;
     double xfade = 1.0, xfadeStep = 0.0, aGlide = 0.0;
     double freezeMix = 0.0, freezeStep = 0.0;

@@ -114,6 +114,7 @@ void ZusteEngine::reset() noexcept
     for (int i = 0; i <= kNumNodes; ++i)
         for (int j = 0; j <= kNumNodes; ++j)
             sendNow[i][j] = sendTarget[i][j];
+    sendsSettled = true;
     for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel,
                                 &preEarlySamples, &preLateSamples })
         s->snapToTarget();
@@ -237,7 +238,11 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
 
     for (int i = 0; i <= kNumNodes; ++i)
         for (int j = 0; j <= kNumNodes; ++j)
+        {
             sendTarget[i][j] = std::clamp (s.routing.activeSend (i, j), 0.0, 1.0);
+            if (sendTarget[i][j] != sendNow[i][j])
+                sendsSettled = false;
+        }
     for (int n = 0; n < kNumNodes; ++n)
         nodeGainTarget[n] = s.routing.enabled[(std::size_t) n] ? 1.0 : 0.0;
 
@@ -320,18 +325,25 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
         preEarlySamples.next();
         preLateSamples.next();
 
-        for (int i = 0; i <= kNumNodes; ++i)
-            for (int j = 0; j <= kNumNodes; ++j)
-            {
-                double& s = sendNow[i][j];
-                const double target = sendTarget[i][j];
-                if (s != target)
+        if (! sendsSettled)
+        {
+            bool settled = true;
+            for (int i = 0; i <= kNumNodes; ++i)
+                for (int j = 0; j <= kNumNodes; ++j)
                 {
-                    s = target + aSend * (s - target);
-                    if (std::abs (s - target) < 1.0e-7)
-                        s = target;
+                    double& s = sendNow[i][j];
+                    const double target = sendTarget[i][j];
+                    if (s != target)
+                    {
+                        s = target + aSend * (s - target);
+                        if (std::abs (s - target) < 1.0e-7)
+                            s = target;
+                        else
+                            settled = false;
+                    }
                 }
-            }
+            sendsSettled = settled;
+        }
 
         const double inL = sanitise ((double) left[n]), inR = sanitise ((double) right[n]);
         const double xL = inL * gIn, xR = inR * gIn;

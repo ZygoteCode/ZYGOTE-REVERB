@@ -149,6 +149,7 @@ private:
     double nodeGain[kNumNodes] {}, nodeGainTarget[kNumNodes] {};
     double yPrev[kNumNodes][2] {};
     double aSend = 0.0, nodeStep = 0.0;
+    bool sendsSettled = true; // all sendNow == sendTarget: the per-sample smoothing loop is skipped
 
     // Output stage
     OnePoleSmoother inputGain, dryGain, wetGain, outputGain, widthSmoothed, earlyLevel, lateLevel;

@@ -1,0 +1,63 @@
+# ZYGOTE REVERB — Protocollo di misura
+
+Strumenti: `zygote_reverb_render` (rendering offline del motore reale, stessi parametri del plug-in),
+`zygote_reverb_perf` (costo CPU), harness Python `Research/Python/zr` (metriche), script
+`Research/Python/validate_models.py` (validazione dei modelli). I risultati sono in
+[VALIDATION.md](VALIDATION.md). Nessun confronto con prodotti commerciali è pubblicato senza misure
+condotte con lo stesso materiale e lo stesso protocollo (sezione 6).
+
+## 1. Risposta all'impulso
+
+- Impulso unitario a t = 0 su entrambi i canali, 48 kHz, dry escluso (`dry=-60`), uscita wet a 0 dB.
+- Durata: 1,6 T60 + 0,8 s (il motore non ha rumore di fondo: il pavimento numerico è sotto −140 dB, quindi
+  nessuna compensazione del rumore — Lundeby — è necessaria per i rendering).
+- Inizio (onset): primo campione entro 20 dB dal picco (ISO 3382-1).
+- Modulazione a 0 per le misure di decadimento (la modulazione dei ritardi rende il decadimento
+  leggermente impreciso, effetto documentato in letteratura); misure separate con modulazione attiva.
+
+## 2. Metriche (ISO 3382-1 e letteratura)
+
+| Metrica | Definizione implementata | JND (ISO 3382-1) |
+|---|---|---|
+| EDC | integrazione all'indietro di Schroeder, normalizzata a 0 dB | — |
+| EDT | regressione lineare dell'EDC tra 0 e −10 dB, estrapolata a 60 dB | 5 % |
+| T20 / T30 | regressione tra −5 e −25 / −35 dB | 5 % |
+| C50 / C80 | `10 log10(E[0,te)/E[te,∞))` | 1 dB |
+| D50 | `E[0,50 ms)/E[0,∞)` | 0,05 |
+| Ts | `Σ t h² / Σ h²` | 10 ms |
+| T30 per ottava | filtri di Butterworth d'ottava (solo in avanti) 125 Hz – 8 kHz | 5 % |
+| Densità d'eco normalizzata | Abel & Huang (AES 2006): frazione di campioni oltre ±1 deviazione standard locale (finestra Hann 20 ms) / erfc(1/√2) | soglie percettive 0,3 / 0,7 |
+| Tempo NED ≥ 0,9 | primo istante dopo l'onset con densità normalizzata ≥ 0,9 | — |
+| IACC early / late | massimo della correlazione incrociata normalizzata entro ±1 ms, finestre 0–80 ms e 80 ms – fine | — |
+
+Le funzioni sono verificate contro decadimenti analitici (`Research/Python/tests/test_metrics.py`):
+T20/T30 di rumore esponenziale entro il 3–4 %, C50/C80/D50/Ts/EDT esatti su un esponenziale puro,
+densità d'eco ≈ 1 sul rumore gaussiano e ≈ 0 su click radi, correlazione 1 / ≈ 0.
+
+## 3. Criteri d'accettazione
+
+- **Decadimento**: T30 misurato entro il 5 % (JND ISO) del T60 richiesto, banda per banda quando il
+  decadimento a tre bande è attivo, escluse le bande in cui il prodotto banda × tempo è troppo piccolo
+  per una misura affidabile (B·T < 16).
+- **Stabilità**: uscita limitata con parametri casuali, freeze senza crescita, grafi con cicli limitati
+  dal Cycle Guard (test automatici).
+- **Real-time**: zero allocazioni nel processing; uscita identica per ogni dimensione di blocco.
+
+## 4. Strutture e densità
+
+Per ogni modello: numero di linee effettivo (regola di Schroeder), tempo di raggiungimento di una densità
+d'eco normalizzata di 0,9, correlazione interaurale delle riflessioni e della coda (le uscite della rete
+sono progettate per essere scorrelate).
+
+## 5. CPU
+
+`zygote_reverb_perf`: blocchi stereo di 512 campioni, 20 s di rumore, miglior tempo su 3 esecuzioni,
+in percentuale del tempo reale di un core, a 44,1 / 48 / 96 / 192 kHz, per configurazioni tipiche e per il
+caso peggiore (tutti i sette nodi attivi, chorus a 8 voci).
+
+## 6. Confronti con altri prodotti (protocollo, non ancora eseguito)
+
+Stesso materiale e durata, livelli allineati in loudness, impostazioni documentate, ascolto controllato
+(MUSHRA o confronto a coppie), attributi: naturalezza, densità, levigatezza, chiarezza, immagine stereo,
+transitori, modulazione, decadimento, bilanciamento spettrale, artefatti. Nessuna IR commerciale senza
+licenza; nessuna dichiarazione di superiorità basata su un singolo ascolto.

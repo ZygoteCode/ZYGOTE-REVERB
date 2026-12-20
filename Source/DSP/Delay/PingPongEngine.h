@@ -63,7 +63,7 @@ private:
     double fs = 48000.0;
     PingPongSettings settings;
     std::array<Stage, kMaxStages> stages;
-    Lfo lfo;
+    ControlRateLfo lfo;
     double xfade = 1.0, xfadeStep = 0.0;
     double freezeMix = 0.0, freezeStep = 0.0;
     OnePoleSmoother feedbackGain;

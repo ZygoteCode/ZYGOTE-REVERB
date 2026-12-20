@@ -1,0 +1,89 @@
+# ZYGOTE REVERB — ZUEIM, matrice di interazione degli effetti
+
+Implementazione: `Source/DSP/Routing/InteractionMatrix.*` (grafo, analisi) e
+`Source/DSP/Engine/ZusteEngine.*` (valutazione, Cycle Guard).
+
+## 1. Nodi e archi
+
+Sette nodi d'effetto — EARLY (riflessioni iniziali), TAIL (coda FDN), DELAY, PING-PONG, CHORUS,
+FLANGER, DIFFUSER — più l'ingresso del plug-in e il bus wet. Ogni coppia sorgente → destinazione ha un
+livello di mandata `s_ij ∈ [0, 1]` (parametro automatizzabile `snd_<sorgente>_<destinazione>`), escluse
+le auto-mandate (ogni nodo ha il proprio feedback interno) e ingresso → uscita (è il controllo Dry):
+56 mandate in tutto. Ogni nodo si accende/spegne con una dissolvenza di 20 ms; un nodo spento del tutto
+viene azzerato, così alla riaccensione riparte dal silenzio.
+
+Il grafo permette percorsi seriali, paralleli, send/return, split, merge, incroci e cicli di feedback.
+
+## 2. Valutazione causale e invariante al blocco
+
+I nodi sono valutati una volta per campione nell'ordine EARLY, TAIL, DELAY, PING-PONG, CHORUS,
+FLANGER, DIFFUSER. Gli archi verso nodi successivi usano l'uscita del campione corrente; gli archi
+verso nodi precedenti ("archi di ritorno") quella del campione precedente:
+
+    u_j[n] = s_in,j x[n] + Σ_{i<j} s_ij y_i[n] + g_guard Σ_{i>j} s_ij y_i[n−1].
+
+Un campione di ritardo è inudibile e rende causale ogni grafo; poiché il ritardo è fisso (non legato al
+buffer dell'host), l'uscita è identica per qualunque dimensione di blocco — verificato dai test con
+blocchi di 1, 512 e lunghezza casuale, con cicli attivi.
+
+## 3. Analisi di stabilità (teorema del piccolo guadagno in forma di rete)
+
+Ogni nodo, da solo, è un sistema stabile con guadagno massimo (su tutte le frequenze) `γ_i`, derivato
+dai suoi parametri:
+
+| Nodo | Bound γ |
+|---|---|
+| EARLY | somma dei moduli dei guadagni delle riflessioni × livello early |
+| TAIL | livello coda / (1 − max_i \|H_i\|) — `‖(I − D(z)A)⁻¹‖ ≤ 1/(1 − max\|g\|)` per A ortogonale |
+| DELAY | (1 + Σ livelli dei tap) / (1 − feedback) — percorso di feedback passivo, matrice di cross-feed di norma = feedback |
+| PING-PONG | 1 / (1 − feedback) — anello di K stadi con guadagno fb per salto |
+| CHORUS | √V / (1 − \|feedback\|) — V voci sommate con 1/√V e pan ≤ 1 |
+| FLANGER | (1 + \|mix\|) / (1 − \|feedback\|) |
+| DIFFUSER | 1 (passa-tutto) |
+
+In freeze i bound diventano 10⁶ (la rete è quasi priva di perdite).
+
+Con `G[j][i] = s_ij γ_i` per gli archi attivi tra nodi che stanno su un ciclo, l'interconnessione è
+stabile se il **raggio spettrale** `ρ(G) < 1` (teorema del piccolo guadagno per reti di sistemi stabili;
+per la matrice non negativa G, ρ è la radice di Perron). ρ è limitato dall'alto con la formula di
+Collatz-Wielandt `ρ = min_{v>0} max_i (G v)_i / v_i`, iterata su `G + I` (stesso autovettore di Perron,
+ma matrice primitiva anche per cicli periodici: su un ciclo di due nodi l'iterazione semplice oscilla
+per sempre). Ogni vettore positivo dà un limite superiore, quindi il valore riportato non è mai ottimista.
+I cicli si trovano con la chiusura transitiva della relazione d'arco.
+
+Esiti, mostrati nel display GRAPH:
+
+- **nessun ciclo** — stabile perché ogni nodo è stabile;
+- **ciclo, ρ < 1** — stabile garantito, con margine `−20 log10 ρ` dB;
+- **ciclo, ρ ≥ 1** — stabilità non garantita (il bound supera l'unità di `20 log10 ρ` dB): il Cycle
+  Guard protegge l'uscita.
+
+Il criterio è sufficiente, non necessario: molti cicli "non garantiti" sono di fatto stabili (il bound
+dell'FDN in particolare è conservativo). È una scelta deliberata — meglio dichiarare "non garantito" che
+promettere una stabilità non dimostrata. Test: raggi spettrali analitici per cicli di 2 e 3 nodi
+(`√(s1γ1 s2γ2)`, `∛(s1 s2 s3)`), classificazione, disattivazione di nodi.
+
+## 4. Cycle Guard e protezione d'uscita
+
+Vedi [MATHEMATICAL_MODEL.md](MATHEMATICAL_MODEL.md) §10. Il Cycle Guard agisce solo sugli archi di
+ritorno e solo quando il segnale che circola nei cicli supera +12 dBFS RMS; la protezione d'uscita solo
+sopra +6 dBFS di picco. Entrambi sono inattivi (guadagno esattamente 1) nel funzionamento normale e il
+loro intervento è sempre visibile. Test: un grafo volutamente instabile (DELAY ↔ TAIL a mandata 1, coda
+12 s, livello +12 dB) resta limitato sotto +12 dBFS per 20 s e il guard segnala l'intervento.
+
+## 5. Preset di routing
+
+| Preset | Percorsi principali |
+|---|---|
+| Classic Serial | input → early → coda (0,3), input → coda, early e coda → uscita |
+| Parallel Space | input → early, coda, delay, chorus in parallelo |
+| Reverb Into Delay | coda → delay (0,6) |
+| Delay Into Reverb | delay → coda (0,7) |
+| Modulated Reverb | coda → chorus (1,0), early → chorus (0,3) |
+| Stereo Feedback | ping-pong → coda (0,3) e coda → ping-pong (0,05): ciclo garantito stabile ai valori di default |
+| Diffused Delay | delay → diffusore → uscita, diffusore → coda (0,3) |
+| Experimental Network | early → flanger → coda, coda → chorus → delay → coda (0,04): ciclo garantito stabile ai default (ρ ≈ 0,88) |
+
+Il preset "Experimental" aveva inizialmente una mandata delay → coda di 0,08: il display GRAPH lo
+segnalava come non garantito (ρ = 1,105) perché il bound della coda è dominato dalla linea più corta.
+La mandata è stata ridotta a 0,04.

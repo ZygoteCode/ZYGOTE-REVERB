@@ -77,7 +77,7 @@ private:
         Biquad lowShelf, highShelf;
         double gain = 0.0;
         double length = 1000.0;
-        Lfo lfo;
+        ControlRateLfo lfo;
         double inGainL = 0.0, inGainR = 0.0, outGainL = 0.0, outGainR = 0.0;
     };
 

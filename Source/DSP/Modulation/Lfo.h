@@ -92,3 +92,51 @@ private:
 };
 
 } // namespace zygote::reverb
+
+namespace zygote::reverb
+{
+/** LFO evaluated at control rate (every `interval` samples) and linearly interpolated in
+    between. Modulation rates are at most a few hertz, so at 1.5 kHz control rate (48 kHz / 32)
+    the interpolation error is negligible, while the per-sample cost drops from a trigonometric
+    call to one addition (measured with zygote_reverb_perf, docs/VALIDATION.md). The wrapped LFO
+    runs at fs / interval, so its rates and its 2 ms slew keep their meaning. */
+class ControlRateLfo
+{
+public:
+    static constexpr int kInterval = 32;
+
+    void prepare (double sampleRate) noexcept { lfo.prepare (sampleRate / kInterval); }
+    void setShape (LfoShape s) noexcept { lfo.setShape (s); }
+    void setRate (double hz) noexcept { lfo.setRate (hz); }
+    void setSeed (std::uint64_t seed) noexcept { lfo.setSeed (seed); }
+    void setPhase (double cycles) noexcept { lfo.setPhase (cycles); }
+    [[nodiscard]] double getPhase() const noexcept { return lfo.getPhase(); }
+
+    void reset (double phaseCycles = 0.0) noexcept
+    {
+        lfo.reset (phaseCycles);
+        current = lfo.next();
+        step = 0.0;
+        counter = 0;
+    }
+
+    double next() noexcept
+    {
+        if (counter == 0)
+        {
+            const double target = lfo.next();
+            step = (target - current) / kInterval;
+            counter = kInterval;
+        }
+        --counter;
+        current += step;
+        return current;
+    }
+
+private:
+    Lfo lfo;
+    double current = 0.0, step = 0.0;
+    int counter = 0;
+};
+
+} // namespace zygote::reverb

@@ -1,0 +1,523 @@
+"""ZYGOTE REVERB factory preset library — authored table (docs/PRESETS.md).
+
+Every preset is written by hand with a stated goal; this script only serialises the table into
+versioned JSON (Resources/Presets/Factory/<category>/<slug>.json). Parameters not listed keep the
+plug-in defaults (read from docs/PARAMETERS.md). The C++ test suite loads and renders every file;
+Research/Python/validate_presets.py measures them through the real engine.
+
+Names come from the specification's library outline (section 14). Entries that would need
+processing the engine does not have yet (reverse delay, pitch-shifted shimmer, granular and
+spectral transformation) are deliberately left out instead of being imitated.
+
+Run:  .venv\\Scripts\\python.exe Resources\\Presets\\Authoring\\factory_presets.py
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+from presetlib import (EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, chorus, defaults, delay, diffuser, flanger, out, pingpong,
+                       routes, space, validate)
+
+OUT = ROOT / "Resources" / "Presets" / "Factory"
+VERSION = "1.0.0"
+LIBRARY: list[dict] = []
+
+
+def P(name: str, category: str, description: str, source: str, result: str, limits: str, *parts: dict, **extra) -> None:
+    params = defaults()
+    for part in parts:
+        params.update(part)
+    params.update(extra)
+    validate(params)
+    LIBRARY.append({"schema": "zygote-reverb-preset", "schemaVersion": 1, "name": name, "category": category,
+                    "description": description, "intendedSource": source, "intendedResult": result,
+                    "limitations": limits, "author": "ZygoteCode", "version": VERSION, "parameters": params})
+
+
+V = "Vocal Reverb"
+# fmt: off
+P("Intimate Vocal", V, "Small, close space with a soft short tail that stays behind a close-miked voice.", "Close vocals, ballads, spoken word.",
+  "A sense of space without distance; the voice stays in front.", "Short decay: little bloom on sustained notes.",
+  space("room", 22, 0.55, low=1.0, high=0.55, pre=12, diffusion=75, modulation=15, early=-3, distance=20, spread=35, damping=7000),
+  REVERB, out(wet=-14, lowcut=180, highcut=9000))
+P("Natural Vocal Room", V, "Neutral medium room that sounds like a good recording space.", "Any lead vocal that needs natural air.",
+  "Natural room tone, balanced early field and tail.", "Neutral by design: not a special effect.",
+  space("room", 45, 0.8, low=1.1, high=0.6, pre=15, distance=35), REVERB, out(wet=-12, lowcut=150, highcut=10000))
+P("Studio Vocal", V, "Controlled studio live-room sound with a clean, short tail.", "Pop and rock lead vocals in a dense mix.",
+  "Polish and depth without washing out consonants.", "Pre-delay of 25 ms assumes moderate tempos.",
+  space("room", 55, 1.0, low=1.0, high=0.55, pre=25, diffusion=80), REVERB, out(wet=-12, lowcut=200, highcut=9000))
+P("Warm Vocal Plate", V, "Dense plate with darkened highs for a warm, smooth vocal tail.", "Soul, ballads, warm pop vocals.",
+  "Thick, smooth tail with rounded sibilants.", "Plates have no early room cues: combine with a room for depth.",
+  space("plate", 55, 1.8, low=1.1, high=0.45, pre=35, diffusion=85, modulation=30, highCross=3500), TAIL_ONLY, out(wet=-12, lowcut=180, highcut=7000))
+P("Bright Vocal Plate", V, "Bright, fast plate that adds sheen and air.", "Modern pop and EDM vocals.",
+  "Airy shine around the voice; consonants stay crisp thanks to pre-delay.", "Can emphasise sibilance: de-ess before the reverb if needed.",
+  space("plate", 50, 1.6, low=0.9, high=0.9, pre=40, diffusion=85, modulation=25, highCross=6000), TAIL_ONLY, out(wet=-13, lowcut=250, highcut=14000))
+P("Long Vocal Hall", V, "Large hall with a long, smooth tail for slow songs.", "Ballads, orchestral pop, worship.",
+  "Big, enveloping space behind the voice.", "Long tails mask fast phrases: lower the wet level for busy arrangements.",
+  space("hall", 75, 3.2, low=1.15, high=0.55, pre=45, diffusion=80, modulation=35, early=-3), REVERB, out(wet=-14, lowcut=180, highcut=9000))
+P("Short Vocal Ambience", V, "Very short ambience that thickens a dry voice.", "Dry vocals that sound pasted on.",
+  "The voice gains body and a hint of a room.", "Not a reverb tail: no audible decay.",
+  space("ambience", 35, 0.35, low=1.0, high=0.6, pre=5, early=0, spread=60), REVERB, out(wet=-12, lowcut=200, highcut=11000))
+P("Wide Vocal Space", V, "Wide stereo hall that opens the sides while the voice stays centred.", "Lead vocals in sparse arrangements.",
+  "Width around a centred voice.", "Very wide tails narrow on mono playback (correlation shown in the status).",
+  space("hall", 60, 2.2, pre=35, spread=90, modulation=40), REVERB, out(wet=-13, width=150, lowcut=200, highcut=10000))
+P("Dry Vocal Enhancement", V, "Barely audible early reflections that add realism to a dry booth recording.", "Booth recordings, voice-over.",
+  "More natural, less boxy voice without an audible reverb.", "Too subtle for an obvious effect.",
+  space("ambience", 30, 0.25, pre=3, early=2, distance=25, spread=40, damping=8000), EARLY_ONLY, out(wet=-16, lowcut=200, highcut=12000))
+P("Lead Vocal Presence", V, "Early-reflection-heavy room with a short tail that pushes the vocal forward.", "Lead vocals that sit too far back.",
+  "Presence and density at the front of the mix.", "Early reflections colour the voice slightly by design.",
+  space("room", 35, 0.7, pre=8, early=3, distance=25, spread=50), REVERB, out(wet=-13, lowcut=250, highcut=10000))
+P("Soft Vocal Tail", V, "Gentle, darkened tail that never competes with the words.", "Acoustic vocals, folk, jazz.",
+  "Soft halo after each phrase.", "Dark top end: not for bright pop productions.",
+  space("hall", 45, 1.6, low=1.1, high=0.4, pre=30, diffusion=85, highCross=3000), TAIL_ONLY, out(wet=-14, lowcut=200, highcut=6500))
+P("Modern Pop Vocal", V, "Plate plus slap: short pre-delayed plate with a quiet eighth-note delay into the tail.", "Contemporary pop lead vocals.",
+  "Glossy vocal with rhythmic depth.", "Delay synced to the host tempo: set the tempo first.",
+  space("plate", 50, 1.4, low=1.0, high=0.75, pre=45, diffusion=85), delay("1/8", feedback=18, lowcut=300, highcut=5000, duck=6),
+  routes(("in", "late", 100), ("in", "dly", 40), ("dly", "late", 30), ("dly", "out", 35), ("late", "out", 100)), out(wet=-12, lowcut=220, highcut=12000))
+P("Vintage Vocal", V, "Dark, narrow chamber reminiscent of classic echo chambers.", "Retro soul, 60s pop, doo-wop.",
+  "Warm, slightly boxy chamber sound.", "Intentionally dark and narrow.",
+  space("chamber", 45, 1.5, low=1.1, high=0.45, pre=20, spread=30, damping=5500, highCross=3000), REVERB, out(wet=-12, width=80, lowcut=150, highcut=7000))
+P("R&B Vocal", V, "Lush modulated plate with a long pre-delay for smooth R&B leads.", "R&B and neo-soul vocals.",
+  "Silky tail that blooms after each phrase.", "Modulation adds slight chorusing on sustained notes.",
+  space("plate", 60, 2.2, low=1.1, high=0.6, pre=60, diffusion=85, modulation=55, rate=0.4), TAIL_ONLY, out(wet=-12, lowcut=200, highcut=10000))
+P("Rap Vocal", V, "Tight room with short decay that keeps rap vocals articulate.", "Rap verses and fast delivery.",
+  "Glue and depth without blurring syllables.", "Very short: add a throw delay for effects.",
+  space("room", 30, 0.45, low=0.9, high=0.6, pre=10, diffusion=70, early=-2), REVERB, out(wet=-16, lowcut=250, highcut=9000))
+P("Trap Vocal", V, "Dark hall ducked by the voice, with a quarter-note delay feeding it.", "Trap and melodic rap vocals.",
+  "Big space that opens in the gaps and clears under the words.", "Ducking reacts to the vocal level: adjust the threshold to the input level.",
+  space("hall", 65, 2.4, low=1.0, high=0.5, pre=30, diffusion=80), delay("1/4", feedback=30, lowcut=250, highcut=4500, duck=12, duck_thresh=-28),
+  routes(("in", "late", 70), ("in", "dly", 60), ("dly", "late", 40), ("dly", "out", 50), ("late", "out", 100)), out(wet=-12, lowcut=250, highcut=8000))
+P("Rock Vocal", V, "Medium plate with a slap-like short room for rock leads.", "Rock vocals over guitars.",
+  "Vocal sits inside a loud mix without washing out.", "Moderate width to stay clear of the guitars.",
+  space("plate", 45, 1.2, low=1.0, high=0.6, pre=25, diffusion=80), REVERB, out(wet=-14, width=90, lowcut=250, highcut=8000))
+P("Cinematic Vocal", V, "Huge hall with long pre-delay and slow modulation.", "Trailer vocals, soundtrack vocals.",
+  "Epic space with the voice still intelligible.", "Very long tail: automate the wet level between phrases.",
+  space("hall", 90, 4.5, low=1.2, high=0.5, pre=70, diffusion=85, modulation=45, rate=0.3, early=-4), REVERB, out(wet=-12, width=130, lowcut=200, highcut=9000))
+P("Dream Vocal", V, "Chorused long plate for a floating, dreamy voice.", "Dream-pop and shoegaze vocals.",
+  "Wide, soft, slowly moving tail.", "Chorus on the tail widens and detunes it noticeably.",
+  space("plate", 70, 3.0, low=1.0, high=0.5, pre=40, modulation=60, rate=0.3), chorus(voices=4, depth=3.0, rate=0.25, randomness=40),
+  routes(("in", "late", 100), ("late", "cho", 80), ("late", "out", 60), ("cho", "out", 70)), out(wet=-11, width=140, lowcut=200, highcut=9000))
+P("Ethereal Vocal", V, "Long, bright cathedral-like space with diffused delay feeding it.", "Ambient vocals, choirs, pads.",
+  "Ghostly, wide halo with long sustain.", "Long tails: unsuitable for fast material.",
+  space("cathedral", 70, 6.0, low=1.0, high=0.7, pre=50, lines=32, modulation=40), delay("1/4", feedback=40, diffusion=60, lowcut=300, highcut=5000),
+  routes(("in", "late", 80), ("in", "dly", 50), ("dly", "late", 60), ("late", "out", 100), ("dly", "out", 20)), out(wet=-12, width=140, lowcut=250, highcut=10000))
+P("Whisper Space", V, "Dark, soft room that adds intimacy to whispers without hiss.", "Whispered vocals, ASMR, close voice-over.",
+  "Air and intimacy; high-frequency noise is not emphasised.", "Dark top end hides breath detail.",
+  space("room", 20, 0.6, low=1.0, high=0.35, pre=8, distance=15, damping=5000, highCross=2500), REVERB, out(wet=-15, lowcut=200, highcut=6000))
+P("Spoken Word", V, "Small natural room tuned for intelligibility.", "Narration, audiobooks, poetry.",
+  "Natural presence with high clarity (short decay, strong early field).", "Keep the wet level low for long-form listening.",
+  space("room", 30, 0.45, low=0.9, high=0.6, pre=6, early=0, distance=30), REVERB, out(wet=-17, lowcut=200, highcut=9000))
+P("Podcast Room", V, "Treated small room for consistent podcast voices.", "Podcast and interview voices recorded dry.",
+  "A plausible shared room for several voices.", "Not a correction for room noise already in the recording.",
+  space("room", 28, 0.4, low=0.85, high=0.6, pre=5, distance=35, spread=40), REVERB, out(wet=-18, width=80, lowcut=200, highcut=8500))
+P("Broadcast Ambience", V, "Very short ambience for radio and broadcast voices.", "Radio, announcements, ads.",
+  "Polished, dense voice with no audible tail.", "Minimal effect by intention.",
+  space("ambience", 25, 0.3, pre=3, early=1, distance=25), REVERB, out(wet=-18, lowcut=250, highcut=10000))
+P("Background Vocal Space", V, "Wider, darker, longer space that pushes backing vocals behind the lead.", "Backing vocals, harmonies.",
+  "Depth separation between lead and backing vocals.", "Use a separate instance from the lead vocal reverb.",
+  space("hall", 60, 2.0, low=1.1, high=0.5, pre=15, spread=85, distance=70), REVERB, out(wet=-10, width=140, lowcut=250, highcut=7500))
+
+S = "Singing & Performance"
+P("Lead Vocal Hall", S, "Concert-hall support for a sung lead.", "Sung leads, musical theatre.",
+  "Natural concert sustain around the voice.", "Medium-long decay for slow to medium tempos.",
+  space("hall", 65, 2.4, low=1.15, high=0.55, pre=35, early=-2), REVERB, out(wet=-13, lowcut=180, highcut=9500))
+P("Tight Vocal Room", S, "Tight room for energetic sung performances.", "Up-tempo songs, live vocals.",
+  "Energy and glue with little tail.", "Short decay.",
+  space("room", 35, 0.6, pre=10, early=-1), REVERB, out(wet=-15, lowcut=220, highcut=9000))
+P("Natural Sustain", S, "Hall whose tail extends sustained notes naturally.", "Held notes, legato phrases.",
+  "Notes ring on naturally after release.", "Not for staccato material.",
+  space("hall", 55, 2.0, low=1.1, high=0.6, pre=25, diffusion=80), REVERB, out(wet=-13, lowcut=180, highcut=9000))
+P("Long Sustain", S, "Long hall tail for slow, sustained singing.", "Slow ballads, choral leads.",
+  "Long, smooth sustain under the melody.", "Long decay builds up on dense material.",
+  space("hall", 80, 3.8, low=1.15, high=0.55, pre=40, modulation=35), REVERB, out(wet=-14, lowcut=180, highcut=9000))
+P("Airy Vocal", S, "Bright, light plate adding air above the voice.", "Breathy, light singing.",
+  "Shimmering top end without boom.", "Bright: watch sibilance.",
+  space("plate", 45, 1.5, low=0.8, high=0.95, pre=40, highCross=6500), TAIL_ONLY, out(wet=-14, lowcut=350, highcut=15000))
+P("Deep Vocal", S, "Large dark hall that adds depth and weight.", "Low voices, baritone leads.",
+  "Weighty, deep space.", "Low-end tail kept in check by the wet low cut.",
+  space("hall", 75, 2.8, low=1.3, high=0.45, pre=30, highCross=3500), REVERB, out(wet=-13, lowcut=120, highcut=7000))
+P("Dark Vocal", S, "Dark chamber for moody singing.", "Moody, intimate songs.",
+  "Smoky, dark ambience.", "Very little high-frequency content in the tail.",
+  space("chamber", 50, 1.6, low=1.1, high=0.35, pre=20, damping=4500, highCross=2500), REVERB, out(wet=-13, lowcut=150, highcut=5500))
+P("Bright Vocal", S, "Bright room-plate blend for upbeat singing.", "Upbeat pop singing.",
+  "Lively, bright space.", "Bright: pairs well with de-essing upstream.",
+  space("room", 50, 1.0, low=0.9, high=0.9, pre=20, highCross=6000, damping=14000), REVERB, out(wet=-14, lowcut=250, highcut=14000))
+P("Layered Vocal", S, "Wide diffuse hall that blends stacked vocals into one texture.", "Vocal stacks, layered harmonies.",
+  "Stacks merge into a single wide texture.", "Wide output narrows in mono.",
+  space("hall", 60, 2.2, pre=20, spread=95, diffusion=90, modulation=40), REVERB, out(wet=-11, width=150, lowcut=250, highcut=8500))
+P("Vocal Doubles", S, "Subtle multi-voice chorus with a short room: a double-tracked impression.", "Single vocal takes needing thickness.",
+  "Thicker vocal, as if double-tracked.", "Chorus is audible on solo vocals; it is an effect, not a real double.",
+  space("room", 30, 0.5, pre=8), chorus(voices=2, delay_ms=18, spread=8, depth=1.2, rate=0.2, randomness=50),
+  routes(("in", "cho", 100), ("in", "er", 60), ("in", "late", 50), ("er", "out", 60), ("late", "out", 60), ("cho", "out", 60)), out(wet=-8, width=120, lowcut=200, highcut=11000))
+P("Choir Space", S, "Large church-like space for choirs.", "Choirs and ensembles.",
+  "Blending, reverent acoustic.", "Long decay smears fast passages.",
+  space("cathedral", 60, 4.5, low=1.2, high=0.55, pre=30, lines=32), REVERB, out(wet=-10, lowcut=150, highcut=8000))
+P("Harmony Space", S, "Medium hall that sits harmonies just behind the lead.", "Harmonies and BV pads.",
+  "Harmonies blend and recede slightly.", "Separate from the lead vocal reverb for best depth.",
+  space("hall", 50, 1.8, pre=20, distance=65, spread=80), REVERB, out(wet=-11, width=130, lowcut=250, highcut=8000))
+P("Vocal Throws", S, "Ducked dotted-eighth delay into a hall, for end-of-phrase throws.", "Vocal throws on chosen words (automate the send).",
+  "Repeats bloom only after the phrase ends.", "Ducking needs a clear gap between phrases.",
+  space("hall", 60, 2.5, pre=10), delay("1/8D", feedback=45, lowcut=300, highcut=5000, duck=15, duck_thresh=-26),
+  routes(("in", "dly", 100), ("dly", "late", 50), ("dly", "out", 80), ("late", "out", 70)), out(dry=0, wet=-10, lowcut=250, highcut=8000))
+P("Vocal Bloom", S, "Late-onset hall: long pre-delay and slow diffusion so the tail blooms after the note.", "Ballad climaxes, held final notes.",
+  "The tail swells in behind the voice.", "Long pre-delay can sound like an echo on percussive sources.",
+  space("hall", 75, 3.0, pre=90, diffusion=90, modulation=40), TAIL_ONLY, out(wet=-12, lowcut=200, highcut=9000))
+
+R = "Room"
+P("Small Room", R, "Small room with a lively early field.", "Drums, guitars, voices needing a small space.", "Natural small-room character.", "Small rooms colour the sound by design.",
+  space("room", 20, 0.45, pre=3, early=0, distance=30), REVERB, out(wet=-12, lowcut=120, highcut=12000))
+P("Medium Room", R, "General-purpose medium room.", "Almost any source.", "Balanced, believable room.", "Generic by design.",
+  space("room", 50, 0.75, pre=6), REVERB, out(wet=-12, lowcut=120, highcut=11000))
+P("Large Room", R, "Large room approaching a small hall.", "Ensembles, drums, piano.", "Spacious yet controlled.", "Longer early field than smaller rooms.",
+  space("room", 85, 1.1, pre=10), REVERB, out(wet=-12, lowcut=120, highcut=10000))
+P("Tight Studio", R, "Very tight, treated studio sound.", "Drums and percussion in modern productions.", "Short, dense, punchy room.", "Little tail.",
+  space("room", 25, 0.3, low=0.8, high=0.7, pre=2, early=1, damping=10000), REVERB, out(wet=-12, lowcut=150, highcut=12000))
+P("Live Room", R, "Lively tracking room with bright reflections.", "Drums, live bands.", "Excitement and life.", "Bright reflections can be harsh on cymbals.",
+  space("room", 60, 0.9, low=0.9, high=0.85, pre=5, early=2, damping=14000), REVERB, out(wet=-11, lowcut=120, highcut=13000))
+P("Wooden Room", R, "Warm room with absorptive, wood-like damping.", "Acoustic guitar, strings, voices.", "Warm, natural tone.", "Highs damped quickly.",
+  space("room", 45, 0.8, low=1.15, high=0.55, pre=6, damping=6500, highCross=3500), REVERB, out(wet=-12, lowcut=120, highcut=9000))
+P("Concrete Room", R, "Hard, bright room with long high-frequency decay.", "Drums, industrial textures.", "Hard, reflective character.", "Bright and can sound harsh.",
+  space("room", 55, 1.2, low=0.9, high=1.0, pre=6, early=3, damping=16000, diffusion=60), REVERB, out(wet=-12, lowcut=150, highcut=14000))
+P("Dead Room", R, "Almost dry: a faint, very short, absorbent space.", "Sources that need realism but no audible room.", "Subtle naturalness.", "Barely audible.",
+  space("room", 20, 0.2, low=0.8, high=0.5, pre=2, early=-2, damping=6000), REVERB, out(wet=-16, lowcut=200, highcut=9000))
+P("Bright Room", R, "Medium room with bright walls.", "Dull sources needing lift.", "Adds sparkle and space.", "Accentuates sibilance and cymbals.",
+  space("room", 50, 0.8, low=0.85, high=0.95, pre=5, damping=16000, highCross=6000), REVERB, out(wet=-12, lowcut=150, highcut=15000))
+P("Dark Room", R, "Medium room with absorbent, dark walls.", "Harsh sources.", "Softens and darkens the ambience.", "Little air.",
+  space("room", 50, 0.8, low=1.1, high=0.4, pre=5, damping=4500, highCross=2500), REVERB, out(wet=-12, lowcut=120, highcut=6500))
+P("Reflection Room", R, "Strong early reflections, almost no tail.", "Mono sources needing width and position.", "Clear position and width.", "Early reflections colour the tone.",
+  space("room", 45, 0.3, pre=2, early=4, spread=80, distance=50), EARLY_ONLY, out(wet=-11, lowcut=150, highcut=12000))
+P("Natural Ambience", R, "Natural short ambience.", "Dry multitracks.", "Records sound like they were tracked in a room.", "Subtle.",
+  space("ambience", 50, 0.4, pre=3), REVERB, out(wet=-14, lowcut=150, highcut=12000))
+P("Intimate Room", R, "Small close room with the source near the listener.", "Solo instruments and close voices.", "Close and personal.", "Small space by design.",
+  space("room", 25, 0.5, pre=4, distance=15), REVERB, out(wet=-13, lowcut=150, highcut=10000))
+
+H = "Hall"
+P("Small Hall", H, "Compact hall for chamber music.", "Chamber ensembles, piano.", "Clear, natural hall acoustic.", "Moderate decay.",
+  space("hall", 30, 1.5, pre=15), REVERB, out(wet=-12, lowcut=100, highcut=10000))
+P("Concert Hall", H, "Classic concert hall.", "Orchestral and acoustic music.", "Rich, enveloping concert sound.", "Medium-long decay.",
+  space("hall", 65, 2.2, low=1.2, high=0.55, pre=25, early=-2), REVERB, out(wet=-11, lowcut=80, highcut=9500))
+P("Grand Hall", H, "Very large hall with a long tail.", "Orchestral swells, cinematic pieces.", "Grand, spacious sound.", "Long decay.",
+  space("hall", 90, 3.4, low=1.2, high=0.5, pre=35, early=-3), REVERB, out(wet=-11, lowcut=80, highcut=9000))
+P("Cathedral", H, "Huge stone cathedral.", "Choirs, organs, ambient pieces.", "Awe-inspiring long reverberation.", "Very long tail.",
+  space("cathedral", 85, 7.0, low=1.2, high=0.5, pre=40, lines=32, early=-3), REVERB, out(wet=-10, lowcut=80, highcut=8000))
+P("Long Hall", H, "Hall with an extended tail.", "Pads, slow strings.", "Long smooth decay.", "Can wash out dense mixes.",
+  space("hall", 75, 4.5, low=1.15, high=0.55, pre=30), REVERB, out(wet=-12, lowcut=100, highcut=9000))
+P("Dark Hall", H, "Hall with strong high damping.", "Bright sources, brass.", "Warm, dark hall.", "Little air.",
+  space("hall", 65, 2.6, low=1.2, high=0.35, pre=25, highCross=2500, damping=5000), REVERB, out(wet=-11, lowcut=80, highcut=6000))
+P("Bright Hall", H, "Hall with long high-frequency decay.", "Dull or dark sources.", "Lively, airy hall.", "Bright tails can be sibilant.",
+  space("hall", 60, 2.2, low=0.9, high=0.9, pre=25, highCross=6000, damping=15000), REVERB, out(wet=-12, lowcut=120, highcut=15000))
+P("Smooth Hall", H, "High-diffusion hall with gentle modulation.", "Piano, strings, vocals.", "Very smooth tail with no flutter.", "Modulation slightly choruses long notes.",
+  space("hall", 65, 2.5, pre=25, diffusion=95, modulation=40), REVERB, out(wet=-12, lowcut=100, highcut=10000))
+P("Dense Hall", H, "Hall with 32 lines and full diffusion for maximum density.", "Percussive sources, transients.", "Dense tail without grain.", "Higher CPU use.",
+  space("hall", 60, 2.2, pre=20, diffusion=100, lines=32), REVERB, out(wet=-12, lowcut=100, highcut=10000))
+P("Wide Hall", H, "Hall with widely spaced early reflections and extra width.", "Stereo pads, strings.", "Very wide, immersive.", "Check mono compatibility.",
+  space("hall", 70, 2.6, pre=25, spread=100), REVERB, out(wet=-12, width=160, lowcut=100, highcut=10000))
+P("Cinematic Hall", H, "Huge, slow-modulated hall for cinematic beds.", "Trailers, scoring, sound design.", "Massive cinematic space.", "Very long tail.",
+  space("hall", 95, 5.0, low=1.25, high=0.5, pre=45, modulation=50, rate=0.25, lines=32), REVERB, out(wet=-11, width=140, lowcut=80, highcut=9000))
+
+PL = "Plate"
+P("Vintage Plate", PL, "Dark, dense plate with a classic smooth tail.", "Vocals, snares, guitars.", "Classic studio plate character.", "No room cues: add a room for depth.",
+  space("plate", 50, 2.0, low=1.0, high=0.5, pre=10, diffusion=85, modulation=20, highCross=3500), TAIL_ONLY, out(wet=-12, lowcut=150, highcut=7500))
+P("Modern Plate", PL, "Clean, bright, fast plate.", "Pop vocals, synths.", "Polished modern sheen.", "Bright: watch sibilance.",
+  space("plate", 50, 1.6, low=0.9, high=0.85, pre=20, diffusion=85, highCross=6000), TAIL_ONLY, out(wet=-13, lowcut=250, highcut=14000))
+P("Bright Plate", PL, "Very bright plate for sparkle.", "Acoustic guitars, percussion.", "Sparkling, airy plate.", "Harsh on sibilant sources.",
+  space("plate", 45, 1.4, low=0.8, high=1.0, pre=15, highCross=7000), TAIL_ONLY, out(wet=-14, lowcut=300, highcut=16000))
+P("Dark Plate", PL, "Heavily damped, warm plate.", "Bright vocals, brass.", "Warm and smooth.", "Little top end.",
+  space("plate", 55, 2.2, low=1.1, high=0.35, pre=15, highCross=2500), TAIL_ONLY, out(wet=-12, lowcut=150, highcut=6000))
+P("Dense Plate", PL, "Maximum-density plate.", "Percussive sources.", "Thick, grain-free plate.", "Can feel heavy in sparse mixes.",
+  space("plate", 60, 1.8, pre=10, diffusion=100, lines=32), TAIL_ONLY, out(wet=-13, lowcut=200, highcut=10000))
+P("Short Plate", PL, "Short plate for quick ambience.", "Drums, rhythm guitars.", "Short, tight plate burst.", "Little tail.",
+  space("plate", 30, 0.8, pre=5), TAIL_ONLY, out(wet=-14, lowcut=200, highcut=11000))
+P("Long Plate", PL, "Long plate wash.", "Slow vocals, pads.", "Long, smooth plate wash.", "Long decay.",
+  space("plate", 75, 3.5, low=1.0, high=0.6, pre=20, modulation=30), TAIL_ONLY, out(wet=-13, lowcut=200, highcut=10000))
+P("Vocal Plate", PL, "Plate voiced for lead vocals: pre-delay, low cut, soft top.", "Lead vocals.", "Smooth vocal plate that keeps words clear.", "Not for low instruments.",
+  space("plate", 50, 1.7, low=1.0, high=0.6, pre=50, diffusion=85), TAIL_ONLY, out(wet=-12, lowcut=250, highcut=10000))
+P("Snare Plate", PL, "Bright, short plate for snare drums.", "Snare, claps.", "Classic snare plate crack.", "Short by design.",
+  space("plate", 40, 1.2, low=0.8, high=0.8, pre=0, diffusion=90), TAIL_ONLY, out(wet=-10, lowcut=300, highcut=12000))
+P("Smooth Plate", PL, "Highly diffused, gently modulated plate.", "Keys, guitars, vocals.", "Very smooth, silky plate.", "Modulation can detune piano slightly.",
+  space("plate", 55, 2.0, pre=15, diffusion=95, modulation=40, rate=0.35), TAIL_ONLY, out(wet=-13, lowcut=200, highcut=10000))
+
+C = "Chamber"
+P("Studio Chamber", C, "Classic studio echo chamber.", "Vocals, strings, drums.", "Dense, characterful chamber.", "Strong early reflections colour the tone.",
+  space("chamber", 50, 1.4, pre=10, early=0), REVERB, out(wet=-12, lowcut=150, highcut=9000))
+P("Vocal Chamber", C, "Chamber tuned for vocals.", "Lead vocals.", "Warm, dense vocal space.", "Medium decay.",
+  space("chamber", 45, 1.3, low=1.0, high=0.55, pre=25), REVERB, out(wet=-12, lowcut=220, highcut=9000))
+P("Dark Chamber", C, "Dark, absorbent chamber.", "Bright sources.", "Smooth dark ambience.", "Little air.",
+  space("chamber", 50, 1.6, low=1.1, high=0.35, pre=10, damping=4500, highCross=2500), REVERB, out(wet=-12, lowcut=150, highcut=6000))
+P("Bright Chamber", C, "Bright, reflective chamber.", "Acoustic instruments.", "Lively, bright chamber.", "Bright reflections.",
+  space("chamber", 45, 1.2, low=0.9, high=0.9, pre=8, damping=15000), REVERB, out(wet=-12, lowcut=180, highcut=14000))
+P("Vintage Chamber", C, "Narrow, dark chamber with vintage colour.", "Retro productions.", "Old-school chamber vibe.", "Narrow stereo image.",
+  space("chamber", 40, 1.5, low=1.1, high=0.45, pre=15, spread=25, damping=5500), REVERB, out(wet=-12, width=70, lowcut=200, highcut=7000))
+P("Large Chamber", C, "Big chamber with a longer tail.", "Strings, choirs.", "Large, dense chamber.", "Longer tail than typical chambers.",
+  space("chamber", 85, 2.2, pre=15), REVERB, out(wet=-12, lowcut=120, highcut=9000))
+P("Intimate Chamber", C, "Small chamber with close source position.", "Solo voice or instrument.", "Close, dense chamber.", "Small space.",
+  space("chamber", 25, 1.0, pre=6, distance=20), REVERB, out(wet=-13, lowcut=180, highcut=10000))
+
+A = "Ambient & Cinematic"
+P("Infinite Ambient", A, "Very long cathedral tail with freeze available for infinite sustain.", "Pads, drones, ambient guitar.", "Endless ambient wash (engage Freeze to hold it).", "Freeze holds the current tail; new input is muted while frozen.",
+  space("cathedral", 100, 20.0, low=1.1, high=0.6, pre=30, lines=32, modulation=50, rate=0.2), TAIL_ONLY, out(dry=-6, wet=-8, width=140, lowcut=120, highcut=9000))
+P("Deep Space", A, "Huge dark space with slow modulation.", "Synths, sound design.", "Vast, dark void.", "Very long tail.",
+  space("cathedral", 95, 12.0, low=1.2, high=0.4, pre=60, lines=32, modulation=55, rate=0.15, highCross=3000), TAIL_ONLY, out(wet=-9, width=150, lowcut=80, highcut=6500))
+P("Dreamscape", A, "Chorused long hall with diffused ping-pong feeding it.", "Ambient guitars and keys.", "Dreamy, moving space.", "Busy routing: keep input simple.",
+  space("hall", 85, 5.0, pre=40, modulation=60), chorus(voices=4, depth=3.5, rate=0.2, randomness=50), pingpong("1/4", feedback=45, diffusion=60, lowcut=250, highcut=5000),
+  routes(("in", "late", 80), ("in", "pp", 50), ("pp", "late", 40), ("late", "cho", 70), ("late", "out", 60), ("cho", "out", 60), ("pp", "out", 25)), out(wet=-9, width=150, lowcut=150, highcut=9000))
+P("Atmospheric Cloud", A, "Diffused delay into a long hall: a cloud with no distinct echoes.", "Pads, textures.", "Soft, cloud-like texture.", "Echoes are smeared by design.",
+  space("hall", 80, 6.0, pre=20, diffusion=100), delay("1/8D", feedback=50, diffusion=80, lowcut=200, highcut=6000), diffuser(80, 8, 30),
+  routes(("in", "dly", 100), ("dly", "dif", 100), ("dif", "late", 80), ("late", "out", 100), ("dif", "out", 30)), out(dry=-3, wet=-9, width=140, lowcut=150, highcut=9000))
+P("Ethereal Hall", A, "Bright, long hall with slow modulation.", "Ambient vocals, pads.", "Ethereal shimmering tail (no pitch shifting).", "Very long tail.",
+  space("hall", 85, 6.5, low=0.9, high=0.8, pre=50, modulation=55, rate=0.25, lines=32), TAIL_ONLY, out(wet=-10, width=140, lowcut=200, highcut=13000))
+P("Frozen Space", A, "Freeze engaged: holds the current tail indefinitely.", "Sound design, drones.", "Sustained, frozen texture of what was playing.", "Input is muted while frozen; disengage Freeze to play again.",
+  space("hall", 80, 8.0, pre=20, modulation=30, freeze=True), TAIL_ONLY, out(dry=-60, wet=-6, width=140, lowcut=100, highcut=10000))
+P("Massive Cinematic", A, "Enormous space with strong low end for impacts.", "Trailer hits, drums, sound design.", "Massive, powerful tail.", "Huge low-frequency tail: use with care in dense mixes.",
+  space("cathedral", 100, 8.0, low=1.4, high=0.5, pre=30, lines=32, early=-2), REVERB, out(wet=-9, width=140, lowcut=40, highcut=9000))
+P("Dark Cinematic", A, "Dark, long space for tense scores.", "Scores, drones, low instruments.", "Ominous, dark ambience.", "Very little top end.",
+  space("cathedral", 90, 9.0, low=1.3, high=0.3, pre=50, lines=32, highCross=2000), TAIL_ONLY, out(wet=-9, width=130, lowcut=60, highcut=5000))
+P("Evolving Texture", A, "Hall tail through a slowly sweeping flanger.", "Pads and drones.", "Slowly evolving, moving texture.", "Comb filtering is audible by design.",
+  space("hall", 80, 5.5, pre=30), flanger(manual=4.0, depth=70, rate=0.05, feedback=40, mix=80),
+  routes(("in", "late", 100), ("late", "fla", 70), ("late", "out", 60), ("fla", "out", 60)), out(wet=-9, width=140, lowcut=120, highcut=9000))
+P("Endless Tail", A, "Very long decay that fades over half a minute.", "Single notes, chords, ambience.", "A tail that seems never to end.", "Extremely long tail.",
+  space("cathedral", 100, 28.0, low=1.0, high=0.6, pre=30, lines=32, modulation=45), TAIL_ONLY, out(wet=-12, width=140, lowcut=120, highcut=9000))
+P("Floating Ambience", A, "Light, airy modulated plate wash.", "Keys and guitars.", "Weightless, floating space.", "Modulation is noticeable on sustained notes.",
+  space("plate", 80, 4.0, low=0.8, high=0.85, pre=40, modulation=65, rate=0.3), TAIL_ONLY, out(wet=-10, width=150, lowcut=250, highcut=12000))
+P("Vast Environment", A, "Wide, far-away cathedral with distant source position.", "Sound design, distant sources.", "Huge outdoor-like distance.", "Distance reduces clarity by design.",
+  space("cathedral", 95, 6.0, pre=70, distance=100, spread=100, lines=32), REVERB, out(wet=-9, width=160, lowcut=100, highcut=7500))
+
+D = "Delay"
+P("Clean Stereo Delay", D, "Clean, synced stereo delay.", "Any source.", "Clear repeats.", "No filtering colour.",
+  delay("1/8D", feedback=35, lowcut=60, highcut=16000), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10))
+P("Vintage Delay", D, "Darkened repeats with gentle saturation.", "Guitars, vocals.", "Warm, retro echoes.", "Saturation adds harmonics to the repeats.",
+  delay("1/4", feedback=40, lowcut=200, highcut=3500, drive=35), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10))
+P("Tape-Inspired Delay", D, "Wow, flutter, saturation and dark repeats inspired by tape echo.", "Guitars, vocals, synths.", "Wobbly, warm tape-like echoes.", "Inspired by tape behaviour, not a model of a specific machine.",
+  delay("1/4", feedback=45, lowcut=150, highcut=3200, drive=45, wow=35, flutter=25, time_mode="Glide"), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10))
+P("Analog-Inspired Delay", D, "Dark, slightly saturated repeats with soft modulation.", "Synths, guitars.", "Murky analog-style repeats.", "Inspired by analog delays, not a circuit model.",
+  delay("1/8D", feedback=50, lowcut=120, highcut=2800, drive=30, wow=15), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10))
+P("Dark Feedback", D, "Long dark feedback trail.", "Ambient guitar, pads.", "Repeats that darken as they fade.", "Long trail.",
+  delay("1/4D", feedback=70, lowcut=150, highcut=2200), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-11))
+P("Bright Feedback", D, "Bright, long feedback trail.", "Plucks, percussion.", "Repeats that stay crisp.", "Bright trails can clutter the top end.",
+  delay("1/8", feedback=65, lowcut=300, highcut=14000), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-12))
+P("Filtered Delay", D, "Band-limited repeats like a telephone echo.", "Vocals, effects.", "Thin, filtered echoes.", "Strong filtering by design.",
+  delay("1/8D", feedback=45, lowcut=700, highcut=2500), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-9))
+P("Diffused Delay", D, "Repeats smeared by allpass diffusion in the feedback path.", "Pads, vocals.", "Soft, diffuse echoes.", "Repeats lose definition by design.",
+  delay("1/4", feedback=55, diffusion=70, lowcut=150, highcut=6000), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10))
+P("Rhythmic Delay", D, "Multi-tap rhythmic pattern.", "Drums, percussion, synth stabs.", "Syncopated rhythmic echoes.", "Taps follow the left delay time.",
+  delay("1/2", feedback=20, mode="Multi-Tap", lowcut=150, highcut=8000, taps=(60, 40, 70, 30)), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10))
+P("Slapback", D, "Single short slap echo.", "Rockabilly vocals, guitars.", "Classic slapback.", "Fixed 110 ms (not synced).",
+  delay(sync=False, ms_l=110, ms_r=115, feedback=8, lowcut=150, highcut=6000, drive=15), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-8))
+P("Multi-Tap", D, "Four spaced taps panned across the field.", "Vocals, guitars.", "Wide cascading taps.", "Taps follow the left delay time.",
+  delay("1/4", feedback=15, mode="Multi-Tap", lowcut=150, highcut=9000, taps=(45, 55, 40, 35)), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10, width=130))
+P("Ducking Delay", D, "Delay that ducks under the input.", "Vocals and lead instruments.", "Echoes only in the gaps.", "Threshold depends on the input level.",
+  delay("1/4", feedback=45, lowcut=200, highcut=6000, duck=18, duck_thresh=-30), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-8))
+P("Long Feedback", D, "Very long feedback for dub-style trails.", "Dub, effects.", "Long, evolving trails.", "Feedback near the top of its range builds up.",
+  delay("1/4D", feedback=82, lowcut=200, highcut=4000, drive=25, wow=10), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-12))
+P("Short Delay", D, "Short doubling delay.", "Vocals, guitars.", "Thickening short echo.", "Close to a doubler.",
+  delay(sync=False, ms_l=45, ms_r=62, feedback=10, lowcut=200, highcut=9000), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-9, width=130))
+P("Freeze Delay", D, "Delay buffer held in an infinite loop.", "Sound design, live looping.", "The current echo pattern repeats forever.", "Input is muted while frozen.",
+  delay("1/2", feedback=50, lowcut=100, highcut=9000, freeze=True), routes(("in", "dly", 100), ("dly", "out", 100)), out(dry=0, wet=-8))
+
+PP = "Ping Pong"
+P("Classic Ping Pong", PP, "Left-right bouncing eighths.", "Any source.", "Classic stereo bounce.", "Repeats are hard-panned.",
+  pingpong("1/8", feedback=50), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-10))
+P("Wide Ping Pong", PP, "Dotted bounces with full width.", "Vocals, guitars.", "Wide stereo bounce.", "Hard-panned repeats.",
+  pingpong("1/8D", feedback=55, width=100), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-10, width=130))
+P("Rhythmic Ping Pong", PP, "Three-stage ring with asymmetric timing.", "Percussion, synth arps.", "Syncopated bouncing pattern.", "Asymmetry shifts every second hop.",
+  pingpong("1/16", feedback=55, stages=3, asym=25), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-10))
+P("Diffused Ping Pong", PP, "Bounces smeared by diffusion.", "Pads, vocals.", "Soft, diffuse bouncing.", "Repeats lose definition.",
+  pingpong("1/4", feedback=55, diffusion=70), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-10))
+P("Filtered Ping Pong", PP, "Band-limited bounces.", "Effects, vocals.", "Thin bouncing echoes.", "Strong filtering.",
+  pingpong("1/8", feedback=50, lowcut=600, highcut=3000), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-9))
+P("Vocal Ping Pong", PP, "Mono-safe, moderately wide bounces voiced for vocals.", "Lead vocals.", "Vocal bounces that fold to mono cleanly.", "Reduced width for mono compatibility.",
+  pingpong("1/8D", feedback=40, width=70, mono=80, lowcut=300, highcut=6000), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-11))
+P("Stereo Cascade", PP, "Four-stage ring spreading repeats inwards.", "Plucks, keys.", "Cascading repeats across the field.", "Inner stages sit closer to the centre.",
+  pingpong("1/16", feedback=60, stages=4), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-10))
+P("Multi-Stage Ping Pong", PP, "Stereo input bouncing through three stages.", "Stereo sources.", "Complex stereo bounce of a stereo input.", "Keeps the input's stereo image in the first hops.",
+  pingpong("1/8T", feedback=55, inp="Stereo", stages=3), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-10))
+P("Long Ping Pong", PP, "Long, slowly decaying bounces.", "Ambient, dub.", "Long bouncing trails.", "High feedback.",
+  pingpong("1/4", feedback=75, lowcut=200, highcut=5000, mod=20), routes(("in", "pp", 100), ("pp", "out", 100)), out(wet=-12))
+
+CH = "Chorus"
+P("Classic Chorus", CH, "Two-voice classic chorus.", "Guitars, keys.", "Classic shimmering chorus.", "Pitch movement is audible by design.",
+  chorus(voices=2, delay_ms=12, spread=4, depth=2.0, rate=0.6, randomness=10), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-4))
+P("Wide Chorus", CH, "Four voices spread across the field.", "Pads, synths.", "Very wide chorus.", "Mono sum is less wide by nature.",
+  chorus(voices=4, delay_ms=15, spread=10, depth=2.5, rate=0.35, width=100), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-4, width=140))
+P("Vintage Chorus", CH, "Slow, deep two-voice chorus with a triangle LFO.", "Electric piano, guitars.", "Lush vintage-style chorus.", "Inspired by classic choruses, not a model of one.",
+  chorus(voices=2, delay_ms=10, spread=3, depth=3.0, rate=0.5, shape="Triangle", randomness=5), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-3))
+P("Ensemble", CH, "Six detuned voices with random modulation: string-ensemble texture.", "Strings, pads, organs.", "Rich ensemble shimmer.", "Strong effect on solo sources.",
+  chorus(voices=6, delay_ms=16, spread=12, depth=3.5, rate=0.7, randomness=45, feedback=10), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=-2, wet=-3, width=130))
+P("Subtle Vocal Chorus", CH, "Gentle chorus for vocal thickening.", "Lead and backing vocals.", "Discreet thickening.", "Barely audible by design.",
+  chorus(voices=2, delay_ms=18, spread=6, depth=0.8, rate=0.25, randomness=40), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-10))
+P("Thick Synth Chorus", CH, "Eight-voice thick chorus.", "Synth leads and pads.", "Huge, thick sound.", "Heavy effect.",
+  chorus(voices=8, delay_ms=14, spread=14, depth=3.0, rate=0.45, randomness=30, feedback=15), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=-2, wet=-2, width=150))
+P("Stereo Guitar Chorus", CH, "Three-voice wide chorus for clean guitars.", "Clean electric guitars.", "Sparkling wide guitar.", "Wide image.",
+  chorus(voices=3, delay_ms=11, spread=6, depth=2.2, rate=0.8, randomness=15), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-4, width=140))
+P("Slow Chorus", CH, "Very slow, deep movement.", "Pads, ambient guitars.", "Slow undulation.", "Slow drift in pitch.",
+  chorus(voices=3, delay_ms=16, spread=6, depth=4.0, rate=0.1, randomness=30), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-4))
+P("Fast Chorus", CH, "Fast, vibrato-like chorus.", "Organs, leads.", "Fast warble.", "Fast pitch modulation.",
+  chorus(voices=2, delay_ms=8, spread=2, depth=1.0, rate=4.0, randomness=5), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-4))
+P("Deep Chorus", CH, "Deep modulation with feedback.", "Synths, effects.", "Seasick, deep chorus.", "Very obvious pitch modulation.",
+  chorus(voices=3, delay_ms=20, spread=8, depth=7.0, rate=0.3, randomness=20, feedback=25), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-3))
+P("Multi-Voice Chorus", CH, "Five voices with sample-and-hold movement smoothed.", "Pads, textures.", "Complex, non-periodic chorus.", "Random movement is reproducible but irregular.",
+  chorus(voices=5, delay_ms=15, spread=10, depth=2.5, rate=0.6, shape="Sample & Hold", randomness=30), routes(("in", "cho", 100), ("cho", "out", 100)), out(dry=0, wet=-4, width=130))
+
+F = "Flanger"
+P("Classic Flanger", F, "Classic sweeping flanger.", "Guitars, drums, synths.", "Jet-like sweep.", "Comb filtering by design.",
+  flanger(manual=2.0, depth=85, rate=0.2, feedback=40), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-6))
+P("Through-Zero", F, "Through-zero flanging with complete cancellation at the zero point.", "Drums, full mixes, guitars.", "Tape-style through-zero sweep.", "Output lags the input by the manual delay (wet path).",
+  flanger(mode="Through-Zero", manual=3.0, depth=100, rate=0.12, mix=-100), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-6))
+P("Deep Flanger", F, "Strong feedback, wide sweep.", "Synths, effects.", "Intense resonant sweep.", "Resonant peaks can be loud.",
+  flanger(manual=4.0, depth=95, rate=0.15, feedback=75), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-9))
+P("Subtle Flanger", F, "Gentle, slow flanger.", "Vocals, keys.", "Light movement.", "Subtle by design.",
+  flanger(manual=1.5, depth=40, rate=0.1, feedback=10, mix=50), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-4))
+P("Stereo Flanger", F, "Flanger with 180 degree stereo phase.", "Stereo sources.", "Wide, swirling sweep.", "Sides move in opposite directions.",
+  flanger(manual=2.5, depth=80, rate=0.25, feedback=30, phase=180), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-6))
+P("Feedback Flanger", F, "Negative feedback for hollow resonance.", "Drums, synths.", "Hollow, metallic sweep.", "Negative feedback emphasises odd harmonics.",
+  flanger(manual=3.0, depth=80, rate=0.3, feedback=-70), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-8))
+P("Metallic Flanger", F, "Short manual delay with high feedback: metallic ringing.", "Sound design.", "Metallic, robotic tone.", "Strong resonance.",
+  flanger(manual=0.6, depth=50, rate=0.08, feedback=85), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-10))
+P("Vocal Flanger", F, "Light flanger voiced for vocals.", "Vocal effects.", "Moving vocal colour.", "Comb filtering affects intelligibility at high depth.",
+  flanger(manual=1.8, depth=60, rate=0.18, feedback=20, mix=60), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-5))
+P("Synth Flanger", F, "Tempo-free fast flanger for synths.", "Synth leads, arps.", "Fast animated sweep.", "Fast modulation.",
+  flanger(manual=2.0, depth=90, rate=1.2, feedback=55), routes(("in", "fla", 100), ("fla", "out", 100)), out(dry=-60, wet=-7))
+P("Diffused Flanger", F, "Flanger followed by allpass diffusion.", "Pads, textures.", "Softer, smeared sweep.", "Diffusion blurs transients.",
+  flanger(manual=3.0, depth=80, rate=0.2, feedback=45), diffuser(70, 6, 15), routes(("in", "fla", 100), ("fla", "dif", 100), ("dif", "out", 100)), out(dry=-60, wet=-6))
+
+HY = "Hybrid & Integrated"
+P("Chorus Reverb", HY, "Hall tail through a chorus.", "Pads, guitars, vocals.", "Lush, moving reverb.", "Chorus detunes the tail.",
+  space("hall", 60, 2.5, pre=25), chorus(voices=3, depth=2.5, rate=0.3), routes(("in", "er", 80), ("in", "late", 100), ("er", "out", 80), ("late", "cho", 80), ("late", "out", 60), ("cho", "out", 70)), out(wet=-10))
+P("Flanger Reverb", HY, "Plate tail through a slow flanger.", "Synths, guitars.", "Sweeping reverb tail.", "Comb filtering on the tail.",
+  space("plate", 60, 2.5, pre=20), flanger(manual=3.0, depth=70, rate=0.1, feedback=35, mix=70), routes(("in", "late", 100), ("late", "fla", 80), ("late", "out", 50), ("fla", "out", 70)), out(wet=-10))
+P("Delay Reverb", HY, "Delay repeats feeding a hall.", "Vocals, leads.", "Echoes that dissolve into space.", "Delay follows the host tempo.",
+  space("hall", 65, 2.6, pre=15), delay("1/4", feedback=40, lowcut=200, highcut=6000), routes(("in", "er", 60), ("in", "late", 60), ("in", "dly", 100), ("dly", "late", 70), ("er", "out", 60), ("dly", "out", 60), ("late", "out", 100)), out(wet=-10))
+P("Ping Pong Reverb", HY, "Ping-pong bounces feeding a stereo hall.", "Vocals, synths.", "Wide bouncing space.", "Wide image.",
+  space("hall", 65, 2.4, pre=15), pingpong("1/8D", feedback=45), routes(("in", "late", 60), ("in", "pp", 100), ("pp", "late", 60), ("pp", "out", 60), ("late", "out", 100)), out(wet=-10, width=130))
+P("Modulated Hall", HY, "Hall with deep internal modulation and a chorus on the tail.", "Piano, strings, pads.", "Very smooth, moving hall.", "Modulation is clearly audible on sustained notes.",
+  space("hall", 70, 3.0, pre=25, modulation=80, rate=0.4), chorus(voices=2, depth=1.5, rate=0.2, randomness=50),
+  routes(("in", "er", 80), ("in", "late", 100), ("er", "out", 80), ("late", "cho", 60), ("late", "out", 80), ("cho", "out", 50)), out(wet=-10))
+P("Infinite Delay Reverb", HY, "Long feedback delay into a very long hall.", "Ambient guitars.", "Endless echoing space.", "Long tails accumulate.",
+  space("hall", 85, 8.0, pre=20, lines=32), delay("1/4D", feedback=70, lowcut=250, highcut=4000), routes(("in", "dly", 100), ("in", "late", 60), ("dly", "late", 70), ("dly", "out", 40), ("late", "out", 100)), out(dry=-2, wet=-11))
+P("Spatial Chorus", HY, "Chorus on the early reflections only.", "Guitars, keys.", "Wide, moving early field with a clean tail.", "Effect concentrated on the early field.",
+  space("room", 50, 1.2, pre=10), chorus(voices=3, depth=2.0, rate=0.5), routes(("in", "er", 100), ("in", "late", 80), ("er", "cho", 100), ("cho", "out", 80), ("late", "out", 80)), out(wet=-10, width=130))
+P("Flanged Reflections", HY, "Early reflections through a flanger into the tail (scenario E).", "Drums, guitars.", "Metallic, moving reflections.", "Comb filtering on reflections.",
+  space("room", 55, 1.6, pre=8, early=2), flanger(manual=2.5, depth=80, rate=0.2, feedback=35), routes(("in", "er", 100), ("er", "fla", 100), ("fla", "late", 70), ("fla", "out", 70), ("late", "out", 80)), out(wet=-10))
+P("Ambient Feedback", HY, "Ping-pong and hall in a guaranteed-stable feedback loop.", "Ambient textures.", "Self-reinforcing ambience that still decays.", "Small loop sends by design (stability margin shown in the graph view).",
+  space("hall", 70, 3.5, pre=20), pingpong("1/4", feedback=45, lowcut=250, highcut=5000), routes(("in", "late", 80), ("in", "pp", 60), ("pp", "late", 30), ("late", "pp", 5), ("pp", "out", 40), ("late", "out", 100)), out(wet=-11))
+P("Rhythmic Space", HY, "Multi-tap delay into ping-pong into a room (scenario C).", "Drums, percussion.", "Rhythmic, spatial pattern.", "Taps follow the delay time.",
+  space("room", 60, 1.4, pre=5), delay("1/4", feedback=15, mode="Multi-Tap", taps=(50, 40, 40, 30)), pingpong("1/8", feedback=35),
+  routes(("in", "dly", 100), ("dly", "pp", 70), ("pp", "late", 50), ("dly", "out", 40), ("pp", "out", 50), ("late", "out", 70)), out(wet=-10))
+P("Complex Stereo Space", HY, "Diffuser, chorus and hall in parallel and series.", "Stereo pads and synths.", "Rich, complex stereo field.", "Dense routing increases CPU.",
+  space("hall", 75, 3.0, pre=25, spread=90), chorus(voices=4, depth=2.0, rate=0.3), diffuser(70, 6, 25),
+  routes(("in", "dif", 100), ("dif", "late", 80), ("in", "cho", 60), ("cho", "late", 40), ("late", "out", 100), ("cho", "out", 40), ("dif", "out", 20)), out(wet=-10, width=150))
+
+I = "Instruments"
+P("Acoustic Guitar", I, "Warm medium room for acoustic guitar.", "Acoustic guitar.", "Natural, warm guitar space.", "Neutral room.",
+  space("room", 45, 0.9, low=1.1, high=0.6, pre=10, damping=8000), REVERB, out(wet=-12, lowcut=150, highcut=10000))
+P("Electric Guitar", I, "Plate with slight pre-delay for electric guitar.", "Electric guitars.", "Guitar sits in its own space.", "Moderate width.",
+  space("plate", 45, 1.3, pre=20), TAIL_ONLY, out(wet=-12, lowcut=200, highcut=8000))
+P("Bass", I, "Very short, low-cut ambience for bass.", "Bass guitar, synth bass.", "A hint of space without mud.", "Low end is kept dry by the wet low cut.",
+  space("ambience", 30, 0.3, low=0.6, high=0.6, pre=2), REVERB, out(wet=-16, width=60, lowcut=250, highcut=6000))
+P("Piano", I, "Concert hall voiced for piano.", "Acoustic piano.", "Rich, natural piano hall.", "Low modulation to keep the pitch stable.",
+  space("hall", 60, 2.2, low=1.15, high=0.55, pre=20, modulation=8), REVERB, out(wet=-12, lowcut=80, highcut=10000))
+P("Electric Piano", I, "Chorused plate for electric piano.", "Electric piano.", "Vintage keys shimmer.", "Chorus is part of the sound.",
+  space("plate", 50, 1.8, pre=15), chorus(voices=2, depth=2.0, rate=0.6), routes(("in", "cho", 100), ("in", "late", 70), ("cho", "late", 30), ("cho", "out", 60), ("late", "out", 80)), out(dry=0, wet=-8))
+P("Synth Lead", I, "Delay plus plate for synth leads.", "Mono synth leads.", "Lead with rhythmic depth.", "Delay follows host tempo.",
+  space("plate", 45, 1.4, pre=20), delay("1/8D", feedback=35, lowcut=200, highcut=7000), routes(("in", "late", 70), ("in", "dly", 70), ("dly", "late", 30), ("dly", "out", 60), ("late", "out", 80)), out(wet=-10))
+P("Synth Pad", I, "Long modulated hall for pads.", "Synth pads.", "Wide, smooth pad space.", "Long tail.",
+  space("hall", 80, 4.0, pre=20, modulation=50), TAIL_ONLY, out(wet=-10, width=140, lowcut=150, highcut=10000))
+P("Strings", I, "Concert hall for strings.", "String sections.", "Lush orchestral space.", "Medium-long decay.",
+  space("hall", 70, 2.5, low=1.2, high=0.5, pre=25, early=-1), REVERB, out(wet=-11, lowcut=80, highcut=9000))
+P("Brass", I, "Hall with darker highs for brass.", "Brass sections.", "Big brass hall without harshness.", "Damped top end.",
+  space("hall", 65, 2.2, low=1.15, high=0.45, pre=20, highCross=3000), REVERB, out(wet=-11, lowcut=80, highcut=7500))
+P("Kick", I, "Tiny room for kick drums.", "Kick drum.", "Short room punch.", "Very short.",
+  space("room", 25, 0.25, low=0.7, high=0.6, pre=0, early=2), REVERB, out(wet=-16, lowcut=60, highcut=5000))
+P("Snare", I, "Bright room-plate for snares.", "Snare drum.", "Snare crack with room.", "Bright.",
+  space("room", 40, 0.9, low=0.8, high=0.85, pre=0, early=1, damping=14000), REVERB, out(wet=-10, lowcut=250, highcut=12000))
+P("Toms", I, "Medium room for toms.", "Toms.", "Full, resonant toms.", "Medium room.",
+  space("room", 50, 0.8, low=1.0, high=0.6, pre=2), REVERB, out(wet=-12, lowcut=80, highcut=8000))
+P("Overheads", I, "Wide natural room for overheads.", "Drum overheads.", "Open, natural kit image.", "Wide.",
+  space("room", 60, 1.0, pre=4, spread=80), REVERB, out(wet=-14, width=120, lowcut=200, highcut=13000))
+P("Percussion", I, "Bright ambience for percussion.", "Hand percussion.", "Lively, sparkling percussion.", "Bright.",
+  space("ambience", 45, 0.6, low=0.8, high=0.9, pre=3, early=2), REVERB, out(wet=-12, lowcut=250, highcut=14000))
+P("Drum Bus", I, "Short dense room for the drum bus.", "Drum bus.", "Glue and size for the whole kit.", "Short decay keeps the groove tight.",
+  space("room", 50, 0.6, pre=2, early=1, diffusion=85), REVERB, out(dry=0, wet=-16, lowcut=200, highcut=10000))
+P("Instrument Bus", I, "Neutral small hall for instrument groups.", "Instrument buses.", "Cohesive shared space.", "Neutral.",
+  space("hall", 40, 1.4, pre=15), REVERB, out(wet=-16, lowcut=150, highcut=10000))
+
+M = "Mastering & Bus"
+P("Subtle Room", M, "Barely audible room for a full mix.", "Mix bus.", "A touch of cohesion.", "Very subtle.",
+  space("room", 40, 0.6, pre=5), REVERB, out(wet=-24, lowcut=250, highcut=9000))
+P("Stereo Ambience", M, "Wide ambience at low level.", "Mix bus, stems.", "Slightly wider, more open mix.", "Check mono compatibility.",
+  space("ambience", 50, 0.4, spread=90), REVERB, out(wet=-24, width=130, lowcut=300, highcut=10000))
+P("Gentle Plate", M, "Low-level plate for glue.", "Mix bus, vocal bus.", "Gentle glue and sheen.", "Subtle.",
+  space("plate", 45, 1.2, pre=15), TAIL_ONLY, out(wet=-26, lowcut=300, highcut=10000))
+P("Wide Hall", M, "Low-level wide hall for stems.", "Orchestral or ambient stems.", "Depth and width.", "Long tail at low level.",
+  space("hall", 65, 2.0, pre=20, spread=90), REVERB, out(wet=-24, width=130, lowcut=200, highcut=9000))
+P("Low Density Space", M, "Eco density ambience for subtle depth.", "Mix bus.", "Transparent depth.", "Lower density: very low level recommended.",
+  space("room", 40, 0.7, lines=8, diffusion=50), REVERB, out(wet=-26, lowcut=250, highcut=9000))
+P("Controlled Tail", M, "Short tail with strong low and high damping.", "Mix bus.", "Space without mud or harshness.", "Restrained by design.",
+  space("room", 45, 0.8, low=0.7, high=0.5, pre=10, highCross=3500), REVERB, out(wet=-22, lowcut=300, highcut=8000))
+P("Soft High End", M, "Dark ambience that softens the top.", "Bright mixes.", "Smoother top end.", "Dark.",
+  space("ambience", 40, 0.5, high=0.4, damping=5000, highCross=2500), REVERB, out(wet=-22, lowcut=250, highcut=6000))
+P("Transparent Space", M, "Neutral, very short space.", "Mix bus.", "Transparent depth.", "Minimal effect.",
+  space("ambience", 35, 0.3, pre=3), REVERB, out(wet=-26, lowcut=250, highcut=12000))
+P("Minimal Stereo Enhancement", M, "Early reflections only, wide, at low level.", "Mix bus, mono-ish stems.", "Subtle width.", "Monitor mono compatibility.",
+  space("ambience", 40, 0.2, early=0, spread=100), EARLY_ONLY, out(wet=-24, width=140, lowcut=300, highcut=12000))
+
+X = "Experimental"
+P("Metallic Space", X, "Short dense lines with high feedback flanger: metallic room.", "Sound design.", "Metallic, ringing space.", "Strong resonances.",
+  space("plate", 20, 2.5, diffusion=30, modulation=0, lines=8), flanger(manual=0.8, depth=30, rate=0.05, feedback=80),
+  routes(("in", "late", 100), ("late", "fla", 80), ("fla", "out", 80), ("late", "out", 40)), out(wet=-12))
+P("Alien Environment", X, "Sample-and-hold chorus into a modulated cathedral.", "Sound design, sci-fi.", "Unpredictable, alien ambience.", "Random movement is reproducible but irregular.",
+  space("cathedral", 80, 6.0, modulation=100, rate=2.0, lines=32), chorus(voices=4, depth=6.0, rate=1.5, shape="Sample & Hold", randomness=80),
+  routes(("in", "cho", 100), ("cho", "late", 80), ("late", "out", 100), ("cho", "out", 30)), out(wet=-10, width=150))
+P("Glitch Reverb", X, "Short ping-pong bursts through a stepped chorus into a plate.", "Electronic music.", "Stuttering, glitchy space.", "Irregular by design.",
+  space("plate", 40, 1.2), pingpong("1/32", feedback=60, stages=3, asym=40), chorus(voices=2, depth=4.0, rate=6.0, shape="Sample & Hold", randomness=60),
+  routes(("in", "pp", 100), ("pp", "cho", 80), ("cho", "late", 60), ("cho", "out", 60), ("late", "out", 60)), out(wet=-10))
+P("Chaotic Feedback", X, "Delay, chorus and tail in a loop with the Cycle Guard as a safety net.", "Sound design.", "Self-feeding, unstable-sounding texture.", "Stability is NOT guaranteed (shown in the graph view); the Cycle Guard limits the loop.",
+  space("hall", 70, 6.0, lines=32), delay("1/8D", feedback=70, drive=40), chorus(voices=3, depth=3.0, rate=0.7),
+  routes(("in", "dly", 100), ("dly", "late", 60), ("late", "cho", 60), ("cho", "dly", 40), ("late", "out", 80), ("dly", "out", 40)), out(dry=-6, wet=-14))
+P("Infinite Modulation", X, "Frozen tail through a slow chorus: endless moving drone.", "Drones, sound design.", "Endless, evolving drone.", "Freeze mutes new input.",
+  space("hall", 80, 10.0, modulation=80, rate=0.2, freeze=True), chorus(voices=4, depth=3.5, rate=0.15, randomness=60),
+  routes(("in", "late", 100), ("late", "cho", 100), ("cho", "out", 80), ("late", "out", 40)), out(dry=-60, wet=-8, width=150))
+P("Experimental Stereo", X, "Asymmetric four-stage ping-pong into a wide diffuser.", "Stereo experiments.", "Unusual stereo movement.", "Check mono compatibility.",
+  pingpong("1/16T", feedback=60, stages=4, asym=45, width=100), diffuser(60, 5, 35),
+  routes(("in", "pp", 100), ("pp", "dif", 80), ("dif", "out", 80), ("pp", "out", 40)), out(wet=-10, width=180))
+P("Synthetic Environment", X, "Eco-density hall with zero diffusion: deliberately artificial.", "Lo-fi, sound design.", "Grainy, artificial reverb.", "Intentionally sparse and grainy.",
+  space("hall", 50, 2.5, diffusion=0, modulation=0, lines=8), TAIL_ONLY, out(wet=-12))
+P("Comb Resonator Space", X, "Flanger with extreme feedback before a short room: tuned comb resonance.", "Percussion, sound design.", "Pitched, resonant space.", "Very resonant.",
+  space("room", 30, 0.8), flanger(manual=1.2, depth=0, rate=0.01, feedback=92, mix=100),
+  routes(("in", "fla", 100), ("fla", "er", 60), ("fla", "late", 60), ("er", "out", 60), ("late", "out", 60)), out(dry=-60, wet=-14))
+P("Diffusion Cascade", X, "Delay into two diffusion stages into a long tail: smeared echo cascade.", "Pads, ambient.", "Cascading smeared echoes.", "Echoes lose all definition.",
+  space("hall", 75, 4.0, diffusion=100), delay("1/4", feedback=55, diffusion=60), diffuser(85, 8, 45),
+  routes(("in", "dly", 100), ("dly", "dif", 100), ("dif", "late", 80), ("late", "out", 100), ("dif", "out", 25)), out(wet=-11))
+# fmt: on
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def main() -> None:
+    names = set()
+    for p in LIBRARY:
+        key = (p["category"], p["name"])
+        if key in names:
+            raise ValueError(f"duplicate preset {key}")
+        names.add(key)
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    for p in LIBRARY:
+        folder = OUT / slug(p["category"])
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{slug(p['category'])}--{slug(p['name'])}.json").write_text(json.dumps(p, indent=2) + "\n", encoding="utf-8")
+    by_cat: dict[str, int] = {}
+    for p in LIBRARY:
+        by_cat[p["category"]] = by_cat.get(p["category"], 0) + 1
+    for c, n in by_cat.items():
+        print(f"{n:3d}  {c}")
+    print(f"{len(LIBRARY)} presets written to {OUT}")
+
+
+if __name__ == "__main__":
+    main()

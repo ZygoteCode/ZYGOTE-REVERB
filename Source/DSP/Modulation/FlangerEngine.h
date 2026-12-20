@@ -50,7 +50,7 @@ private:
     double fs = 48000.0;
     FlangerSettings settings;
     DelayLine<double> line[2];
-    Lfo lfo[2];
+    ControlRateLfo lfo[2];
     double fbState[2] {};
     OnePoleSmoother manual, depth, feedback, mix;
 };
