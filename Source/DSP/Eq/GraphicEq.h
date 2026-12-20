@@ -1,0 +1,109 @@
+#pragma once
+
+#include "DSP/Eq/EqBand.h"
+
+#include <array>
+#include <complex>
+#include <vector>
+
+namespace zygote::reverb
+{
+/** Least-squares design of a cascade of bell filters ("accurate cascade" graphic EQ in the sense
+    of Välimäki & Liski, with our own weights; docs/EQ.md section 3). The cascade's dB response is
+    modelled as sum_k g_k B_k(f), B_k the dB response of band k at a reference gain (17 dB) divided
+    by that gain. The gains minimise the weighted squared error at the band centres (weight 1) and
+    the geometric midpoints (weight 0.25, target = mean of the neighbouring centres), with a small
+    Tikhonov term; optional refinement passes rebuild B_k at the gains just found, which corrects
+    the non-linearity of large gains. Allocation only in prepare(). */
+class GeqDesigner
+{
+public:
+    void prepare (const double* centresHz, const double* q, int bands, double sampleRate);
+
+    /** Bell gains (dB) for `targetDb` at the centres; `refinements` extra passes (0..3). */
+    void solve (const double* targetDb, double* gainsDb, int refinements) noexcept;
+
+    [[nodiscard]] int size() const noexcept { return n; }
+    [[nodiscard]] double centre (int k) const noexcept { return fc[(std::size_t) k]; }
+    [[nodiscard]] double quality (int k) const noexcept { return qs[(std::size_t) k]; }
+
+    /** dB response of a bell (centre fc, Q q, gain g dB) at the pre-warped point x = tan(w/2)/tan(pi fc/fs). */
+    [[nodiscard]] static double bellDb (double x, double q, double gainDb) noexcept;
+    /** |H|^2 of the same bell given A = 10^(g/40) (no transcendental calls). */
+    [[nodiscard]] static double bellPower (double x, double q, double A) noexcept
+    {
+        const double re = 1.0 - x * x;
+        const double num = re * re + (A * x / q) * (A * x / q);
+        const double den = re * re + (x / (A * q)) * (x / (A * q));
+        return num / den;
+    }
+    [[nodiscard]] double warped (int k) const noexcept { return warpedCentre[(std::size_t) k]; }
+
+private:
+    bool choleskySolve (int size) noexcept;
+
+    int n = 0, m = 0;
+    double fs = 48000.0;
+    std::vector<double> fc, qs, warpedCentre, pointTan, weight;
+    std::vector<double> basis;     // m x n at the reference gain (row major)
+    std::vector<double> firstPass; // n x m least-squares operator
+    std::vector<double> work, normal, rhs, target; // scratch
+};
+
+struct GraphicEqSettings
+{
+    int bands = 0;          // 0 off, 10 (octave), 15 (2/3 octave), 31 (1/3 octave)
+    double rangeDb = 12.0;  // slider +-100 % maps to +-rangeDb
+    EqStereoMode stereo = EqStereoMode::Stereo;
+    std::array<double, 31> sliders {}; // -1 .. 1, one per ISO 1/3-octave slot
+
+    [[nodiscard]] bool operator== (const GraphicEqSettings&) const = default;
+};
+
+/** Graphic EQ with 10, 15 or 31 bands at the ISO 266 centres. One set of 31 sliders serves all
+    three sizes: the 10-band EQ uses the octave slots (31.5 Hz .. 16 kHz), the 15-band EQ the
+    2/3-octave slots (25 Hz .. 16 kHz). Bells are TPT SVF stages; their gains come from
+    GeqDesigner (two refinement passes) and glide over 20 ms when sliders move. */
+class GraphicEq
+{
+public:
+    static constexpr int kSlots = 31;
+    static const std::array<double, kSlots>& isoCentres() noexcept;
+    [[nodiscard]] static bool slotUsed (int bands, int slot) noexcept;
+    /** Band Q for a band count at a sample rate (tuned for the least-squares design, docs/EQ.md). */
+    [[nodiscard]] static double bandQ (int bands, double sampleRate) noexcept;
+
+    void prepare (double sampleRate);
+    void reset() noexcept;
+    void setSettings (const GraphicEqSettings& s) noexcept;
+    void process (double& l, double& r) noexcept;
+
+    [[nodiscard]] bool isActive() const noexcept { return mix > 0.0 || mixTarget > 0.0; }
+    /** Response of the processed component (designed gains of the current settings). */
+    [[nodiscard]] std::complex<double> response (double freqHz) const noexcept;
+    /** Largest gain over frequency of the whole two-channel unit (>= 1 when only part of it is processed). */
+    [[nodiscard]] double maxGain() const noexcept { return cachedMaxGain; }
+    /** Designed bell gains (dB) of the active size, in slot order of that size. */
+    [[nodiscard]] const std::array<double, kSlots>& designedGains() const noexcept { return gainsTarget; }
+    [[nodiscard]] int activeBands() const noexcept { return config >= 0 ? kSizes[config] : 0; }
+
+private:
+    static constexpr int kSizes[3] = { 10, 15, 31 };
+    static int configOf (int bands) noexcept;
+    void design() noexcept;
+    void applyCoefficients() noexcept;
+
+    double fs = 48000.0;
+    GraphicEqSettings settings;
+    std::array<GeqDesigner, 3> designers;
+    int config = -1, pendingConfig = -1;
+    std::array<double, kSlots> gains {}, gainsTarget {};
+    std::array<SvfCoefficients, kSlots> coeffs {};
+    std::array<std::array<SvfState, 2>, kSlots> state {};
+    double mix = 0.0, mixTarget = 0.0, mixStep = 0.0, aControl = 0.0;
+    int counter = 0;
+    bool gliding = false;
+    double cachedMaxGain = 1.0;
+};
+
+} // namespace zygote::reverb
