@@ -1,0 +1,160 @@
+#pragma once
+
+#include "DSP/Delay/DelayEngine.h"
+#include "DSP/Delay/PingPongEngine.h"
+#include "DSP/Modulation/ChorusEngine.h"
+#include "DSP/Modulation/FlangerEngine.h"
+#include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
+#include "DSP/Reverb/EarlyReflections/EarlyReflections.h"
+#include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
+#include "DSP/Routing/InteractionMatrix.h"
+
+#include <array>
+#include <cstdint>
+
+namespace zygote::reverb
+{
+/** Late-tail node: pre-delay -> input allpass diffusion -> feedback delay network. */
+struct LateSettings
+{
+    int lines = 16;
+    FeedbackMatrixType matrix = FeedbackMatrixType::Hadamard;
+    double minDelayMs = 25.0;     // shortest and longest FDN line; lengths are primes spread
+    double maxDelayMs = 90.0;     // geometrically in between (docs/FDN_THEORY.md section 4)
+    DecaySpec decay;
+    double diffusion = 0.6;       // input allpass coefficient
+    int diffusionStages = 4;
+    double diffusionSizeMs = 12.0;
+    double modDepthMs = 0.25;
+    double modRateHz = 0.5;
+    bool freeze = false;
+    std::uint64_t seed = 1;
+
+    [[nodiscard]] bool operator== (const LateSettings&) const = default;
+};
+
+struct EarlySettings
+{
+    RoomGeometry room;
+    double dampingHz = 8000.0;
+
+    [[nodiscard]] bool sameGeometry (const EarlySettings& o) const noexcept
+    {
+        const auto& a = room;
+        const auto& b = o.room;
+        return a.lx == b.lx && a.ly == b.ly && a.lz == b.lz && a.sx == b.sx && a.sy == b.sy && a.sz == b.sz && a.rx == b.rx
+               && a.ry == b.ry && a.rz == b.rz && a.micSpacing == b.micSpacing && a.reflectivity == b.reflectivity
+               && a.maxOrder == b.maxOrder && a.maxTimeSeconds == b.maxTimeSeconds;
+    }
+};
+
+/** Stand-alone diffusion node (a stereo allpass cascade). */
+struct DiffusionSettings
+{
+    double amount = 0.6;
+    int stages = 6;
+    double sizeMs = 18.0;
+};
+
+struct EngineSettings
+{
+    LateSettings late;
+    EarlySettings early;
+    DelaySettings delay;
+    PingPongSettings pingPong;
+    ChorusSettings chorus;
+    FlangerSettings flanger;
+    DiffusionSettings diffusion;
+    RoutingMatrix routing = makeRoutingPreset (RoutingPreset::ClassicSerial);
+
+    double preDelayS = 0.020;   // reverb pre-delay (early reflections and late tail)
+    double lateOffsetS = 0.010; // the late tail starts this much after the early reflections
+    double earlyLevelDb = 0.0, lateLevelDb = 0.0;
+    double inputGainDb = 0.0, dryDb = 0.0, wetDb = -6.0, outputGainDb = 0.0;
+    double width = 1.0;         // 0 .. 2 Mid/Side width of the wet bus
+    bool cycleGuard = true;
+    bool outputProtection = true;
+};
+
+/** Meters and analysis published once per block (plain data, read by the plug-in wrapper). */
+struct EngineTelemetry
+{
+    float inputPeak[2] {}, outputPeak[2] {}, wetPeak[2] {};
+    float wetCorrelation = 1.0f;      // block correlation coefficient of the wet bus
+    float guardReductionDb = 0.0f;    // Cycle Guard attenuation of the back edges (0 when idle)
+    float protectionReductionDb = 0.0f; // output protection attenuation (0 when idle)
+    StabilityReport stability;
+    std::array<double, kNumNodes> nodeGainBounds {};
+};
+
+/** ZYGOTE Unified Spatial & Temporal Engine (ZUSTE, docs/ARCHITECTURE.md).
+
+    Every node is evaluated once per sample in the order of `Node`; node j receives
+        u_j = s_in,j x + sum_{i < j} s_ij y_i[n] + g_guard sum_{i > j} s_ij y_i[n - 1]
+    so any routing graph — feedback cycles included — is causal and gives the same output for any
+    host block size. The wet bus is w = sum_i s_i,out y_i; the output is dry x + wet W(w) with W the
+    Mid/Side width. Send levels and node on/off states are smoothed per sample (20 ms), so routing
+    changes never click. Stability: analyseStability() on the node gain bounds after every change
+    of the routing or of a node's feedback parameters. Two safety stages, both idle (gain exactly 1)
+    in normal operation and both reported in the telemetry, never hidden:
+      - Cycle Guard: when the back edges or the outputs of nodes on a feedback cycle exceed
+        +12 dBFS RMS, the back-edge gain is reduced (5 ms attack, 500 ms release);
+      - Output protection (the specification's "clipping prevention"): above +6 dBFS peak a fast
+        gain reduction (0.5 ms / 150 ms), plus a hard ceiling at +12 dBFS.
+    Latency: 0 samples. No allocation after prepare(). */
+class ZusteEngine
+{
+public:
+    void prepare (double sampleRate, int maxBlockSize);
+    void reset() noexcept;
+
+    /** Call from the audio thread before process(); cheap when nothing changed. */
+    void setSettings (const EngineSettings& s) noexcept;
+
+    void process (float* left, float* right, int numSamples) noexcept;
+
+    [[nodiscard]] const EngineTelemetry& getTelemetry() const noexcept { return telemetry; }
+    [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
+    [[nodiscard]] const FeedbackDelayNetwork& getLateNetwork() const noexcept { return fdn; }
+
+private:
+    void processNode (int node, double inL, double inR, double& outL, double& outR) noexcept;
+    void applyLate (const LateSettings& s, bool force) noexcept;
+    void updateGainBounds() noexcept;
+    void resetNode (int node) noexcept;
+
+    double fs = 48000.0;
+    bool prepared = false;
+    EngineSettings current;
+    bool firstSettings = true;
+
+    // Nodes
+    EarlyReflections early;
+    FeedbackDelayNetwork fdn;
+    AllpassDiffuser lateDiffuser[2], diffusionNode[2];
+    DelayEngine delay;
+    PingPongEngine pingPong;
+    ChorusEngine chorus;
+    FlangerEngine flanger;
+    DelayLine<float> preEarly[2], preLate[2];
+    OnePoleSmoother preEarlySamples, preLateSamples;
+    double earlyPatternGain = 1.0;
+
+    // Graph state
+    double sendNow[kNumNodes + 1][kNumNodes + 1] {};
+    double sendTarget[kNumNodes + 1][kNumNodes + 1] {};
+    double nodeGain[kNumNodes] {}, nodeGainTarget[kNumNodes] {};
+    double yPrev[kNumNodes][2] {};
+    double aSend = 0.0, nodeStep = 0.0;
+
+    // Output stage
+    OnePoleSmoother inputGain, dryGain, wetGain, outputGain, widthSmoothed, earlyLevel, lateLevel;
+
+    // Cycle Guard and output protection
+    double guardPower = 0.0, guardGain = 1.0, aGuardPower = 0.0, aGuardAttack = 0.0, aGuardRelease = 0.0;
+    double protectGain = 1.0, aProtectAttack = 0.0, aProtectRelease = 0.0;
+
+    EngineTelemetry telemetry;
+};
+
+} // namespace zygote::reverb

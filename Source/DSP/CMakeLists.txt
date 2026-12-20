@@ -11,6 +11,8 @@ add_library(zygote_reverb_dsp STATIC
     Delay/PingPongEngine.cpp
     Modulation/ChorusEngine.cpp
     Modulation/FlangerEngine.cpp
+    Routing/InteractionMatrix.cpp
+    Engine/ZusteEngine.cpp
 )
 
 target_include_directories(zygote_reverb_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

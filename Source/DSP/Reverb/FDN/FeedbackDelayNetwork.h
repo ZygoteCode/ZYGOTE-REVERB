@@ -18,6 +18,8 @@ struct DecaySpec
     double t60High = 1.2;
     double lowCrossoverHz = 250.0;
     double highCrossoverHz = 4000.0;
+
+    [[nodiscard]] bool operator== (const DecaySpec&) const = default;
 };
 
 /** Feedback delay network (docs/FDN_THEORY.md):

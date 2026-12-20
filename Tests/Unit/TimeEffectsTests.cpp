@@ -354,3 +354,26 @@ TEST_CASE ("Flanger with strong feedback stays bounded", "[flanger][stability]")
     }
     REQUIRE (peak < 25.0); // 0.5 * (1 + 1 / (1 - 0.95)) = 10.5 for an exact comb; margin for interpolation
 }
+
+TEST_CASE ("Chorus with eight voices and maximum feedback stays bounded", "[chorus][stability]")
+{
+    ChorusEngine c;
+    c.prepare (kFs);
+    ChorusSettings s;
+    s.voices = 8;
+    s.feedback = 0.7;
+    s.depthMs = 4.0;
+    s.rateHz = 1.0;
+    c.setSettings (s);
+    c.reset();
+    double peak = 0.0;
+    for (int n = 0; n < (int) (10 * kFs); ++n)
+    {
+        const double x = 0.5; // DC: the worst case for in-phase voices
+        double l = 0.0, r = 0.0;
+        c.process (x, x, l, r);
+        peak = std::max (peak, std::abs (l));
+    }
+    // Lines settle at x / (1 - fb) = 1.67; the panned sum of 8 voices is at most sqrt(8) times that.
+    REQUIRE (peak < 5.0);
+}

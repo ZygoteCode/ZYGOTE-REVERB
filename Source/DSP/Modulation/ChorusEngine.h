@@ -30,8 +30,12 @@ struct ChorusSettings
     power law, and are summed with 1/sqrt(V) so that loudness hardly depends on the voice count.
     The pitch deviation of a voice is Delta f / f = -d tau / dt = -depth 2 pi rate cos(.) for the
     sine, i.e. at most 2 pi depth rate (e.g. 2.5 ms at 0.35 Hz -> 0.55 %, about 9.5 cents).
-    Feedback (|fb| <= 0.7) returns the voice sum to the inputs; with |H_voice| <= 1 the loop gain
-    is at most |fb| < 1. Wet output only. */
+    Feedback (|fb| <= 0.7) returns the plain average of the voices, (1/V) sum_v y_v, to both input
+    lines: an average of |H| <= 1 paths has |H| <= 1, so the loop gain is at most |fb| < 1 for any
+    voice count. (Feeding back the panned output instead would be unsafe: with 8 voices the
+    panned sum reaches sum_v cos(.) / sqrt(8) ~ 2 at low frequencies, i.e. a loop gain of 1.4 at
+    fb = 0.7 — found by the gain-bound analysis of the routing graph, docs/ROUTING.md.)
+    Wet output only. */
 class ChorusEngine
 {
 public:
@@ -56,7 +60,7 @@ private:
     DelayLine<double> lineL, lineR;
     std::array<Voice, kMaxVoices> voices;
     OnePoleSmoother depthSmoothed, feedbackSmoothed;
-    double fbL = 0.0, fbR = 0.0;
+    double fbSignal = 0.0;
 };
 
 } // namespace zygote::reverb

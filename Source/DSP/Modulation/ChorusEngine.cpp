@@ -25,7 +25,7 @@ void ChorusEngine::reset() noexcept
 {
     lineL.reset();
     lineR.reset();
-    fbL = fbR = 0.0;
+    fbSignal = 0.0;
     const int V = settings.voices;
     for (int v = 0; v < kMaxVoices; ++v)
     {
@@ -68,14 +68,14 @@ void ChorusEngine::setSettings (const ChorusSettings& in) noexcept
 void ChorusEngine::process (double inL, double inR, double& outL, double& outR) noexcept
 {
     const double fb = feedbackSmoothed.next();
-    lineL.push (inL + fb * fbL);
-    lineR.push (inR + fb * fbR);
+    lineL.push (inL + fb * fbSignal);
+    lineR.push (inR + fb * fbSignal);
 
     const double depth = depthSmoothed.next();
     const double rho = settings.randomness;
     const int V = settings.voices;
     const double norm = 1.0 / std::sqrt ((double) V);
-    double l = 0.0, r = 0.0;
+    double l = 0.0, r = 0.0, sum = 0.0;
     for (int v = 0; v < V; ++v)
     {
         auto& voice = voices[(std::size_t) v];
@@ -84,11 +84,11 @@ void ChorusEngine::process (double inL, double inR, double& outL, double& outR) 
         const double y = (voice.source == 0 ? lineL : lineR).readHermite (tau);
         l += voice.panL * y;
         r += voice.panR * y;
+        sum += y;
     }
     outL = norm * l;
     outR = norm * r;
-    fbL = outL;
-    fbR = outR;
+    fbSignal = sum / V;
 }
 
 } // namespace zygote::reverb

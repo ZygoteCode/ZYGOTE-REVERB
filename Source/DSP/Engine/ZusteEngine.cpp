@@ -1,0 +1,422 @@
+#include "DSP/Engine/ZusteEngine.h"
+
+#include "DSP/Core/Denormals.h"
+
+namespace zygote::reverb
+{
+namespace
+{
+    constexpr double kSmoothS = 0.020;
+    constexpr double kPreDelaySmoothS = 0.050;
+    constexpr double kMaxPreDelayS = 0.500;
+    constexpr double kMaxLateOffsetS = 0.250;
+    constexpr double kGuardCeiling = 3.98107170553497250770; // +12 dBFS RMS
+    constexpr double kProtectThreshold = 1.99526231496887960135; // +6 dBFS peak
+    constexpr double kHardCeiling = 3.98107170553497250770;      // +12 dBFS
+    constexpr double kFrozenGainBound = 1.0e6;
+    // Allpass delays of the diffusers as fractions of their size (mutually irrational ratios).
+    constexpr double kDiffuserShape[2][8] = { { 0.153, 0.247, 0.371, 0.539, 0.730, 1.000, 0.611, 0.433 },
+                                              { 0.167, 0.233, 0.389, 0.521, 0.757, 0.971, 0.643, 0.457 } };
+
+    bool isPrime (int x) noexcept
+    {
+        if (x < 2)
+            return false;
+        for (int d = 2; d * d <= x; ++d)
+            if (x % d == 0)
+                return false;
+        return true;
+    }
+
+    int nextPrime (int x) noexcept
+    {
+        while (! isPrime (x))
+            ++x;
+        return x;
+    }
+
+    void configureDiffuser (AllpassDiffuser& d, int channel, int stages, double sizeMs, double coefficient, double fs) noexcept
+    {
+        int delays[AllpassDiffuser::kMaxStages];
+        const int count = std::clamp (stages, 0, AllpassDiffuser::kMaxStages);
+        for (int i = 0; i < count; ++i)
+            delays[i] = nextPrime (std::max (2, (int) std::lround (kDiffuserShape[channel][i] * sizeMs * 1.0e-3 * fs)));
+        d.setDelays (delays, count);
+        d.setCoefficient (coefficient);
+    }
+} // namespace
+
+void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
+{
+    fs = sampleRate;
+    early.prepare (fs, 0.15);
+    fdn.prepare (fs, 0.35);
+    for (int c = 0; c < 2; ++c)
+    {
+        lateDiffuser[c].prepare (fs, 0.06);
+        diffusionNode[c].prepare (fs, 0.08);
+        preEarly[c].prepare ((int) std::ceil (kMaxPreDelayS * fs) + 4);
+        preLate[c].prepare ((int) std::ceil ((kMaxPreDelayS + kMaxLateOffsetS) * fs) + 4);
+    }
+    delay.prepare (fs);
+    pingPong.prepare (fs);
+    chorus.prepare (fs);
+    flanger.prepare (fs);
+
+    for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel })
+        s->setTimeConstant (kSmoothS, fs);
+    preEarlySamples.setTimeConstant (kPreDelaySmoothS, fs);
+    preLateSamples.setTimeConstant (kPreDelaySmoothS, fs);
+    aSend = onePoleCoefficient (kSmoothS, fs);
+    nodeStep = 1.0 / (kSmoothS * fs);
+    aGuardPower = onePoleCoefficient (0.050, fs);
+    aGuardAttack = onePoleCoefficient (0.005, fs);
+    aGuardRelease = onePoleCoefficient (0.500, fs);
+    aProtectAttack = onePoleCoefficient (0.0005, fs);
+    aProtectRelease = onePoleCoefficient (0.150, fs);
+
+    prepared = true;
+    firstSettings = true;
+    setSettings (current);
+    reset();
+}
+
+void ZusteEngine::resetNode (int node) noexcept
+{
+    switch (static_cast<Node> (node))
+    {
+        case Node::EarlyReflections: early.reset(); preEarly[0].reset(); preEarly[1].reset(); break;
+        case Node::LateTail:
+            fdn.reset();
+            for (int c = 0; c < 2; ++c)
+            {
+                lateDiffuser[c].reset();
+                preLate[c].reset();
+            }
+            break;
+        case Node::Delay:     delay.reset(); break;
+        case Node::PingPong:  pingPong.reset(); break;
+        case Node::Chorus:    chorus.reset(); break;
+        case Node::Flanger:   flanger.reset(); break;
+        case Node::Diffusion: diffusionNode[0].reset(); diffusionNode[1].reset(); break;
+        case Node::Count:     break;
+    }
+    yPrev[node][0] = yPrev[node][1] = 0.0;
+}
+
+void ZusteEngine::reset() noexcept
+{
+    for (int n = 0; n < kNumNodes; ++n)
+    {
+        resetNode (n);
+        nodeGain[n] = nodeGainTarget[n];
+    }
+    for (int i = 0; i <= kNumNodes; ++i)
+        for (int j = 0; j <= kNumNodes; ++j)
+            sendNow[i][j] = sendTarget[i][j];
+    for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel,
+                                &preEarlySamples, &preLateSamples })
+        s->snapToTarget();
+    guardPower = 0.0;
+    guardGain = 1.0;
+    protectGain = 1.0;
+    for (int c = 0; c < 2; ++c)
+        telemetry.inputPeak[c] = telemetry.outputPeak[c] = telemetry.wetPeak[c] = 0.0f;
+    telemetry.wetCorrelation = 1.0f;
+    telemetry.guardReductionDb = 0.0f; // the stability report and gain bounds stay valid
+    telemetry.protectionReductionDb = 0.0f;
+}
+
+void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
+{
+    const auto& c = current.late;
+    const bool structure = force || s.lines != c.lines || s.minDelayMs != c.minDelayMs || s.maxDelayMs != c.maxDelayMs
+                           || s.seed != c.seed;
+    if (structure)
+    {
+        fdn.setNumLines (s.lines);
+        const int n = fdn.getNumLines();
+        double lengths[FeedbackDelayNetwork::kMaxLines];
+        const double lo = std::max (1.0, s.minDelayMs) * 1.0e-3 * fs;
+        const double hi = std::max (s.maxDelayMs, s.minDelayMs + 1.0) * 1.0e-3 * fs;
+        int previous = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = (n > 1) ? (double) i / (n - 1) : 0.0;
+            int v = nextPrime (std::max (previous + 1, (int) std::lround (lo * std::pow (hi / lo, t))));
+            lengths[i] = v;
+            previous = v;
+        }
+        fdn.setDelayLengths (lengths, n);
+        fdn.setSeed (s.seed);
+    }
+    if (structure || s.decay != c.decay)
+        fdn.setDecay (s.decay);
+    if (force || s.modDepthMs != c.modDepthMs || s.modRateHz != c.modRateHz)
+        fdn.setModulation (s.modDepthMs * 1.0e-3 * fs, s.modRateHz);
+    fdn.setMatrixType (s.matrix);
+    fdn.setFreeze (s.freeze);
+    if (force || s.diffusion != c.diffusion || s.diffusionStages != c.diffusionStages || s.diffusionSizeMs != c.diffusionSizeMs)
+        for (int ch = 0; ch < 2; ++ch)
+            configureDiffuser (lateDiffuser[ch], ch, s.diffusionStages, s.diffusionSizeMs, s.diffusion, fs);
+}
+
+void ZusteEngine::updateGainBounds() noexcept
+{
+    auto& g = telemetry.nodeGainBounds;
+    const auto& s = current;
+    g[(std::size_t) Node::EarlyReflections] = earlyPatternGain * dbToAmplitude (s.earlyLevelDb);
+    const double loop = s.late.freeze ? 1.0 - 1.0 / kFrozenGainBound : fdn.maxLoopGain();
+    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) / std::max (1.0 - loop, 1.0 / kFrozenGainBound);
+
+    double taps = 0.0;
+    if (s.delay.mode == DelayMode::MultiTap)
+        for (double t : s.delay.tapLevel)
+            taps += std::max (t, 0.0);
+    const double fbDelay = s.delay.freeze ? 1.0 : std::clamp (s.delay.feedback, 0.0, 0.98);
+    g[(std::size_t) Node::Delay] = (1.0 + taps) / std::max (1.0 - fbDelay, 1.0 / kFrozenGainBound);
+    const double fbPing = s.pingPong.freeze ? 1.0 : std::clamp (s.pingPong.feedback, 0.0, 0.98);
+    g[(std::size_t) Node::PingPong] = 1.0 / std::max (1.0 - fbPing, 1.0 / kFrozenGainBound);
+    g[(std::size_t) Node::Chorus] = std::sqrt ((double) std::clamp (s.chorus.voices, 1, ChorusEngine::kMaxVoices))
+                                    / (1.0 - std::min (std::abs (s.chorus.feedback), 0.7));
+    g[(std::size_t) Node::Flanger] = (1.0 + std::min (std::abs (s.flanger.mix), 1.0)) / (1.0 - std::min (std::abs (s.flanger.feedback), 0.95));
+    g[(std::size_t) Node::Diffusion] = 1.0;
+}
+
+void ZusteEngine::setSettings (const EngineSettings& s) noexcept
+{
+    if (! prepared)
+    {
+        current = s;
+        return;
+    }
+    const bool force = firstSettings;
+    applyLate (s.late, force);
+
+    if (force || ! s.early.sameGeometry (current.early))
+    {
+        const auto pattern = computeImageSources (s.early.room);
+        early.setPattern (pattern);
+        double sumL = 0.0, sumR = 0.0;
+        for (int i = 0; i < pattern.numLeft; ++i)
+            sumL += std::abs (pattern.left[(std::size_t) i].gain);
+        for (int i = 0; i < pattern.numRight; ++i)
+            sumR += std::abs (pattern.right[(std::size_t) i].gain);
+        earlyPatternGain = std::max (sumL, sumR);
+    }
+    if (force || s.early.dampingHz != current.early.dampingHz)
+        early.setDampingHz (s.early.dampingHz);
+
+    delay.setSettings (s.delay);
+    pingPong.setSettings (s.pingPong);
+    chorus.setSettings (s.chorus);
+    flanger.setSettings (s.flanger);
+    if (force || s.diffusion.amount != current.diffusion.amount || s.diffusion.stages != current.diffusion.stages
+        || s.diffusion.sizeMs != current.diffusion.sizeMs)
+        for (int c = 0; c < 2; ++c)
+            configureDiffuser (diffusionNode[c], c, s.diffusion.stages, s.diffusion.sizeMs, s.diffusion.amount, fs);
+
+    for (int i = 0; i <= kNumNodes; ++i)
+        for (int j = 0; j <= kNumNodes; ++j)
+            sendTarget[i][j] = std::clamp (s.routing.activeSend (i, j), 0.0, 1.0);
+    for (int n = 0; n < kNumNodes; ++n)
+        nodeGainTarget[n] = s.routing.enabled[(std::size_t) n] ? 1.0 : 0.0;
+
+    inputGain.setTarget (dbToAmplitude (s.inputGainDb));
+    dryGain.setTarget (s.dryDb <= -96.0 ? 0.0 : dbToAmplitude (s.dryDb));
+    wetGain.setTarget (s.wetDb <= -96.0 ? 0.0 : dbToAmplitude (s.wetDb));
+    outputGain.setTarget (dbToAmplitude (s.outputGainDb));
+    widthSmoothed.setTarget (std::clamp (s.width, 0.0, 2.0));
+    earlyLevel.setTarget (dbToAmplitude (s.earlyLevelDb));
+    lateLevel.setTarget (dbToAmplitude (s.lateLevelDb));
+    preEarlySamples.setTarget (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) * fs);
+    preLateSamples.setTarget ((std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) + std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS)) * fs);
+
+    const bool routingChanged = force || ! (s.routing == current.routing);
+    const auto previousBounds = telemetry.nodeGainBounds;
+    current = s;
+    firstSettings = false;
+    updateGainBounds();
+    if (routingChanged || previousBounds != telemetry.nodeGainBounds)
+        telemetry.stability = analyseStability (s.routing, telemetry.nodeGainBounds);
+}
+
+void ZusteEngine::processNode (int node, double inL, double inR, double& outL, double& outR) noexcept
+{
+    switch (static_cast<Node> (node))
+    {
+        case Node::EarlyReflections:
+        {
+            preEarly[0].push (inL);
+            preEarly[1].push (inR);
+            const double d = preEarlySamples.value();
+            early.process (preEarly[0].readLinear (d), preEarly[1].readLinear (d), outL, outR);
+            const double g = earlyLevel.value();
+            outL *= g;
+            outR *= g;
+            break;
+        }
+        case Node::LateTail:
+        {
+            preLate[0].push (inL);
+            preLate[1].push (inR);
+            const double d = preLateSamples.value();
+            const double a = lateDiffuser[0].process (preLate[0].readLinear (d));
+            const double b = lateDiffuser[1].process (preLate[1].readLinear (d));
+            fdn.process (a, b, outL, outR);
+            const double g = lateLevel.value();
+            outL *= g;
+            outR *= g;
+            break;
+        }
+        case Node::Delay:     delay.process (inL, inR, outL, outR); break;
+        case Node::PingPong:  pingPong.process (inL, inR, outL, outR); break;
+        case Node::Chorus:    chorus.process (inL, inR, outL, outR); break;
+        case Node::Flanger:   flanger.process (inL, inR, outL, outR); break;
+        case Node::Diffusion:
+            outL = diffusionNode[0].process (inL);
+            outR = diffusionNode[1].process (inR);
+            break;
+        case Node::Count: outL = outR = 0.0; break;
+    }
+}
+
+void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
+{
+    ScopedFlushDenormals noDenormals;
+    auto& t = telemetry;
+    for (int c = 0; c < 2; ++c)
+        t.inputPeak[c] = t.outputPeak[c] = t.wetPeak[c] = 0.0f;
+    double sLL = 0.0, sRR = 0.0, sLR = 0.0, guardMinGain = 1.0, protectMinGain = 1.0;
+    const bool guardOn = current.cycleGuard;
+    const bool protectOn = current.outputProtection;
+    const auto& inCycle = telemetry.stability.inCycle;
+
+    for (int n = 0; n < numSamples; ++n)
+    {
+        const double gIn = inputGain.next(), gDry = dryGain.next(), gWet = wetGain.next(), gOut = outputGain.next();
+        const double width = widthSmoothed.next();
+        earlyLevel.next();
+        lateLevel.next();
+        preEarlySamples.next();
+        preLateSamples.next();
+
+        for (int i = 0; i <= kNumNodes; ++i)
+            for (int j = 0; j <= kNumNodes; ++j)
+            {
+                double& s = sendNow[i][j];
+                const double target = sendTarget[i][j];
+                if (s != target)
+                {
+                    s = target + aSend * (s - target);
+                    if (std::abs (s - target) < 1.0e-7)
+                        s = target;
+                }
+            }
+
+        const double inL = sanitise ((double) left[n]), inR = sanitise ((double) right[n]);
+        const double xL = inL * gIn, xR = inR * gIn;
+
+        double y[kNumNodes][2] {};
+        double backPower = 0.0;
+        for (int j = 0; j < kNumNodes; ++j)
+        {
+            if (nodeGain[j] < nodeGainTarget[j])
+                nodeGain[j] = std::min (nodeGainTarget[j], nodeGain[j] + nodeStep);
+            else if (nodeGain[j] > nodeGainTarget[j])
+            {
+                nodeGain[j] = std::max (nodeGainTarget[j], nodeGain[j] - nodeStep);
+                if (nodeGain[j] <= 0.0)
+                    resetNode (j); // fully faded out: next activation starts from silence
+            }
+            if (nodeGain[j] <= 0.0)
+                continue;
+
+            double uL = sendNow[kInputSource][j] * xL, uR = sendNow[kInputSource][j] * xR;
+            double bL = 0.0, bR = 0.0;
+            for (int i = 0; i < kNumNodes; ++i)
+            {
+                const double s = sendNow[i][j];
+                if (s == 0.0 || i == j)
+                    continue;
+                if (i < j)
+                {
+                    uL += s * y[i][0];
+                    uR += s * y[i][1];
+                }
+                else
+                {
+                    bL += s * yPrev[i][0];
+                    bR += s * yPrev[i][1];
+                }
+            }
+            backPower += bL * bL + bR * bR;
+            uL += guardGain * bL;
+            uR += guardGain * bR;
+
+            double oL = 0.0, oR = 0.0;
+            processNode (j, uL, uR, oL, oR);
+            y[j][0] = nodeGain[j] * oL;
+            y[j][1] = nodeGain[j] * oR;
+            if (inCycle[(std::size_t) j])
+                backPower = std::max (backPower, y[j][0] * y[j][0] + y[j][1] * y[j][1]);
+        }
+
+        double wL = 0.0, wR = 0.0;
+        for (int i = 0; i < kNumNodes; ++i)
+        {
+            wL += sendNow[i][kWetOutput] * y[i][0];
+            wR += sendNow[i][kWetOutput] * y[i][1];
+            yPrev[i][0] = y[i][0];
+            yPrev[i][1] = y[i][1];
+        }
+        const double mid = 0.5 * (wL + wR), side = 0.5 * (wL - wR) * width;
+        wL = gWet * (mid + side);
+        wR = gWet * (mid - side);
+
+        // Cycle Guard: idle below +12 dBFS RMS on the back edges.
+        if (guardOn)
+        {
+            guardPower = backPower + aGuardPower * (guardPower - backPower);
+            const double rms = std::sqrt (0.5 * guardPower);
+            const double target = (rms > kGuardCeiling) ? kGuardCeiling / rms : 1.0;
+            const double a = (target < guardGain) ? aGuardAttack : aGuardRelease;
+            guardGain = target + a * (guardGain - target);
+            guardMinGain = std::min (guardMinGain, guardGain);
+        }
+        else
+        {
+            guardGain = 1.0;
+        }
+
+        double oL = gOut * (gDry * xL + wL), oR = gOut * (gDry * xR + wR);
+        if (protectOn)
+        {
+            const double peak = std::max (std::abs (oL), std::abs (oR));
+            const double target = (peak > kProtectThreshold) ? kProtectThreshold / peak : 1.0;
+            protectGain = target + ((target < protectGain) ? aProtectAttack : aProtectRelease) * (protectGain - target);
+            if (protectGain > 1.0 - 1.0e-9)
+                protectGain = 1.0; // idle: exactly transparent
+            oL = std::clamp (oL * protectGain, -kHardCeiling, kHardCeiling);
+            oR = std::clamp (oR * protectGain, -kHardCeiling, kHardCeiling);
+            protectMinGain = std::min (protectMinGain, protectGain);
+        }
+        left[n] = (float) oL;
+        right[n] = (float) oR;
+
+        t.inputPeak[0] = std::max (t.inputPeak[0], (float) std::abs (inL));
+        t.inputPeak[1] = std::max (t.inputPeak[1], (float) std::abs (inR));
+        t.outputPeak[0] = std::max (t.outputPeak[0], (float) std::abs (oL));
+        t.outputPeak[1] = std::max (t.outputPeak[1], (float) std::abs (oR));
+        t.wetPeak[0] = std::max (t.wetPeak[0], (float) std::abs (wL));
+        t.wetPeak[1] = std::max (t.wetPeak[1], (float) std::abs (wR));
+        sLL += wL * wL;
+        sRR += wR * wR;
+        sLR += wL * wR;
+    }
+    t.wetCorrelation = (sLL > 1.0e-20 && sRR > 1.0e-20) ? (float) (sLR / std::sqrt (sLL * sRR)) : 1.0f;
+    t.guardReductionDb = (float) -amplitudeToDb (guardMinGain);
+    t.protectionReductionDb = (float) -amplitudeToDb (protectMinGain);
+}
+
+} // namespace zygote::reverb
