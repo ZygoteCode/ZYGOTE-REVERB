@@ -180,6 +180,61 @@ TEST_CASE ("Kernel switching while running is seamless and releases the old kern
         REQUIRE (std::abs (y[(std::size_t) i] - ya[(std::size_t) i]) < 2.0e-5);
 }
 
+TEST_CASE ("Reset during a switch keeps the newest kernel; idle engine fades a new kernel in", "[convolution]")
+{
+    const auto a = randomIr (5000, 51u), b = randomIr (7000, 52u);
+    auto ka = buildConvolutionKernel ({ a }), kb = buildConvolutionKernel ({ b });
+    ConvolutionEngine e;
+    e.prepare (kFs);
+    e.setKernel (ka.get());
+    double l = 0.0, r = 0.0;
+    Random rng (53u);
+    for (int i = 0; i < 3000; ++i)
+        e.process (rng.nextBipolar(), rng.nextBipolar(), l, r);
+    e.setKernel (kb.get());
+    REQUIRE (e.isSwitching());
+    e.reset();
+    REQUIRE_FALSE (e.isSwitching());
+    REQUIRE (e.getKernel() == kb.get());
+    REQUIRE_FALSE (e.isInUse (ka.get()));
+    double worst = 0.0; // after a reset the output is exactly the new IR, from the first sample
+    for (int i = 0; i < 8000; ++i)
+    {
+        e.process (i == 0 ? 1.0 : 0.0, 0.0, l, r);
+        worst = std::max (worst, std::abs (l - (i < 7000 ? b[(std::size_t) i] : 0.0f)));
+    }
+    REQUIRE (worst < 1.0e-6);
+
+    // Remove the kernel while running: fade to silence, then idle (zero output, no work).
+    for (int i = 0; i < 1000; ++i)
+        e.process (rng.nextBipolar(), rng.nextBipolar(), l, r);
+    e.setKernel (nullptr);
+    for (int i = 0; i < 5000; ++i)
+        e.process (rng.nextBipolar(), rng.nextBipolar(), l, r);
+    REQUIRE (e.getKernel() == nullptr);
+    REQUIRE_FALSE (e.isInUse (kb.get()));
+    e.process (1.0, 1.0, l, r);
+    REQUIRE (l == 0.0);
+
+    // Install while input flows: 50 ms fade-in from silence, then exact convolution of the input
+    // received since the installation.
+    const int total = 12000;
+    const auto x = randomSignal (total, 54u);
+    e.setKernel (ka.get());
+    std::vector<double> y ((std::size_t) total);
+    for (int i = 0; i < total; ++i)
+    {
+        e.process (x[(std::size_t) i], x[(std::size_t) i], l, r);
+        y[(std::size_t) i] = l;
+    }
+    REQUIRE (std::abs (y[0]) <= std::abs (a[0] * x[0]) * 1.0e-3 + 1.0e-9); // starts from silence
+    const auto ya = directConvolution (x, a);
+    worst = 0.0;
+    for (int i = 2400 + 2; i < total; ++i)
+        worst = std::max (worst, std::abs (y[(std::size_t) i] - ya[(std::size_t) i]));
+    REQUIRE (worst < 2.0e-5);
+}
+
 TEST_CASE ("Convolution processing and kernel installation do not allocate", "[convolution][realtime]")
 {
     auto k1 = buildConvolutionKernel ({ randomIr (30000, 31u), randomIr (30000, 32u) });

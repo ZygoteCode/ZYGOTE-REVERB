@@ -1,5 +1,9 @@
 #include "DSP/Engine/ParameterMapping.h"
 
+#include "DSP/Convolution/SyntheticIr.h"
+
+#include <algorithm>
+
 namespace zygote::reverb::params
 {
 namespace
@@ -127,7 +131,17 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.diffusion.sizeMs = v[difSize];
 
     // Routing.
-    const int switches[kNumNodes] = { onEarly, onLate, onDelay, onPingPong, onChorus, onFlanger, onDiffusion };
+    // Convolution node: real-time controls (the IR itself: convolutionBuildSpec()).
+    auto& cv = e.conv;
+    cv.levelDb = v[convLevel];
+    cv.preDelayS = v[convPreDelay] * 1.0e-3;
+    cv.lowCutHz = v[convLowCut];
+    cv.highCutHz = v[convHighCut];
+    cv.width = pct (v, convWidth);
+    cv.tailDecayScale = v[convTailDecay];
+    cv.tailLevelDb = v[convTailLevel];
+
+    const int switches[kNumNodes] = { onEarly, onLate, onDelay, onPingPong, onChorus, onFlanger, onDiffusion, onConv };
     for (int n = 0; n < kNumNodes; ++n)
         e.routing.enabled[(std::size_t) n] = on (v, switches[n]);
     for (int s = 0; s < kNumSendSources; ++s)
@@ -148,6 +162,26 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.cycleGuard = on (v, cycleGuard);
     e.outputProtection = on (v, protection);
     return e;
+}
+
+ConvolutionBuildSpec convolutionBuildSpec (const float* v) noexcept
+{
+    ConvolutionBuildSpec b;
+    b.mode = (choice (v, convMode) == 1) ? ConvolutionMode::Hybrid : ConvolutionMode::Convolution;
+    b.order = (choice (v, convOrder) == 1) ? TrueStereoOrder::LL_RL_LR_RR : TrueStereoOrder::LL_LR_RL_RR;
+    b.splitS = v[convSplit] * 1.0e-3;
+    b.processing.trimOnset = true;
+    b.processing.startMs = v[convStart];
+    b.processing.lengthFraction = std::clamp (pct (v, convLength), 0.01, 1.0);
+    b.processing.fadeOutMs = 20.0;
+    b.processing.reverse = on (v, convReverse);
+    b.processing.normalize = true;
+    return b;
+}
+
+int convolutionSource (const float* v) noexcept
+{
+    return std::clamp (choice (v, convSource), 0, (int) builtInSyntheticIrs().size());
 }
 
 } // namespace zygote::reverb::params

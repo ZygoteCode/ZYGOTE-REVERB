@@ -1,6 +1,7 @@
 #include "DSP/Engine/ZusteEngine.h"
 
 #include "DSP/Core/Denormals.h"
+#include "DSP/Reverb/ReverbSetup.h"
 
 namespace zygote::reverb
 {
@@ -14,36 +15,6 @@ namespace
     constexpr double kProtectThreshold = 1.99526231496887960135; // +6 dBFS peak
     constexpr double kHardCeiling = 3.98107170553497250770;      // +12 dBFS
     constexpr double kFrozenGainBound = 1.0e6;
-    // Allpass delays of the diffusers as fractions of their size (mutually irrational ratios).
-    constexpr double kDiffuserShape[2][8] = { { 0.153, 0.247, 0.371, 0.539, 0.730, 1.000, 0.611, 0.433 },
-                                              { 0.167, 0.233, 0.389, 0.521, 0.757, 0.971, 0.643, 0.457 } };
-
-    bool isPrime (int x) noexcept
-    {
-        if (x < 2)
-            return false;
-        for (int d = 2; d * d <= x; ++d)
-            if (x % d == 0)
-                return false;
-        return true;
-    }
-
-    int nextPrime (int x) noexcept
-    {
-        while (! isPrime (x))
-            ++x;
-        return x;
-    }
-
-    void configureDiffuser (AllpassDiffuser& d, int channel, int stages, double sizeMs, double coefficient, double fs) noexcept
-    {
-        int delays[AllpassDiffuser::kMaxStages];
-        const int count = std::clamp (stages, 0, AllpassDiffuser::kMaxStages);
-        for (int i = 0; i < count; ++i)
-            delays[i] = nextPrime (std::max (2, (int) std::lround (kDiffuserShape[channel][i] * sizeMs * 1.0e-3 * fs)));
-        d.setDelays (delays, count);
-        d.setCoefficient (coefficient);
-    }
 } // namespace
 
 void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
@@ -62,6 +33,7 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     pingPong.prepare (fs);
     chorus.prepare (fs);
     flanger.prepare (fs);
+    convNode.prepare (fs);
 
     for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel })
         s->setTimeConstant (kSmoothS, fs);
@@ -99,6 +71,7 @@ void ZusteEngine::resetNode (int node) noexcept
         case Node::Chorus:    chorus.reset(); break;
         case Node::Flanger:   flanger.reset(); break;
         case Node::Diffusion: diffusionNode[0].reset(); diffusionNode[1].reset(); break;
+        case Node::Convolution: convNode.reset(); break;
         case Node::Count:     break;
     }
     yPrev[node][0] = yPrev[node][1] = 0.0;
@@ -139,23 +112,7 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
     const bool structure = force || s.lines != c.lines || s.minDelayMs != c.minDelayMs || s.maxDelayMs != c.maxDelayMs
                            || s.seed != c.seed;
     if (structure)
-    {
-        fdn.setNumLines (s.lines);
-        const int n = fdn.getNumLines();
-        double lengths[FeedbackDelayNetwork::kMaxLines];
-        const double lo = std::max (1.0, s.minDelayMs) * 1.0e-3 * fs;
-        const double hi = std::max (s.maxDelayMs, s.minDelayMs + 1.0) * 1.0e-3 * fs;
-        int previous = 0;
-        for (int i = 0; i < n; ++i)
-        {
-            const double t = (n > 1) ? (double) i / (n - 1) : 0.0;
-            int v = nextPrime (std::max (previous + 1, (int) std::lround (lo * std::pow (hi / lo, t))));
-            lengths[i] = v;
-            previous = v;
-        }
-        fdn.setDelayLengths (lengths, n);
-        fdn.setSeed (s.seed);
-    }
+        setup::configureFdnLines (fdn, s.lines, s.minDelayMs, s.maxDelayMs, s.seed, fs);
     if (structure || s.decay != c.decay)
         fdn.setDecay (s.decay);
     if (force || s.modDepthMs != c.modDepthMs || s.modRateHz != c.modRateHz)
@@ -164,7 +121,7 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
     fdn.setFreeze (s.freeze);
     if (force || s.diffusion != c.diffusion || s.diffusionStages != c.diffusionStages || s.diffusionSizeMs != c.diffusionSizeMs)
         for (int ch = 0; ch < 2; ++ch)
-            configureDiffuser (lateDiffuser[ch], ch, s.diffusionStages, s.diffusionSizeMs, s.diffusion, fs);
+            setup::configureDiffuser (lateDiffuser[ch], ch, s.diffusionStages, s.diffusionSizeMs, s.diffusion, fs);
 }
 
 void ZusteEngine::updateGainBounds() noexcept
@@ -189,6 +146,18 @@ void ZusteEngine::updateGainBounds() noexcept
                                     / (1.0 - std::min (std::abs (s.chorus.feedback), 0.7));
     g[(std::size_t) Node::Flanger] = (1.0 + std::min (std::abs (s.flanger.mix), 1.0)) / (1.0 - std::min (std::abs (s.flanger.feedback), 0.95));
     g[(std::size_t) Node::Diffusion] = 1.0;
+    g[(std::size_t) Node::Convolution] = convNode.gainBound();
+}
+
+void ZusteEngine::setConvolution (const PreparedConvolution* p) noexcept
+{
+    convNode.setPrepared (p);
+    if (! prepared)
+        return;
+    const auto previous = telemetry.nodeGainBounds;
+    updateGainBounds();
+    if (previous != telemetry.nodeGainBounds)
+        telemetry.stability = analyseStability (current.routing, telemetry.nodeGainBounds);
 }
 
 void ZusteEngine::setSettings (const EngineSettings& s) noexcept
@@ -231,10 +200,11 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     pingPong.setSettings (s.pingPong);
     chorus.setSettings (s.chorus);
     flanger.setSettings (s.flanger);
+    convNode.setSettings (s.conv);
     if (force || s.diffusion.amount != current.diffusion.amount || s.diffusion.stages != current.diffusion.stages
         || s.diffusion.sizeMs != current.diffusion.sizeMs)
         for (int c = 0; c < 2; ++c)
-            configureDiffuser (diffusionNode[c], c, s.diffusion.stages, s.diffusion.sizeMs, s.diffusion.amount, fs);
+            setup::configureDiffuser (diffusionNode[c], c, s.diffusion.stages, s.diffusion.sizeMs, s.diffusion.amount, fs);
 
     for (int i = 0; i <= kNumNodes; ++i)
         for (int j = 0; j <= kNumNodes; ++j)
@@ -301,6 +271,7 @@ void ZusteEngine::processNode (int node, double inL, double inR, double& outL, d
             outL = diffusionNode[0].process (inL);
             outR = diffusionNode[1].process (inR);
             break;
+        case Node::Convolution: convNode.process (inL, inR, outL, outR); break;
         case Node::Count: outL = outR = 0.0; break;
     }
 }

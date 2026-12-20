@@ -17,6 +17,7 @@ enum class Node : int
     Chorus,
     Flanger,
     Diffusion,
+    Convolution, // partitioned convolution / hybrid node (v0.2)
     Count
 };
 
@@ -86,6 +87,8 @@ enum class RoutingPreset
     StereoFeedback,   // ping-pong <-> late tail feedback loop (small sends)
     DiffusedDelay,    // delay -> diffusion -> out
     Experimental,     // flanged reflections into a modulated tail with delay feedback
+    ConvolutionSpace, // input -> convolution -> out
+    ConvolutionTail,  // convolution early field extended by the algorithmic late tail
     Count
 };
 

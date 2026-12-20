@@ -27,6 +27,7 @@ namespace colours
     inline const juce::Colour chorus       { 0xffad86f5 };
     inline const juce::Colour flanger      { 0xfff27fb2 };
     inline const juce::Colour diffusion    { 0xfff2d65e };
+    inline const juce::Colour convolution  { 0xffa8dc6a }; // lime: the free hue between diffusion and delay
     inline const juce::Colour input        { 0xffc9ced6 };
     inline const juce::Colour output       { 0xffe8eaee };
     // Analysis curves
@@ -42,9 +43,10 @@ namespace colours
 /** Accent colour of effect node n (order of zygote::reverb::Node). */
 inline juce::Colour nodeColour (int n)
 {
-    static const juce::Colour c[] = { colours::early, colours::late, colours::delay, colours::pingPong,
-                                      colours::chorus, colours::flanger, colours::diffusion };
-    return (n >= 0 && n < 7) ? c[n] : (n == 7 ? colours::input : colours::output);
+    static const juce::Colour c[] = { colours::early,  colours::late,    colours::delay,     colours::pingPong,
+                                      colours::chorus, colours::flanger, colours::diffusion, colours::convolution };
+    constexpr int count = (int) (sizeof (c) / sizeof (c[0]));
+    return (n >= 0 && n < count) ? c[n] : (n == count ? colours::input : colours::output);
 }
 
 inline juce::Font font (float height, bool bold = false)

@@ -1,5 +1,7 @@
 #include "DSP/Engine/ParameterSpecs.h"
 
+#include "DSP/Convolution/SyntheticIr.h"
+
 #include <algorithm>
 
 namespace zygote::reverb::params
@@ -27,12 +29,22 @@ namespace
             case choShape:
             case flaShape:    return lfoShapes();
             case flaMode:     return { "Classic", "Through-Zero" };
+            case convMode:    return { "Convolution", "Hybrid" };
+            case convOrder:   return { "LL LR RL RR", "LL RL LR RR" };
+            case convSource:
+            {
+                // Index 0 is the user's file; built-in IRs follow and are only ever appended.
+                std::vector<std::string> v { "User IR File" };
+                for (const auto& ir : builtInSyntheticIrs())
+                    v.push_back (ir.name);
+                return v;
+            }
             default:          return {};
         }
     }
 
-    const char* const kSourceIds[kNumSendSources] = { "er", "late", "dly", "pp", "cho", "fla", "dif", "in" };
-    const char* const kDestinationIds[kNumSendDestinations] = { "er", "late", "dly", "pp", "cho", "fla", "dif", "out" };
+    const char* const kSourceIds[kNumSendSources] = { "er", "late", "dly", "pp", "cho", "fla", "dif", "conv", "in" };
+    const char* const kDestinationIds[kNumSendDestinations] = { "er", "late", "dly", "pp", "cho", "fla", "dif", "conv", "out" };
 
     bool hasSend (int source, int destination) noexcept
     {

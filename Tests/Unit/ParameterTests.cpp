@@ -12,12 +12,20 @@ using namespace zygote::reverb;
 using namespace zygote::reverb::params;
 using Catch::Matchers::WithinAbs;
 
+namespace
+{
+std::string t_id (int index)
+{
+    return index >= 0 ? specs()[(std::size_t) index].id : std::string();
+}
+} // namespace
+
 TEST_CASE ("Parameter table: unique stable IDs, valid ranges and defaults", "[params]")
 {
     const auto& t = specs();
     REQUIRE ((int) t.size() == numParameters());
-    // 7 node sources + input, 7 node destinations + output, minus 7 self-sends and input->output.
-    REQUIRE (numParameters() == kNumFixed + 8 * 8 - 7 - 1);
+    // 8 node sources + input, 8 node destinations + output, minus 8 self-sends and input->output.
+    REQUIRE (numParameters() == kNumFixed + 9 * 9 - 8 - 1);
     std::set<std::string> ids;
     for (const auto& s : t)
     {
@@ -55,6 +63,43 @@ TEST_CASE ("Default parameters map to the Classic Serial routing and the Hall mo
     REQUIRE_THAT (e.late.decay.t60Mid, WithinAbs (2.5, 1.0e-6));
     REQUIRE_THAT (e.preDelayS, WithinAbs (0.020, 1.0e-9));
     REQUIRE_THAT (e.wetDb, WithinAbs (-6.0, 1.0e-6));
+}
+
+TEST_CASE ("Convolution parameters: real-time controls and kernel build spec", "[params]")
+{
+    auto v = defaultValues();
+    REQUIRE (t_id (sendIndex ((int) Node::Convolution, kWetOutput)) == "snd_conv_out");
+    REQUIRE (t_id (sendIndex (kInputSource, (int) Node::Convolution)) == "snd_in_conv");
+    REQUIRE (t_id (sendIndex ((int) Node::Convolution, (int) Node::LateTail)) == "snd_conv_late");
+    REQUIRE_FALSE (mapToEngine (v.data(), 120.0, 48000.0).routing.enabled[(std::size_t) Node::Convolution]);
+    REQUIRE (convolutionSource (v.data()) == 2); // Velvet Hall
+    REQUIRE (specs()[(std::size_t) convSource].choices[0] == "User IR File");
+
+    v[(std::size_t) onConv] = 1.0f;
+    v[(std::size_t) convLevel] = -3.0f;
+    v[(std::size_t) convPreDelay] = 25.0f;
+    v[(std::size_t) convWidth] = 150.0f;
+    v[(std::size_t) convTailDecay] = 1.5f;
+    v[(std::size_t) convMode] = 1.0f;
+    v[(std::size_t) convSplit] = 120.0f;
+    v[(std::size_t) convStart] = 10.0f;
+    v[(std::size_t) convLength] = 50.0f;
+    v[(std::size_t) convReverse] = 1.0f;
+    v[(std::size_t) convOrder] = 1.0f;
+    const auto e = mapToEngine (v.data(), 120.0, 48000.0);
+    REQUIRE (e.routing.enabled[(std::size_t) Node::Convolution]);
+    REQUIRE_THAT (e.conv.levelDb, WithinAbs (-3.0, 1.0e-6));
+    REQUIRE_THAT (e.conv.preDelayS, WithinAbs (0.025, 1.0e-9));
+    REQUIRE_THAT (e.conv.width, WithinAbs (1.5, 1.0e-6));
+    REQUIRE_THAT (e.conv.tailDecayScale, WithinAbs (1.5, 1.0e-6));
+    const auto b = convolutionBuildSpec (v.data());
+    REQUIRE (b.mode == ConvolutionMode::Hybrid);
+    REQUIRE (b.order == TrueStereoOrder::LL_RL_LR_RR);
+    REQUIRE_THAT (b.splitS, WithinAbs (0.120, 1.0e-9));
+    REQUIRE_THAT (b.processing.startMs, WithinAbs (10.0, 1.0e-6));
+    REQUIRE_THAT (b.processing.lengthFraction, WithinAbs (0.5, 1.0e-6));
+    REQUIRE (b.processing.reverse);
+    REQUIRE_FALSE (b == convolutionBuildSpec (defaultValues().data()));
 }
 
 TEST_CASE ("Tempo sync: note divisions follow the host tempo", "[params]")

@@ -16,4 +16,11 @@ EngineSettings mapToEngine (const float* values, double tempoBpm, double sampleR
 /** Default values in specs() order. */
 std::vector<float> defaultValues();
 
+/** Convolution parameters that change the kernel (IR processing, mode, hybrid split, 4-channel
+    order). The owner rebuilds the node data off the audio thread when this changes. */
+ConvolutionBuildSpec convolutionBuildSpec (const float* values) noexcept;
+
+/** IR source of the convolution node: 0 = the user's file, n >= 1 = builtInSyntheticIrs()[n - 1]. */
+int convolutionSource (const float* values) noexcept;
+
 } // namespace zygote::reverb::params

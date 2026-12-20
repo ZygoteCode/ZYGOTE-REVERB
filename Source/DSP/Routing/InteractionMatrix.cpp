@@ -16,6 +16,7 @@ const char* nodeName (int node) noexcept
         case Node::Chorus:           return "Chorus";
         case Node::Flanger:          return "Flanger";
         case Node::Diffusion:        return "Diffusion";
+        case Node::Convolution:      return "Convolution";
         case Node::Count:            break;
     }
     return node == kInputSource ? "Input" : "Output";
@@ -110,6 +111,8 @@ const char* routingPresetName (RoutingPreset preset) noexcept
         case RoutingPreset::StereoFeedback:  return "Stereo Feedback";
         case RoutingPreset::DiffusedDelay:   return "Diffused Delay";
         case RoutingPreset::Experimental:    return "Experimental Network";
+        case RoutingPreset::ConvolutionSpace: return "Convolution Space";
+        case RoutingPreset::ConvolutionTail: return "Convolution Into Tail";
         case RoutingPreset::Count:           break;
     }
     return "Classic Serial";
@@ -118,7 +121,8 @@ const char* routingPresetName (RoutingPreset preset) noexcept
 RoutingMatrix makeRoutingPreset (RoutingPreset preset) noexcept
 {
     constexpr int ER = (int) Node::EarlyReflections, LT = (int) Node::LateTail, DL = (int) Node::Delay,
-                  PP = (int) Node::PingPong, CH = (int) Node::Chorus, FL = (int) Node::Flanger, DF = (int) Node::Diffusion;
+                  PP = (int) Node::PingPong, CH = (int) Node::Chorus, FL = (int) Node::Flanger, DF = (int) Node::Diffusion,
+                  CV = (int) Node::Convolution;
     constexpr int IN = kInputSource, OUT = kWetOutput;
     RoutingMatrix r;
     auto on = [&r] (std::initializer_list<int> nodes) {
@@ -169,6 +173,15 @@ RoutingMatrix makeRoutingPreset (RoutingPreset preset) noexcept
             r.setSend (IN, ER, 1.0); r.setSend (ER, FL, 1.0); r.setSend (FL, LT, 0.8); r.setSend (IN, LT, 0.4);
             r.setSend (LT, CH, 0.8); r.setSend (CH, DL, 0.5); r.setSend (DL, LT, 0.04); // rho ~ 0.88 at defaults
             r.setSend (FL, OUT, 0.5); r.setSend (CH, OUT, 0.8); r.setSend (DL, OUT, 0.4);
+            break;
+        case RoutingPreset::ConvolutionSpace:
+            on ({ CV });
+            r.setSend (IN, CV, 1.0); r.setSend (CV, OUT, 1.0);
+            break;
+        case RoutingPreset::ConvolutionTail:
+            on ({ CV, LT });
+            r.setSend (IN, CV, 1.0); r.setSend (CV, LT, 0.3); r.setSend (IN, LT, 0.2);
+            r.setSend (CV, OUT, 1.0); r.setSend (LT, OUT, 0.6);
             break;
     }
     return r;

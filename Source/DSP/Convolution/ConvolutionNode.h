@@ -1,0 +1,158 @@
+#pragma once
+
+#include "DSP/Convolution/ConvolutionEngine.h"
+#include "DSP/Convolution/ConvolutionKernel.h"
+#include "DSP/Convolution/IrTools.h"
+#include "DSP/Core/DelayLine.h"
+#include "DSP/Core/Smoothing.h"
+#include "DSP/Filters/Biquad.h"
+#include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
+#include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace zygote::reverb
+{
+enum class ConvolutionMode
+{
+    Convolution = 0, // the whole IR is convolved
+    Hybrid = 1,      // IR early part (convolution) + matched algorithmic tail (FDN)
+};
+
+/** What the background builder needs to turn an IR into node data. Changing any of these
+    rebuilds the kernel (off the audio thread); everything in ConvolutionSettings is real-time. */
+struct ConvolutionBuildSpec
+{
+    ConvolutionMode mode = ConvolutionMode::Convolution;
+    IrProcessOptions processing; // trim / start / length / reverse / normalise (targetRate is set by the builder)
+    double splitS = 0.080;       // hybrid: IR -> tail transition time (40 .. 500 ms)
+    TrueStereoOrder order = TrueStereoOrder::LL_LR_RL_RR;
+
+    [[nodiscard]] bool operator== (const ConvolutionBuildSpec& o) const noexcept
+    {
+        const auto& a = processing;
+        const auto& b = o.processing;
+        return mode == o.mode && splitS == o.splitS && order == o.order && a.trimOnset == b.trimOnset && a.startMs == b.startMs
+               && a.lengthFraction == b.lengthFraction && a.fadeOutMs == b.fadeOutMs && a.reverse == b.reverse
+               && a.normalize == b.normalize && a.gainDb == b.gainDb;
+    }
+};
+
+/** The algorithmic tail of the hybrid mode, matched offline to the IR (docs/CONVOLUTION_ENGINE.md
+    section 7): decay from the IR's octave-band T30, level from the energy the IR's early window
+    leaves out, in three bands (broadband gain + 250 Hz / 4 kHz shelves, refined iteratively on a
+    rendered tail). */
+struct HybridTailMatch
+{
+    DecaySpec decay;
+    double gain = 0.0;
+    double lowShelfDb = 0.0, highShelfDb = 0.0;
+    double delayS = 0.0;              // input delay of the tail (its first output lands at split - fade)
+    double splitS = 0.0, fadeS = 0.0;
+    double matchErrorDb[3] {};        // residual energy error at 125 Hz / 1 kHz / 8 kHz (reported)
+};
+
+/** Everything the audio thread needs for one IR. Immutable once built; built off the audio thread;
+    owned by the caller, who frees it only when ConvolutionNode::isInUse() is false. */
+struct PreparedConvolution
+{
+    std::unique_ptr<ConvolutionKernel> kernel;
+    ConvolutionMode mode = ConvolutionMode::Convolution;
+    IrAnalysis analysis;              // of the full processed IR
+    HybridTailMatch tail;             // valid in Hybrid mode
+    double kernelGainBound = 1.0;     // estimated H-infinity norm of the kernel (see below)
+    double sampleRate = 48000.0;
+    double irLengthS = 0.0;           // processed IR (before the hybrid split)
+    std::vector<float> envelopeDb;    // 1 ms bins: peak of the processed IR (mono excitation), dB
+    std::vector<float> tailEnvelopeDb; // Hybrid: the matched tail on the same time axis
+    std::uint64_t serial = 0;         // set by the owner (increasing)
+};
+
+/** Builds the node data for `ir` at `sampleRate` (resampling, processing, analysis, kernel, hybrid
+    tail matching, gain bound). Returns nullptr for an empty IR. Not real-time. */
+std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const ConvolutionBuildSpec& spec, double sampleRate);
+
+/** Estimated H-infinity norm (largest gain over frequency) of a kernel given by its IR channels:
+    stereo / mono kernels: max_w max(|H_LL|, |H_RR|); true stereo: max_w ||H(w)||_F (an upper bound
+    of the largest singular value). Sampled on an FFT grid of >= 4x the IR length (>= 2x beyond 2^20
+    taps) plus a margin of 1 dB (1.5 dB at 2x) against peaks between grid points. Not real-time. */
+double estimateKernelGainBound (const std::vector<std::vector<float>>& channels, TrueStereoOrder order, int maxLength);
+
+/** Real-time controls of the convolution node. */
+struct ConvolutionSettings
+{
+    double levelDb = 0.0;
+    double preDelayS = 0.0;
+    double lowCutHz = 20.0, highCutHz = 20000.0; // output filters of the node (not a decay EQ)
+    double width = 1.0;                         // 0 .. 2 Mid/Side width
+    double tailDecayScale = 1.0;                // Hybrid: multiplies the matched decay times
+    double tailLevelDb = 0.0;                   // Hybrid: trim of the matched tail level
+
+    [[nodiscard]] bool operator== (const ConvolutionSettings&) const = default;
+};
+
+/** The fixed structure of the hybrid tail, shared by the node and the offline matching: 16-line
+    Hadamard FDN (20 .. 65 ms, prime lengths), 4-stage input diffusers, gentle modulation. */
+struct HybridTailStructure
+{
+    static constexpr int kLines = 16;
+    static constexpr double kMinDelayMs = 20.0, kMaxDelayMs = 65.0;
+    static constexpr std::uint64_t kSeed = 0x5EEDu;
+    static constexpr int kDiffuserStages = 4;
+    static constexpr double kDiffuserSizeMs = 8.0, kDiffuserCoefficient = 0.6;
+    static constexpr double kModDepthMs = 0.15, kModRateHz = 0.37;
+
+    static void configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double sampleRate) noexcept;
+};
+
+/** CONV node of the ZUEIM graph: pre-delay -> partitioned convolution (+ hybrid tail) -> low/high
+    cut -> Mid/Side width -> level. Zero latency. No allocation after prepare(). */
+class ConvolutionNode
+{
+public:
+    static constexpr double kMaxPreDelayS = 0.5;
+
+    void prepare (double sampleRate);
+    void reset() noexcept;
+    void setSettings (const ConvolutionSettings& s) noexcept;
+
+    /** Installs new node data (nullptr removes the IR). Audio thread only. */
+    void setPrepared (const PreparedConvolution* p) noexcept;
+    [[nodiscard]] const PreparedConvolution* getPrepared() const noexcept { return prepared; }
+    /** Any thread: true while the node may still read `p` (current, or its kernel still fading). */
+    [[nodiscard]] bool isInUse (const PreparedConvolution* p) const noexcept;
+
+    void process (double inL, double inR, double& outL, double& outR) noexcept;
+
+    /** Gain bound gamma of the node for the stability analysis (docs/ROUTING.md). */
+    [[nodiscard]] double gainBound() const noexcept;
+    [[nodiscard]] const ConvolutionEngine& getEngine() const noexcept { return engine; }
+
+private:
+    void applyTail() noexcept;
+
+    double fs = 48000.0;
+    ConvolutionSettings settings;
+    const PreparedConvolution* prepared = nullptr;
+    std::atomic<const PreparedConvolution*> preparedAtomic { nullptr };
+
+    ConvolutionEngine engine;
+    DelayLine<float> preDelay[2];
+    OnePoleSmoother preDelaySamples, level, widthSmoothed;
+
+    FeedbackDelayNetwork tail;
+    AllpassDiffuser tailDiffuser[2];
+    DelayLine<float> tailDelay[2];
+    OnePoleSmoother tailDelaySamples, tailGain;
+    Biquad tailLowShelf[2], tailHighShelf[2];
+    double tailGainTarget = 0.0, tailShelfMax = 1.0;
+    bool tailActive = false;
+
+    Biquad lowCut[2], highCut[2];
+    bool lowCutOn = false, highCutOn = false;
+};
+
+} // namespace zygote::reverb

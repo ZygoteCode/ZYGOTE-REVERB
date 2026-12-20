@@ -101,19 +101,24 @@ void ModulePanel::resized()
 namespace
 {
     // Display order: input first, then the nodes; destinations: the nodes, then the output.
-    const int kRowOrder[8] = { reverb::kInputSource, 0, 1, 2, 3, 4, 5, 6 };
-    const int kColOrder[8] = { 0, 1, 2, 3, 4, 5, 6, reverb::kWetOutput };
-    const char* const kShort[9] = { "EARLY", "TAIL", "DELAY", "P-PONG", "CHORUS", "FLANGER", "DIFFUSE", "INPUT", "OUT" };
-    const char* const kSwitchIds[7] = { "onEarly", "onLate", "onDelay", "onPingPong", "onChorus", "onFlanger", "onDiffusion" };
+    constexpr int kMatrix = reverb::kNumNodes + 1;
+    int rowSource (int i) noexcept { return i == 0 ? reverb::kInputSource : i - 1; }
+    int columnDestination (int i) noexcept { return i < reverb::kNumNodes ? i : reverb::kWetOutput; }
+    const char* const kShort[reverb::kNumNodes] = { "EARLY", "TAIL", "DELAY", "P-PONG", "CHORUS", "FLANGER", "DIFFUSE", "CONV" };
+    const char* const kSwitchIds[reverb::kNumNodes] = { "onEarly",   "onLate",    "onDelay",     "onPingPong",
+                                                        "onChorus",  "onFlanger", "onDiffusion", "onConv" };
+    const char* const kSwitchNames[reverb::kNumNodes] = { "EARLY", "TAIL", "DELAY", "PING-PONG", "CHORUS", "FLANGER", "DIFFUSER", "CONVOLUTION" };
+    const char* rowName (int src) noexcept { return src == reverb::kInputSource ? "INPUT" : kShort[src]; }
+    const char* columnName (int dst) noexcept { return dst == reverb::kWetOutput ? "OUT" : kShort[dst]; }
 } // namespace
 
 RoutingPanel::RoutingPanel (juce::AudioProcessorValueTreeState& s) : state (s)
 {
     const auto& table = params::specs();
-    for (int ri = 0; ri < 8; ++ri)
-        for (int ci = 0; ci < 8; ++ci)
+    for (int ri = 0; ri < kMatrix; ++ri)
+        for (int ci = 0; ci < kMatrix; ++ci)
         {
-            const int src = kRowOrder[ri], dst = kColOrder[ci];
+            const int src = rowSource (ri), dst = columnDestination (ci);
             const int idx = params::sendIndex (src, dst);
             if (idx < 0)
                 continue;
@@ -134,9 +139,8 @@ RoutingPanel::RoutingPanel (juce::AudioProcessorValueTreeState& s) : state (s)
             cells.push_back (std::move (cell));
         }
 
-    static const char* switchNames[7] = { "EARLY", "TAIL", "DELAY", "PING-PONG", "CHORUS", "FLANGER", "DIFFUSER" };
     for (int n = 0; n < reverb::kNumNodes; ++n)
-        addAndMakeVisible (switches.add (new Toggle (state, kSwitchIds[n], switchNames[n], "Switches the node on or off (20 ms fade).")));
+        addAndMakeVisible (switches.add (new Toggle (state, kSwitchIds[n], kSwitchNames[n], "Switches the node on or off (20 ms fade).")));
     guard = std::make_unique<Toggle> (state, "cycleGuard", "CYCLE GUARD", parameterTooltip ("cycleGuard", "Cycle Guard"));
     addAndMakeVisible (*guard);
 
@@ -185,18 +189,18 @@ void RoutingPanel::resized()
     guard->setBounds (side.removeFromTop (24));
     side.removeFromTop (8);
     for (auto* t : switches)
-        t->setBounds (side.removeFromTop (juce::jmin (22, side.getHeight() / 8)));
+        t->setBounds (side.removeFromTop (juce::jmin (22, side.getHeight() / reverb::kNumNodes)));
 
     matrixArea = r.withTrimmedLeft (70).withTrimmedTop (18);
-    const int cw = matrixArea.getWidth() / 8, ch = matrixArea.getHeight() / 8;
+    const int cw = matrixArea.getWidth() / kMatrix, ch = matrixArea.getHeight() / kMatrix;
     for (auto& c : cells)
     {
         int ri = 0, ci = 0;
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < kMatrix; ++i)
         {
-            if (kRowOrder[i] == c.source)
+            if (rowSource (i) == c.source)
                 ri = i;
-            if (kColOrder[i] == c.destination)
+            if (columnDestination (i) == c.destination)
                 ci = i;
         }
         c.slider->setBounds (juce::Rectangle<int> (matrixArea.getX() + ci * cw, matrixArea.getY() + ri * ch, cw, ch).reduced (2));
@@ -208,23 +212,22 @@ void RoutingPanel::paint (juce::Graphics& g)
     drawPanel (g, getLocalBounds().toFloat());
     if (matrixArea.isEmpty())
         return;
-    const int cw = matrixArea.getWidth() / 8, ch = matrixArea.getHeight() / 8;
+    const int cw = matrixArea.getWidth() / kMatrix, ch = matrixArea.getHeight() / kMatrix;
     g.setFont (font (10.0f, true));
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < kMatrix; ++i)
     {
-        const int dst = kColOrder[i];
+        const int dst = columnDestination (i);
         g.setColour (dst == reverb::kWetOutput ? colours::output : nodeColour (dst));
-        g.drawText (kShort[dst == reverb::kWetOutput ? 8 : dst], matrixArea.getX() + i * cw, matrixArea.getY() - 16, cw, 14, juce::Justification::centred);
-        const int src = kRowOrder[i];
+        g.drawText (columnName (dst), matrixArea.getX() + i * cw, matrixArea.getY() - 16, cw, 14, juce::Justification::centred);
+        const int src = rowSource (i);
         g.setColour (src == reverb::kInputSource ? colours::input : nodeColour (src));
-        g.drawText (kShort[src == reverb::kInputSource ? 7 : src], matrixArea.getX() - 70, matrixArea.getY() + i * ch, 64, ch,
-                    juce::Justification::centredRight);
+        g.drawText (rowName (src), matrixArea.getX() - 70, matrixArea.getY() + i * ch, 64, ch, juce::Justification::centredRight);
     }
     g.setColour (colours::panelEdge.withAlpha (0.5f));
-    for (int i = 0; i <= 8; ++i)
+    for (int i = 0; i <= kMatrix; ++i)
     {
-        g.drawHorizontalLine (matrixArea.getY() + i * ch, (float) matrixArea.getX(), (float) matrixArea.getX() + 8 * cw);
-        g.drawVerticalLine (matrixArea.getX() + i * cw, (float) matrixArea.getY(), (float) matrixArea.getY() + 8 * ch);
+        g.drawHorizontalLine (matrixArea.getY() + i * ch, (float) matrixArea.getX(), (float) matrixArea.getX() + kMatrix * cw);
+        g.drawVerticalLine (matrixArea.getX() + i * cw, (float) matrixArea.getY(), (float) matrixArea.getY() + kMatrix * ch);
     }
     g.setColour (colours::textMuted);
     g.setFont (font (9.5f));

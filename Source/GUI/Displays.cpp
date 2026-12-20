@@ -225,7 +225,7 @@ void GraphDisplay::setModel (const DisplayModel& m)
 
 juce::Point<float> GraphDisplay::nodePosition (int index, juce::Rectangle<float> a) const
 {
-    // Input on the left, output on the right, the seven effect nodes on an arc between them.
+    // Input on the left, output on the right, the effect nodes on an arc between them.
     if (index == reverb::kInputSource)
         return { a.getX() + 40.0f, a.getCentreY() };
     if (index == reverb::kNumNodes + 1)
@@ -283,7 +283,7 @@ void GraphDisplay::paint (juce::Graphics& g)
     };
     drawNode (reverb::kInputSource, "INPUT", colours::input, true);
     drawNode (outIndex, "OUTPUT", colours::output, true);
-    static const char* labels[] = { "EARLY", "TAIL", "DELAY", "PING-PONG", "CHORUS", "FLANGER", "DIFFUSER" };
+    static const char* labels[reverb::kNumNodes] = { "EARLY", "TAIL", "DELAY", "PING-PONG", "CHORUS", "FLANGER", "DIFFUSER", "CONVOLUTION" };
     for (int n = 0; n < reverb::kNumNodes; ++n)
         drawNode (n, labels[n], nodeColour (n), routing.enabled[(std::size_t) n]);
 

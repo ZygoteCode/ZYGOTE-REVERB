@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Convolution/ConvolutionNode.h"
 #include "DSP/Delay/DelayEngine.h"
 #include "DSP/Filters/Biquad.h"
 #include "DSP/Delay/PingPongEngine.h"
@@ -66,6 +67,7 @@ struct EngineSettings
     ChorusSettings chorus;
     FlangerSettings flanger;
     DiffusionSettings diffusion;
+    ConvolutionSettings conv;
     RoutingMatrix routing = makeRoutingPreset (RoutingPreset::ClassicSerial);
 
     double preDelayS = 0.020;   // reverb pre-delay (early reflections and late tail)
@@ -120,6 +122,14 @@ public:
     [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
     [[nodiscard]] const FeedbackDelayNetwork& getLateNetwork() const noexcept { return fdn; }
 
+    /** Installs the convolution node's data (IR kernel, hybrid tail match), built off the audio
+        thread by the owner; nullptr removes the IR. Audio thread only. The owner frees an object
+        only when isConvolutionInUse() is false (docs/CONVOLUTION_ENGINE.md section 8). */
+    void setConvolution (const PreparedConvolution* p) noexcept;
+    [[nodiscard]] const PreparedConvolution* getConvolution() const noexcept { return convNode.getPrepared(); }
+    /** Any thread. */
+    [[nodiscard]] bool isConvolutionInUse (const PreparedConvolution* p) const noexcept { return convNode.isInUse (p); }
+
 private:
     void processNode (int node, double inL, double inR, double& outL, double& outR) noexcept;
     void applyLate (const LateSettings& s, bool force) noexcept;
@@ -139,6 +149,7 @@ private:
     PingPongEngine pingPong;
     ChorusEngine chorus;
     FlangerEngine flanger;
+    ConvolutionNode convNode;
     DelayLine<float> preEarly[2], preLate[2];
     OnePoleSmoother preEarlySamples, preLateSamples;
     double earlyPatternGain = 1.0;

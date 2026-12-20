@@ -126,6 +126,21 @@ struct Spec
     X (difAmount,      "difAmount",      "Diffuser Amount",  Float,    0.0f, 100.0f,   60.0f,   0.0f, "%",   "Diffusion") \
     X (difStages,      "difStages",      "Diffuser Stages",  Int,      2.0f,   8.0f,    6.0f,   0.0f, "",    "Diffusion") \
     X (difSize,        "difSize",        "Diffuser Size",    Float,    2.0f,  60.0f,   18.0f,  15.0f, "ms",  "Diffusion") \
+    /* convolution node (v0.2): source / order / start / length / reverse / mode / split rebuild the kernel off the audio thread */ \
+    X (convMode,       "convMode",       "Conv Mode",        Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Convolution") \
+    X (convSource,     "convSource",     "IR Source",        Choice,   0.0f,  12.0f,    2.0f,   0.0f, "",    "Convolution") \
+    X (convOrder,      "convOrder",      "4-Channel Order",  Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Convolution") \
+    X (convLevel,      "convLevel",      "Conv Level",       Float,  -24.0f,  12.0f,    0.0f,   0.0f, "dB",  "Convolution") \
+    X (convPreDelay,   "convPreDelay",   "Conv Pre-Delay",   Float,    0.0f, 500.0f,    0.0f,  60.0f, "ms",  "Convolution") \
+    X (convStart,      "convStart",      "IR Start",         Float,    0.0f, 500.0f,    0.0f,  60.0f, "ms",  "Convolution") \
+    X (convLength,     "convLength",     "IR Length",        Float,    1.0f, 100.0f,  100.0f,   0.0f, "%",   "Convolution") \
+    X (convReverse,    "convReverse",    "IR Reverse",       Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Convolution") \
+    X (convLowCut,     "convLowCut",     "Conv Low Cut",     Float,   20.0f, 1000.0f,  20.0f, 120.0f, "Hz",  "Convolution") \
+    X (convHighCut,    "convHighCut",    "Conv High Cut",    Float, 1000.0f, 20000.0f, 20000.0f, 6000.0f, "Hz", "Convolution") \
+    X (convWidth,      "convWidth",      "Conv Width",       Float,    0.0f, 200.0f,  100.0f,   0.0f, "%",   "Convolution") \
+    X (convSplit,      "convSplit",      "Hybrid Split",     Float,   40.0f, 500.0f,   80.0f, 120.0f, "ms",  "Convolution") \
+    X (convTailDecay,  "convTailDecay",  "Hybrid Decay",     Float,   0.25f,   4.0f,    1.0f,   1.0f, "x",   "Convolution") \
+    X (convTailLevel,  "convTailLevel",  "Hybrid Tail Level",Float,  -24.0f,  12.0f,    0.0f,   0.0f, "dB",  "Convolution") \
     /* node switches */ \
     X (onEarly,        "onEarly",        "Early On",         Bool,     0.0f,   1.0f,    1.0f,   0.0f, "",    "Routing") \
     X (onLate,         "onLate",         "Tail On",          Bool,     0.0f,   1.0f,    1.0f,   0.0f, "",    "Routing") \
@@ -133,7 +148,8 @@ struct Spec
     X (onPingPong,     "onPingPong",     "Ping-Pong On",     Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing") \
     X (onChorus,       "onChorus",       "Chorus On",        Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing") \
     X (onFlanger,      "onFlanger",      "Flanger On",       Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing") \
-    X (onDiffusion,    "onDiffusion",    "Diffuser On",      Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing")
+    X (onDiffusion,    "onDiffusion",    "Diffuser On",      Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing") \
+    X (onConv,         "onConv",         "Convolution On",   Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Routing")
 // clang-format on
 
 enum Index : int

@@ -55,14 +55,13 @@ void ConvolutionEngine::clearSlot (Slot& slot) noexcept
     }
 }
 
-void ConvolutionEngine::reset() noexcept
+void ConvolutionEngine::resetState() noexcept
 {
     for (auto& sh : shared)
     {
-        for (auto& f : sh.fdl)
-            std::fill (f.begin(), f.end(), std::complex<float> {});
         sh.fdlHead = 0;
         sh.counter = 0;
+        sh.valid = 0;
     }
     for (auto& h : history)
         std::fill (h.begin(), h.end(), 0.0f);
@@ -73,35 +72,47 @@ void ConvolutionEngine::reset() noexcept
     for (auto& slot : slots)
         clearSlot (slot);
     inputSeen = false;
-    // A reset engine keeps its current kernel but drops a pending switch.
+}
+
+void ConvolutionEngine::reset() noexcept
+{
     if (incoming >= 0)
     {
-        slots[(std::size_t) incoming].kernel = nullptr;
-        slotKernel[incoming].store (nullptr);
+        // Nothing to fade from after a reset: the newest kernel takes over directly.
+        slots[(std::size_t) active].kernel = nullptr;
+        slotKernel[active].store (nullptr);
+        active = incoming;
         incoming = -1;
     }
+    resetState();
     fading = false;
     fade = 1.0;
+    startGain = 1.0;
 }
 
 void ConvolutionEngine::setKernel (const ConvolutionKernel* kernel) noexcept
 {
     if (kernel == getKernel())
         return;
-    if (! inputSeen)
+    const bool idle = slots[(std::size_t) active].kernel == nullptr && incoming < 0;
+    if (idle || ! inputSeen)
     {
-        // Fresh engine: install at once, exact from the first sample.
+        // Nothing audible to fade from: start from a cleared input state, exact from here on.
+        // If input was already flowing, a 50 ms fade-in avoids a step.
+        const bool fadeIn = inputSeen && kernel != nullptr;
         for (int i = 0; i < 2; ++i)
         {
-            clearSlot (slots[(std::size_t) i]);
             slots[(std::size_t) i].kernel = nullptr;
             slotKernel[i].store (nullptr);
         }
+        resetState();
         active = 0;
         incoming = -1;
         fading = false;
+        fade = 1.0;
         slots[0].kernel = kernel;
         slotKernel[0].store (kernel);
+        startGain = fadeIn ? 0.0 : 1.0;
         return;
     }
     // Running: warm up in the other slot (a null kernel is silence), then crossfade.
@@ -173,6 +184,8 @@ void ConvolutionEngine::macItem (Slot& slot, int s, int item) noexcept
     const auto& sh = shared[(std::size_t) s];
     const int numPaths = (int) slot.kernel->paths.size();
     const int k = item / numPaths;           // partition
+    if (k >= sh.valid)
+        return;                              // input older than the last reset: zero
     const auto& path = slot.kernel->paths[(std::size_t) (item % numPaths)];
     const int B1 = sh.block + 1;
     const int ring = (sh.fdlHead - k + sh.capacity) % sh.capacity;
@@ -213,6 +226,7 @@ void ConvolutionEngine::boundary (int s) noexcept
             sh.frame[(std::size_t) i] = history[(std::size_t) c][(std::size_t) ((start + i) & (kHistory - 1))];
         sh.fft.forward (sh.frame.data(), sh.fdl[(std::size_t) c].data() + (std::size_t) sh.fdlHead * (std::size_t) B1);
     }
+    sh.valid = std::min (sh.valid + 1, sh.capacity);
 
     for (auto& slot : slots)
     {
@@ -241,6 +255,14 @@ void ConvolutionEngine::boundary (int s) noexcept
 
 void ConvolutionEngine::process (double inL, double inR, double& outL, double& outR) noexcept
 {
+    if (slots[(std::size_t) active].kernel == nullptr && incoming < 0)
+    {
+        // Idle: no kernel, no work. A kernel installed later starts from a cleared state.
+        outL = outR = 0.0;
+        inputSeen = inputSeen || inL != 0.0 || inR != 0.0;
+        return;
+    }
+
     // 1. Input histories (circular for the FFT windows, mirrored for the head FIR).
     historyPos = (historyPos + 1) & (kHistory - 1);
     history[0][(std::size_t) historyPos] = (float) inL;
@@ -260,6 +282,12 @@ void ConvolutionEngine::process (double inL, double inR, double& outL, double& o
         slotOutput (slots[(std::size_t) incoming], nl, nr);
         outL += fade * (nl - outL);
         outR += fade * (nr - outR);
+    }
+    if (startGain < 1.0)
+    {
+        outL *= startGain;
+        outR *= startGain;
+        startGain = std::min (1.0, startGain + fadeStep);
     }
 
     // 3. Spread jobs: items scheduled uniformly over the period, inverse FFT on its last sample.

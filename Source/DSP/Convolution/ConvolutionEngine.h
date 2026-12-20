@@ -20,15 +20,21 @@ namespace zygote::reverb
     The input side (histories and frequency-domain delay lines) does not depend on the kernel, so
     a new kernel can be installed seamlessly: it runs in a second slot until all its segments hold
     valid blocks (at most two periods of the largest segment), then a 50 ms equal-gain crossfade
-    replaces the old one — no click, no gap in the tail of the new response.
+    replaces the old one — no click, no gap in the tail of the new response. Without a kernel the
+    engine is idle (no work); a kernel installed then starts from a cleared input state, exact from
+    that sample on, with a 50 ms fade-in if input was already flowing.
 
-    Real-time contract: all buffers are allocated in prepare(); process() and setKernel() never
-    allocate. Output does not depend on the host block size (boundaries follow a sample counter).
+    Real-time contract: all buffers are allocated in prepare(); process(), setKernel() and reset()
+    never allocate, and reset() costs O(64k samples), not O(FDL size): frequency-domain entries
+    older than the reset are masked by a per-segment validity count instead of being cleared.
+    Output does not depend on the host block size (boundaries follow a sample counter).
     Kernels are owned by the caller; isInUse() tells when an old one may be freed. */
 class ConvolutionEngine
 {
 public:
     void prepare (double sampleRate);
+    /** Clears the signal state. A kernel switch in progress completes at once (the newest kernel
+        stays installed). */
     void reset() noexcept;
 
     /** Installs a kernel (nullptr removes it, fading to silence). Before any input has arrived
@@ -57,6 +63,7 @@ private:
         std::array<std::vector<std::complex<float>>, 2> fdl;       // per input: capacity * (B + 1)
         int fdlHead = 0;
         int counter = 0;
+        int valid = 0; // FDL entries written since the last reset (older ones read as zero)
     };
 
     struct SlotSegment
@@ -75,6 +82,7 @@ private:
     };
 
     void clearSlot (Slot& slot) noexcept;
+    void resetState() noexcept;
     [[nodiscard]] bool isWarm (const Slot& slot) const noexcept;
     void slotOutput (const Slot& slot, double& outL, double& outR) const noexcept;
     void macItem (Slot& slot, int s, int item) noexcept;
@@ -91,6 +99,7 @@ private:
     int active = 0, incoming = -1;
     int maxLength = 0;
     double fade = 1.0, fadeStep = 0.0;
+    double startGain = 1.0; // fade-in of a kernel installed while input was flowing
     bool fading = false;
     bool inputSeen = false; // any non-zero input since reset(): kernel changes must then crossfade
     std::atomic<const ConvolutionKernel*> slotKernel[2] { nullptr, nullptr };

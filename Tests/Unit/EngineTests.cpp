@@ -343,3 +343,87 @@ TEST_CASE ("Every algorithm model renders a stable tail with the requested decay
         REQUIRE_THAT (t30 (out.l, out.r, (int) (0.15 * kFs)), WithinAbs (1.5, 0.15));
     }
 }
+
+TEST_CASE ("Convolution node inside the graph: exact wet path, gain bound, block-size invariance", "[engine][convolution]")
+{
+    constexpr int CV = (int) Node::Convolution;
+    IrData ir;
+    ir.sampleRate = kFs;
+    Random rng (91u);
+    ir.channels.assign (2, std::vector<float> (9000));
+    for (auto& c : ir.channels)
+        for (std::size_t i = 0; i < c.size(); ++i)
+            c[i] = (float) (0.5 * rng.nextBipolar() * std::exp (-5.0 * (double) i / (double) c.size()));
+    ConvolutionBuildSpec spec;
+    spec.processing.trimOnset = false;
+    spec.processing.fadeOutMs = 0.0;
+    spec.processing.normalize = false;
+    auto prepared = prepareConvolution (ir, spec, kFs);
+
+    EngineSettings s;
+    s.routing = makeRoutingPreset (RoutingPreset::ConvolutionSpace);
+    s.dryDb = -120.0;
+    s.wetDb = 0.0;
+    ZusteEngine e;
+    e.setSettings (s);
+    e.prepare (kFs, 512);
+    e.setConvolution (prepared.get());
+    REQUIRE (e.getConvolution() == prepared.get());
+    REQUIRE (e.isConvolutionInUse (prepared.get()));
+    REQUIRE_THAT (e.getTelemetry().nodeGainBounds[(std::size_t) CV], WithinAbs (prepared->kernelGainBound, 1.0e-9));
+    REQUIRE (e.getTelemetry().stability.status == StabilityReport::Status::Acyclic);
+
+    std::vector<float> l (12000, 0.0f), r (12000, 0.0f);
+    l[0] = r[0] = 0.25f;
+    for (int offset = 0; offset < 12000; offset += 512)
+        e.process (l.data() + offset, r.data() + offset, std::min (512, 12000 - offset));
+    double worst = 0.0;
+    for (int i = 0; i < 12000; ++i)
+    {
+        const double refL = i < 9000 ? 0.25 * ir.channels[0][(std::size_t) i] : 0.0;
+        const double refR = i < 9000 ? 0.25 * ir.channels[1][(std::size_t) i] : 0.0;
+        worst = std::max ({ worst, std::abs (l[(std::size_t) i] - refL), std::abs (r[(std::size_t) i] - refR) });
+    }
+    REQUIRE (worst < 1.0e-5);
+
+    // A feedback loop through the convolution node is analysed with its estimated H-inf bound.
+    EngineSettings loop = s;
+    loop.routing.enabled[(std::size_t) DL] = true;
+    loop.routing.setSend (CV, DL, 0.5);
+    loop.delay.feedback = 0.0;
+    const double gammaDelay = 1.0; // (1 + taps) / (1 - feedback) with no taps, no feedback
+    const double small = 0.5 / (prepared->kernelGainBound * 0.5 * gammaDelay); // rho = sqrt(0.5) ~ 0.71
+    loop.routing.setSend (DL, CV, small);
+    e.setSettings (loop);
+    REQUIRE (e.getTelemetry().stability.status == StabilityReport::Status::GuaranteedStable);
+    REQUIRE_THAT (e.getTelemetry().stability.gainBound, WithinAbs (std::sqrt (0.5 * small * prepared->kernelGainBound * gammaDelay * 1.0), 1.0e-3));
+    loop.routing.setSend (DL, CV, std::min (1.0, 4.0 * small)); // rho = sqrt(2) when not clamped
+    e.setSettings (loop);
+    REQUIRE (e.getTelemetry().stability.status == StabilityReport::Status::NotGuaranteed);
+
+    // Block-size invariance with the convolution node in a feedback loop.
+    loop.routing.setSend (DL, CV, small);
+    loop.delay.timeLeftS = loop.delay.timeRightS = 0.05;
+    ZusteEngine a, b;
+    for (ZusteEngine* x : { &a, &b })
+    {
+        x->setSettings (loop);
+        x->prepare (kFs, 4096);
+        x->setConvolution (prepared.get());
+    }
+    auto inA = noiseBurst (0.6, 0.05, 92u), inB = inA;
+    for (int offset = 0, k = 0; offset < (int) inA.l.size(); ++k)
+    {
+        const int len = std::min ((int) inA.l.size() - offset, 1 + (k * 7919) % 1500);
+        a.setSettings (loop);
+        a.process (inA.l.data() + offset, inA.r.data() + offset, len);
+        offset += len;
+    }
+    for (int offset = 0; offset < (int) inB.l.size(); offset += 256)
+    {
+        b.setSettings (loop);
+        b.process (inB.l.data() + offset, inB.r.data() + offset, std::min (256, (int) inB.l.size() - offset));
+    }
+    for (std::size_t i = 0; i < inA.l.size(); ++i)
+        REQUIRE (inA.l[i] == inB.l[i]);
+}
