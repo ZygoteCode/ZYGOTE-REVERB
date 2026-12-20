@@ -1,0 +1,48 @@
+# ==============================================================================
+#  ZYGOTE REVERB - Unified Spatial & Temporal Processor
+#  Root build script.
+#
+#  Targets
+#    zygote_reverb_dsp     JUCE-independent C++20 DSP library (all signal processing)
+#    zygote_reverb_tests   Catch2 unit / stability / regression tests of the DSP library
+# ==============================================================================
+cmake_minimum_required(VERSION 3.25)
+
+project(ZygoteReverb
+    VERSION 0.1.0
+    DESCRIPTION "ZYGOTE REVERB - unified reverb, delay, ping-pong, chorus and flanger processor"
+    LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+
+if (MSVC)
+    # Static runtime: the VST3 does not depend on the VC++ redistributable being installed.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+option(ZYGOTE_BUILD_TESTS "Build the automated tests" ON)
+
+set(ZYGOTE_CATCH2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/External/Catch2" CACHE PATH "Catch2 source directory")
+
+include(cmake/ZygoteCompilerOptions.cmake)
+
+# ------------------------------------------------------------------------------
+#  DSP library (pure C++20, no JUCE)
+# ------------------------------------------------------------------------------
+add_subdirectory(Source/DSP)
+
+# ------------------------------------------------------------------------------
+#  Tests
+# ------------------------------------------------------------------------------
+if (ZYGOTE_BUILD_TESTS)
+    if (NOT EXISTS "${ZYGOTE_CATCH2_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "Catch2 not found in ${ZYGOTE_CATCH2_DIR}. Run scripts/fetch_dependencies.ps1 first.")
+    endif()
+    enable_testing()
+    add_subdirectory("${ZYGOTE_CATCH2_DIR}" "${CMAKE_BINARY_DIR}/External/Catch2" EXCLUDE_FROM_ALL)
+    list(APPEND CMAKE_MODULE_PATH "${ZYGOTE_CATCH2_DIR}/extras")
+    add_subdirectory(Tests)
+endif()

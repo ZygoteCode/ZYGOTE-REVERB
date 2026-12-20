@@ -1,0 +1,12 @@
+# zygote_reverb_dsp: every piece of signal processing lives here, independent of JUCE and of any GUI.
+# The plugin, the offline tools and the tests all link this one library.
+
+add_library(zygote_reverb_dsp STATIC
+    Core/DspInfo.cpp
+    Core/Fft.cpp
+)
+
+target_include_directories(zygote_reverb_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_compile_features(zygote_reverb_dsp PUBLIC cxx_std_20)
+zygote_apply_compiler_options(zygote_reverb_dsp)
+set_target_properties(zygote_reverb_dsp PROPERTIES FOLDER "ZYGOTE")
