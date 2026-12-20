@@ -97,6 +97,7 @@ TEST_CASE ("IR analysis measures decay times and the mixing time", "[ir]")
     REQUIRE (a.valid);
     REQUIRE_THAT (a.t30, WithinAbs (1.5, 0.06));
     REQUIRE_THAT (a.t30Mid, WithinAbs (1.5, 0.08));
+    REQUIRE (a.mixingReached);
     REQUIRE (a.mixingTimeS < 0.05);            // Gaussian noise is fully mixed from the start
     REQUIRE (std::abs (a.correlation) < 0.05);  // independent channels
 }

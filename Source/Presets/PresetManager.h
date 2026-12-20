@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <functional>
 #include <vector>
 
 namespace zygote::presets
@@ -16,7 +17,9 @@ namespace zygote::presets
     }
 
     Parameters missing from a file take their default value, so presets stay valid when new
-    parameters are added. Unknown keys are ignored. Values are clamped by the parameter range. */
+    parameters are added. Unknown keys are ignored. Values are clamped by the parameter range.
+    A user preset whose convolution source is "User IR File" also stores "irFile" (the path of the
+    impulse response); factory presets use only the built-in synthetic IRs. */
 struct PresetInfo
 {
     juce::String key;          // "factory:<name>" or "user:<file name>"
@@ -24,6 +27,7 @@ struct PresetInfo
     bool factory = false;
     juce::File file;           // user presets
     juce::String json;         // factory presets (embedded text)
+    juce::String irFile;       // optional: user IR file of the convolution node
 };
 
 inline constexpr const char* kSchemaName = "zygote-reverb-preset";
@@ -66,6 +70,10 @@ public:
 
     /** Tests only: redirects user presets and favourites to another folder (empty = default). */
     static void setRootDirectoryOverride (const juce::File& folder);
+
+    /** Hooks to the convolution node's user IR file (set by the processor). */
+    std::function<juce::String()> getIrFile;
+    std::function<void (const juce::String&)> setIrFile;
 
 private:
     void loadFactoryPresets();

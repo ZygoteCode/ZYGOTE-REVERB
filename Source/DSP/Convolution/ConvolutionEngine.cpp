@@ -36,6 +36,14 @@ void ConvolutionEngine::prepare (double sampleRate)
     for (auto& h : history)
         h.assign ((std::size_t) kHistory, 0.0f);
     fadeStep = 1.0 / (kFadeS * sampleRate);
+    // Kernels are built for one sample rate: a (re)prepared engine starts without one.
+    for (int i = 0; i < 2; ++i)
+    {
+        slots[(std::size_t) i].kernel = nullptr;
+        slotKernel[i].store (nullptr);
+    }
+    active = 0;
+    incoming = -1;
     reset();
 }
 

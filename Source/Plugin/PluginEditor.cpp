@@ -60,7 +60,8 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
     };
     const PanelDef defs[] = { { "REVERB", "Reverb", c::late },      { "EARLY", "Early", c::early },      { "DELAY", "Delay", c::delay },
                               { "PING-PONG", "PingPong", c::pingPong }, { "CHORUS", "Chorus", c::chorus }, { "FLANGER", "Flanger", c::flanger },
-                              { "DIFFUSER", "Diffusion", c::diffusion }, { "ROUTING", "Routing", c::accent }, { "OUTPUT", "Output", c::input } };
+                              { "DIFFUSER", "Diffusion", c::diffusion }, { "CONVOLUTION", "Convolution", c::convolution },
+                              { "ROUTING", "Routing", c::accent }, { "OUTPUT", "Output", c::input } };
     for (int i = 0; i < (int) std::size (defs); ++i)
     {
         auto* b = panelTabs.add (new juce::TextButton (defs[i].tab));
@@ -71,6 +72,22 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         juce::Component* panel = nullptr;
         if (juce::String (defs[i].group) == "Routing")
             panel = new ui::RoutingPanel (state);
+        else if (juce::String (defs[i].group) == "Convolution")
+        {
+            ui::ConvolutionPanelHost host;
+            auto& manager = p.getConvolutionManager();
+            host.getInfo = [&manager] { return manager.getInfo(); };
+            host.getInfoSerial = [&manager] { return manager.getInfoSerial(); };
+            host.setUserFile = [&manager] (const juce::File& f) { manager.setUserIrFile (f.getFullPathName()); };
+            host.capture = [&p, &manager] (std::function<void (bool, const juce::String&)> done) {
+                std::array<float, kMaxParameters> values {};
+                p.readParameters (values);
+                manager.requestCapture (values, p.getLastTempo(), [done] (const juce::Result& r, const juce::File&) {
+                    done (r.wasOk(), r.getErrorMessage());
+                });
+            };
+            panel = new ui::ConvolutionPanel (state, std::move (host));
+        }
         else if (juce::String (defs[i].group) == "Reverb")
             panel = new ui::ModulePanel (state, "Reverb", defs[i].colour, { "algorithm", "quality", "freeze" });
         else if (juce::String (defs[i].group) == "Output")

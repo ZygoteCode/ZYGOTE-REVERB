@@ -80,6 +80,7 @@ juce::Result PresetManager::parse (const juce::String& text, PresetInfo& info, j
     info.intendedSource = root["intendedSource"].toString();
     info.intendedResult = root["intendedResult"].toString();
     info.limitations    = root["limitations"].toString();
+    info.irFile         = root["irFile"].toString();
     if (info.category.isEmpty())
         info.category = "User";
     parameters = root["parameters"];
@@ -179,6 +180,8 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
         ranged->setValueNotifyingHost (normalised);
         ranged->endChangeGesture();
     }
+    if (info.irFile.isNotEmpty() && setIrFile)
+        setIrFile (info.irFile);
     setCurrentName (displayName.isNotEmpty() ? displayName : info.name);
     return juce::Result::ok();
 }
@@ -252,6 +255,10 @@ juce::String PresetManager::captureCurrent (const juce::String& name, const juce
     root->setProperty ("author", "User");
     root->setProperty ("version", "1.0.0");
     root->setProperty ("parameters", juce::var (parameters));
+    if (getIrFile)
+        if (auto* source = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter ("convSource")); source != nullptr && source->getIndex() == 0)
+            if (const auto file = getIrFile(); file.isNotEmpty())
+                root->setProperty ("irFile", file);
     return juce::JSON::toString (juce::var (root), false);
 }
 

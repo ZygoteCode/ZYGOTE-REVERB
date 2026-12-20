@@ -32,6 +32,8 @@ namespace zygote::reverb
 class ConvolutionEngine
 {
 public:
+    /** Allocates for IRs up to 10 s at `sampleRate`; drops any installed kernel (kernels are
+        built for one rate). */
     void prepare (double sampleRate);
     /** Clears the signal state. A kernel switch in progress completes at once (the newest kernel
         stays installed). */

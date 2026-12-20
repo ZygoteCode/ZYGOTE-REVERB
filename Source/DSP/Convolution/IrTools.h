@@ -55,7 +55,8 @@ struct IrAnalysis
     double t30 = 0.0, edt = 0.0;
     double t30Low = 0.0, t30Mid = 0.0, t30High = 0.0; // octave bands 125 Hz, 1 kHz, 8 kHz
     double mixingTimeS = 0.0;
-    double correlation = 1.0;    // L/R normalised correlation at lag 0 after the mixing time
+    bool mixingReached = false;  // false: echo density stayed below 0.9 in the first 400 ms (sparse IR)
+    double correlation = 1.0;    // L/R normalised correlation at lag 0 after the mixing time (after 50 ms if not reached)
     double peakDb = -120.0;
     double energyDb = -120.0;
     int channels = 0;

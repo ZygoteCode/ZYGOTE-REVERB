@@ -3,6 +3,8 @@
 #include "Plugin/PluginProcessor.h"
 #include "Presets/PresetManager.h"
 
+#include "DSP/Core/Random.h"
+#include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ParameterSpecs.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -189,4 +191,105 @@ TEST_CASE ("Every factory preset renders finite, bounded audio with a stable rou
         ++checked;
     }
     REQUIRE (checked >= 180);
+}
+
+TEST_CASE ("Convolution node: built-in IR built off the audio thread and convolved", "[plugin][convolution]")
+{
+    ZygoteReverbProcessor p;
+    p.setPlayConfigDetails (2, 2, 48000.0, 480);
+    p.prepareToPlay (48000.0, 480);
+    setPlain (p, "onEarly", 0.0f);
+    setPlain (p, "onLate", 0.0f);
+    setPlain (p, "onConv", 1.0f);
+    setPlain (p, "snd_in_conv", 100.0f);
+    setPlain (p, "snd_conv_out", 100.0f);
+    setPlain (p, "dry", -60.0f);
+    setPlain (p, "wet", 0.0f);
+    setPlain (p, "convSource", 1.0f); // Velvet Room
+    REQUIRE (p.getConvolutionManager().waitUntilIdle (30000));
+    const auto info = p.getConvolutionManager().getInfo();
+    REQUIRE (info.hasIr);
+    REQUIRE (info.channels == 2);
+    REQUIRE (info.analysis.t30 > 0.3);
+
+    juce::AudioBuffer<float> buffer (2, 480);
+    juce::MidiBuffer midi;
+    double energy = 0.0;
+    bool finite = true;
+    for (int b = 0; b < 200; ++b)
+    {
+        buffer.clear();
+        if (b == 0)
+            buffer.setSample (0, 0, 0.5f), buffer.setSample (1, 0, 0.5f);
+        p.processBlock (buffer, midi);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 480; ++i)
+            {
+                const float v = buffer.getSample (c, i);
+                finite = finite && std::isfinite (v);
+                energy += (double) v * v;
+            }
+    }
+    REQUIRE (finite);
+    REQUIRE (energy > 1.0e-3);
+    REQUIRE (p.getTailLengthSeconds() >= info.lengthS);
+}
+
+TEST_CASE ("IR files: WAV round trip, user IR in the state, resampling, capture", "[plugin][convolution]")
+{
+    using zygote::reverb::plugin::ConvolutionManager;
+    TempPresetRoot root;
+    REQUIRE (root.dir.createDirectory().wasOk());
+    zygote::reverb::IrData ir;
+    ir.sampleRate = 44100.0;
+    zygote::reverb::Random rng (5u);
+    ir.channels.assign (4, std::vector<float> (3000));
+    for (auto& c : ir.channels)
+        for (std::size_t i = 0; i < c.size(); ++i)
+            c[i] = (float) (rng.nextBipolar() * std::exp (-3.0 * (double) i / 3000.0));
+    const auto file = root.dir.getChildFile ("test ir.wav");
+    REQUIRE (ConvolutionManager::writeIrFile (file, ir).wasOk());
+    zygote::reverb::IrData back;
+    REQUIRE (ConvolutionManager::loadIrFile (file, back).wasOk());
+    REQUIRE (back.sampleRate == 44100.0);
+    REQUIRE (back.channels == ir.channels); // 32-bit float: exact
+    REQUIRE (ConvolutionManager::loadIrFile (root.dir.getChildFile ("missing.wav"), back).failed());
+
+    ZygoteReverbProcessor a;
+    a.getConvolutionManager().setUserIrFile (file.getFullPathName());
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+    ZygoteReverbProcessor b;
+    b.setStateInformation (state.getData(), (int) state.getSize());
+    REQUIRE (b.getConvolutionManager().getUserIrFile() == file.getFullPathName());
+
+    b.setPlayConfigDetails (2, 2, 48000.0, 512);
+    b.prepareToPlay (48000.0, 512);
+    setPlain (b, "onConv", 1.0f);
+    setPlain (b, "convSource", 0.0f); // user IR file
+    REQUIRE (b.getConvolutionManager().waitUntilIdle (30000));
+    const auto info = b.getConvolutionManager().getInfo();
+    REQUIRE (info.hasIr);
+    REQUIRE (info.channels == 4);
+    REQUIRE (info.fileSampleRate == 44100.0);
+    REQUIRE (info.sampleRate == 48000.0);
+
+    // Capture: the algorithmic part of the default setting as a true-stereo IR.
+    std::array<float, zygote::reverb::plugin::kMaxParameters> values {};
+    const auto defaults = zygote::reverb::params::defaultValues();
+    std::copy (defaults.begin(), defaults.end(), values.begin());
+    const auto cap = ConvolutionManager::renderCapture (values, 120.0, 48000.0);
+    REQUIRE (cap.channels.size() == 4);
+    REQUIRE (cap.length() > 24000);
+    REQUIRE (cap.length() <= 480000);
+    double e[4] {};
+    for (int c = 0; c < 4; ++c)
+        for (float v : cap.channels[(std::size_t) c])
+        {
+            REQUIRE (std::isfinite (v));
+            e[c] += (double) v * v;
+        }
+    REQUIRE (e[0] > 0.0);
+    REQUIRE (e[3] > 0.0);
+    REQUIRE (e[1] > 0.0); // the late tail mixes both sides
 }

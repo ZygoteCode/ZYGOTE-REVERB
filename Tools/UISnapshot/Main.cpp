@@ -1,7 +1,8 @@
 // zygote_reverb_ui_snapshot - renders the plugin editor off-screen to a PNG after processing a short
 // test signal, so the interface can be reviewed without a host.
 //
-//   zygote_reverb_ui_snapshot <out.png> [display 0..2] [panel 0..8] [routing preset 0..7]
+//   zygote_reverb_ui_snapshot <out.png> [display 0..2] [panel 0..9] [routing preset 0..9]
+//                             [conv mode 0..1] [conv source 0..12]
 
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PluginProcessor.h"
@@ -10,6 +11,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 int main (int argc, char** argv)
 {
@@ -22,6 +24,8 @@ int main (int argc, char** argv)
     const int display = argc >= 3 ? std::atoi (argv[2]) : 0;
     const int panel = argc >= 4 ? std::atoi (argv[3]) : 0;
     const int routingPreset = argc >= 5 ? std::atoi (argv[4]) : -1;
+    const int convMode = argc >= 6 ? std::atoi (argv[5]) : -1;
+    const int convSource = argc >= 7 ? std::atoi (argv[6]) : -1;
 
     juce::ScopedJuceInitialiser_GUI juceInit;
     zygote::reverb::plugin::ZygoteReverbProcessor processor;
@@ -38,15 +42,21 @@ int main (int argc, char** argv)
             for (int d = 0; d <= zygote::reverb::kNumNodes; ++d)
                 if (const int idx = zygote::reverb::params::sendIndex (s, d); idx >= 0)
                     set (juce::String (table[(std::size_t) idx].id), (float) (100.0 * m.send (s, d)));
-        const char* switches[] = { "onEarly", "onLate", "onDelay", "onPingPong", "onChorus", "onFlanger", "onDiffusion" };
+        const char* switches[] = { "onEarly", "onLate", "onDelay", "onPingPong", "onChorus", "onFlanger", "onDiffusion", "onConv" };
+        static_assert (std::size (switches) == (std::size_t) zygote::reverb::kNumNodes);
         for (int n = 0; n < zygote::reverb::kNumNodes; ++n)
             set (switches[n], m.enabled[(std::size_t) n] ? 1.0f : 0.0f);
     }
+    if (convMode >= 0)
+        set ("convMode", (float) convMode);
+    if (convSource >= 0)
+        set ("convSource", (float) convSource);
 
     const double fs = 48000.0;
     const int block = 480;
     processor.setPlayConfigDetails (2, 2, fs, block);
     processor.prepareToPlay (fs, block);
+    processor.getConvolutionManager().waitUntilIdle (30000); // IR built before the first block
 
     std::unique_ptr<juce::AudioProcessorEditor> base (processor.createEditorAndMakeActive());
     auto* editor = dynamic_cast<zygote::reverb::plugin::ZygoteReverbEditor*> (base.get());

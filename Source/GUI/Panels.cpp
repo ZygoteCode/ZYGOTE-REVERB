@@ -37,6 +37,20 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "cycleGuard", "Protects feedback cycles between nodes when stability cannot be guaranteed. Idle below +12 dBFS." },
         { "protection", "Output protection above +6 dBFS (clipping prevention). Idle in normal use." },
         { "width", "Mid/Side width of the wet signal (0 % mono, 200 % extra wide)." },
+        { "convSource", "Impulse response of the convolution node: your file, or one of the built-in synthetic IRs (velvet noise, generated here; no third-party recordings)." },
+        { "convOrder", "Channel order of 4-channel (true-stereo) files: source left to mic left/right, then source right; or per microphone." },
+        { "convReverse", "Plays the impulse response backwards (reverse-reverb swell). Rebuilds the IR." },
+        { "convLevel", "Output level of the convolution node. IRs are normalised to unit energy, so 0 dB keeps a noise-like input at about the same loudness." },
+        { "convPreDelay", "Delay before the convolution node (and its hybrid tail)." },
+        { "convStart", "Skips the beginning of the IR (after its onset). Rebuilds the IR." },
+        { "convLength", "Keeps this share of the IR, with a short fade at the cut. Rebuilds the IR." },
+        { "convWidth", "Mid/Side width of the convolution node output (0 % mono, 200 % extra wide)." },
+        { "convLowCut", "High-pass on the convolution node output (an output filter, not a decay control)." },
+        { "convHighCut", "Low-pass on the convolution node output (an output filter, not a decay control)." },
+        { "convSplit", "Hybrid mode: time where the IR hands over to the algorithmic tail (raised-cosine crossfade of up to 30 ms). Rebuilds the IR." },
+        { "convTailDecay", "Hybrid mode: multiplies the tail decay measured from the IR (octave-band T30 at 125 Hz, 1 kHz, 8 kHz). Real time." },
+        { "convTailLevel", "Hybrid mode: trim of the tail level matched to the IR's late energy. Real time." },
+        { "onConv", "Switches the convolution node on or off (20 ms fade)." },
     };
     if (auto it = help.find (id); it != help.end())
         return it->second;

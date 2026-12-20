@@ -1,0 +1,130 @@
+#pragma once
+
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_events/juce_events.h>
+
+#include "DSP/Convolution/ConvolutionNode.h"
+#include "GUI/IrDisplay.h"
+#include "Plugin/ParameterLayout.h"
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+namespace zygote::reverb::plugin
+{
+/** Builds the convolution node's data off the audio thread and hands it over without locks
+    (docs/CONVOLUTION_ENGINE.md section 8).
+
+    A worker thread watches the kernel-affecting parameters (IR source, start, length, reverse,
+    mode, split, 4-channel order), the user's IR file and the sample rate. When they settle
+    (120 ms), it loads or generates the IR, runs prepareConvolution() and publishes the result
+    through one atomic pointer. The audio thread takes it with takePending(), installs it in the
+    engine and acknowledges its serial number. An object is freed by the worker only when a newer
+    one has been acknowledged and the engine reports it no longer in use (its kernel may still be
+    fading out), so the audio thread never touches freed memory and never allocates or frees.
+
+    Builds happen only while the convolution node is switched on (or once it has been used). */
+class ConvolutionManager final : private juce::Thread
+{
+public:
+    using InUseQuery = std::function<bool (const PreparedConvolution*)>;
+
+    ConvolutionManager (const ParameterReader& reader, InUseQuery inUse);
+    ~ConvolutionManager() override;
+
+    // ---- audio thread ----------------------------------------------------------------------
+    [[nodiscard]] const PreparedConvolution* takePending() noexcept { return pending.exchange (nullptr, std::memory_order_acq_rel); }
+    void acknowledge (const PreparedConvolution* installed) noexcept;
+
+    // ---- any thread ------------------------------------------------------------------------
+    void setSampleRate (double sampleRate);
+    void setUserIrFile (const juce::String& path);
+    [[nodiscard]] juce::String getUserIrFile() const;
+    /** Renders the current algorithmic setting into a true-stereo IR file in the capture folder
+        (worker thread), then makes it the user IR file. `onDone` runs on the message thread. */
+    void requestCapture (const std::array<float, kMaxParameters>& values, double tempoBpm,
+                         std::function<void (const juce::Result&, const juce::File&)> onDone);
+    [[nodiscard]] ui::IrInfo getInfo() const;
+    [[nodiscard]] std::uint64_t getInfoSerial() const noexcept { return infoSerial.load (std::memory_order_acquire); }
+    /** Seconds of tail the node adds (IR length, or hybrid split + tail), for the host's tail length. */
+    [[nodiscard]] double getTailSeconds (double hybridDecayScale) const;
+    /** Tests and tools: waits until the IR for the current parameters is published (or timeout). */
+    bool waitUntilIdle (int timeoutMs);
+
+    static juce::File getCaptureDirectory();
+    /** Reads up to 12 s of a WAV / AIFF / FLAC file: 1 channel (mono), 2 (stereo), 4 (true
+        stereo); 3 channels use the first 2, more than 4 the first 4. */
+    static juce::Result loadIrFile (const juce::File& file, IrData& out);
+    /** Writes a 32-bit float WAV file. */
+    static juce::Result writeIrFile (const juce::File& file, const IrData& ir);
+    /** The algorithmic part of a setting (convolution node off, wet bus only, no output
+        protection) as a 4-channel true-stereo IR (LL, LR, RL, RR), trimmed at -100 dB, <= 10 s. */
+    static IrData renderCapture (const std::array<float, kMaxParameters>& values, double tempoBpm, double sampleRate);
+
+private:
+    struct Key
+    {
+        int source = -1;
+        juce::String file;
+        juce::int64 fileTime = 0;
+        ConvolutionBuildSpec spec;
+        double sampleRate = 0.0;
+
+        [[nodiscard]] bool operator== (const Key& o) const noexcept
+        {
+            return source == o.source && file == o.file && fileTime == o.fileTime && spec == o.spec && sampleRate == o.sampleRate;
+        }
+    };
+    struct CaptureRequest
+    {
+        std::array<float, kMaxParameters> values {};
+        double tempo = 120.0;
+        std::function<void (const juce::Result&, const juce::File&)> onDone;
+    };
+
+    void run() override;
+    Key desiredKey (const std::array<float, kMaxParameters>& v) const;
+    void build (const Key& key);
+    void publish (std::unique_ptr<PreparedConvolution> p);
+    void collectGarbage();
+    void handleCapture();
+    void setInfo (ui::IrInfo info);
+    void setStatus (bool busy, bool error, const juce::String& message);
+
+    const ParameterReader& reader;
+    InUseQuery inUse;
+
+    std::atomic<const PreparedConvolution*> pending { nullptr };
+    std::atomic<std::uint64_t> installedSerial { 0 };
+    std::atomic<double> sampleRate { 0.0 };
+    std::atomic<bool> idle { true };
+
+    // Worker thread only (and the destructor, after the thread has stopped).
+    std::vector<std::unique_ptr<PreparedConvolution>> owned;
+    std::uint64_t serialCounter = 0;
+    Key builtKey, wantedKey;
+    bool haveBuilt = false, everEnabled = false;
+    juce::uint32 wantedSince = 0;
+    Key cachedFileKey;
+    IrData cachedFile;
+    int cachedSynthetic = -1;
+    double cachedSyntheticRate = 0.0;
+    IrData cachedSyntheticIr;
+
+    mutable std::mutex fileMutex;
+    juce::String userFile;
+    mutable std::mutex infoMutex;
+    ui::IrInfo info;
+    std::atomic<std::uint64_t> infoSerial { 0 };
+    std::mutex captureMutex;
+    std::unique_ptr<CaptureRequest> captureRequest;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ConvolutionManager)
+};
+
+} // namespace zygote::reverb::plugin

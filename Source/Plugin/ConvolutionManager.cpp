@@ -1,0 +1,460 @@
+#include "Plugin/ConvolutionManager.h"
+
+#include "DSP/Convolution/SyntheticIr.h"
+#include "DSP/Engine/ParameterMapping.h"
+#include "DSP/Engine/ZusteEngine.h"
+#include "Plugin/TailEstimate.h"
+#include "Presets/PresetManager.h"
+
+#include <cmath>
+
+namespace zygote::reverb::plugin
+{
+namespace
+{
+    constexpr int kPollMs = 40;
+    constexpr juce::uint32 kSettleMs = 120;
+    constexpr double kMaxFileSeconds = 12.0; // 10 s of IR plus room for leading silence / start offset
+
+    juce::String describeChannels (int n)
+    {
+        return n == 1 ? "mono" : n == 2 ? "stereo" : n == 4 ? "true stereo" : juce::String (n) + " channels";
+    }
+} // namespace
+
+ConvolutionManager::ConvolutionManager (const ParameterReader& r, InUseQuery query)
+    : juce::Thread ("ZYGOTE REVERB IR builder"), reader (r), inUse (std::move (query))
+{
+    (void) builtInSyntheticIrs(); // static table initialised here, not on the audio thread
+    startThread (juce::Thread::Priority::low);
+}
+
+ConvolutionManager::~ConvolutionManager()
+{
+    stopThread (10000);
+    pending.store (nullptr);
+    owned.clear();
+}
+
+void ConvolutionManager::acknowledge (const PreparedConvolution* installed) noexcept
+{
+    if (installed != nullptr)
+        installedSerial.store (installed->serial, std::memory_order_release);
+}
+
+void ConvolutionManager::setSampleRate (double fs)
+{
+    sampleRate.store (fs);
+    idle.store (false);
+    notify();
+}
+
+void ConvolutionManager::setUserIrFile (const juce::String& path)
+{
+    {
+        const std::lock_guard<std::mutex> lock (fileMutex);
+        userFile = path;
+    }
+    idle.store (false);
+    notify();
+}
+
+juce::String ConvolutionManager::getUserIrFile() const
+{
+    const std::lock_guard<std::mutex> lock (fileMutex);
+    return userFile;
+}
+
+void ConvolutionManager::requestCapture (const std::array<float, kMaxParameters>& values, double tempo,
+                                         std::function<void (const juce::Result&, const juce::File&)> onDone)
+{
+    auto request = std::make_unique<CaptureRequest>();
+    request->values = values;
+    request->tempo = tempo;
+    request->onDone = std::move (onDone);
+    {
+        const std::lock_guard<std::mutex> lock (captureMutex);
+        captureRequest = std::move (request);
+    }
+    notify();
+}
+
+ui::IrInfo ConvolutionManager::getInfo() const
+{
+    const std::lock_guard<std::mutex> lock (infoMutex);
+    return info;
+}
+
+double ConvolutionManager::getTailSeconds (double hybridDecayScale) const
+{
+    const std::lock_guard<std::mutex> lock (infoMutex);
+    if (! info.hasIr)
+        return 0.0;
+    if (info.mode == ConvolutionMode::Hybrid)
+    {
+        const auto& d = info.tail.decay;
+        return info.tail.splitS + std::max ({ d.t60Low, d.t60Mid, d.t60High }) * std::clamp (hybridDecayScale, 0.1, 10.0);
+    }
+    return info.lengthS;
+}
+
+bool ConvolutionManager::waitUntilIdle (int timeoutMs)
+{
+    const auto start = juce::Time::getMillisecondCounter();
+    idle.store (false);
+    notify();
+    while (juce::Time::getMillisecondCounter() - start < (juce::uint32) timeoutMs)
+    {
+        if (idle.load())
+            return true;
+        juce::Thread::sleep (5);
+    }
+    return false;
+}
+
+juce::File ConvolutionManager::getCaptureDirectory()
+{
+    return presets::PresetManager::getRootDirectory().getChildFile ("IR Captures");
+}
+
+void ConvolutionManager::setInfo (ui::IrInfo i)
+{
+    const std::lock_guard<std::mutex> lock (infoMutex);
+    i.serial = info.serial + 1;
+    info = std::move (i);
+    infoSerial.store (info.serial, std::memory_order_release);
+}
+
+void ConvolutionManager::setStatus (bool busy, bool error, const juce::String& message)
+{
+    const std::lock_guard<std::mutex> lock (infoMutex);
+    info.busy = busy;
+    info.error = error;
+    info.message = message;
+    ++info.serial;
+    infoSerial.store (info.serial, std::memory_order_release);
+}
+
+// ----------------------------------------------------------------------------------------------
+
+ConvolutionManager::Key ConvolutionManager::desiredKey (const std::array<float, kMaxParameters>& v) const
+{
+    Key k;
+    k.source = params::convolutionSource (v.data());
+    k.spec = params::convolutionBuildSpec (v.data());
+    k.sampleRate = sampleRate.load();
+    if (k.source == 0)
+    {
+        k.file = getUserIrFile();
+        if (k.file.isNotEmpty())
+            k.fileTime = juce::File (k.file).getLastModificationTime().toMilliseconds();
+    }
+    return k;
+}
+
+void ConvolutionManager::run()
+{
+    while (! threadShouldExit())
+    {
+        wait (kPollMs);
+        if (threadShouldExit())
+            break;
+        collectGarbage();
+        handleCapture();
+
+        std::array<float, kMaxParameters> v {};
+        reader.read (v);
+        const bool enabled = v[(std::size_t) params::onConv] >= 0.5f;
+        everEnabled = everEnabled || enabled;
+        const auto key = desiredKey (v);
+        if (! (key.sampleRate > 0.0) || ! everEnabled || (haveBuilt && key == builtKey))
+        {
+            idle.store (true);
+            continue;
+        }
+        idle.store (false);
+        const auto now = juce::Time::getMillisecondCounter();
+        if (! (key == wantedKey))
+        {
+            wantedKey = key; // wait until the parameters settle (knob drags)
+            wantedSince = now;
+            continue;
+        }
+        if (now - wantedSince < kSettleMs)
+            continue;
+        build (key);
+    }
+}
+
+void ConvolutionManager::build (const Key& key)
+{
+    const double fs = key.sampleRate;
+    IrData ir;
+    juce::String name, problem;
+    double fileRate = 0.0;
+    int channels = 0;
+    if (key.source == 0)
+    {
+        if (key.file.isEmpty())
+        {
+            problem = "No IR file loaded: load a WAV / AIFF / FLAC file or choose a built-in IR.";
+            name = "User IR File";
+        }
+        else
+        {
+            const juce::File file (key.file);
+            name = file.getFileName();
+            if (cachedFileKey.file == key.file && cachedFileKey.fileTime == key.fileTime && cachedFile.length() > 0)
+                ir = cachedFile;
+            else
+            {
+                setStatus (true, false, "Loading " + name + "...");
+                const auto r = loadIrFile (file, ir);
+                if (r.failed())
+                    problem = r.getErrorMessage();
+                else
+                {
+                    cachedFileKey = key;
+                    cachedFile = ir;
+                }
+            }
+        }
+    }
+    else
+    {
+        const auto& spec = builtInSyntheticIrs()[(std::size_t) (key.source - 1)];
+        name = juce::String (spec.name) + " (synthetic)";
+        if (cachedSynthetic == key.source && cachedSyntheticRate == fs)
+            ir = cachedSyntheticIr;
+        else
+        {
+            setStatus (true, false, "Generating " + juce::String (spec.name) + "...");
+            ir = generateSyntheticIr (spec, fs);
+            cachedSynthetic = key.source;
+            cachedSyntheticRate = fs;
+            cachedSyntheticIr = ir;
+        }
+    }
+    fileRate = ir.sampleRate;
+    channels = (int) ir.channels.size();
+
+    std::unique_ptr<PreparedConvolution> p;
+    if (problem.isEmpty())
+    {
+        setStatus (true, false, "Preparing " + name + "...");
+        p = prepareConvolution (ir, key.spec, fs);
+        if (p == nullptr)
+            problem = "The IR is empty after trimming (check IR Start / IR Length).";
+    }
+    const bool ok = p != nullptr;
+    if (! ok)
+    {
+        p = std::make_unique<PreparedConvolution>(); // no kernel: the node goes silent (faded)
+        p->sampleRate = fs;
+    }
+    p->serial = ++serialCounter;
+
+    ui::IrInfo i;
+    i.hasIr = ok;
+    i.error = ! ok && key.source == 0 && key.file.isNotEmpty();
+    i.sourceName = name;
+    i.channels = channels;
+    i.fileSampleRate = fileRate;
+    i.sampleRate = fs;
+    if (ok)
+    {
+        i.lengthS = p->irLengthS;
+        i.mode = p->mode;
+        i.analysis = p->analysis;
+        i.tail = p->tail;
+        i.kernelGainBound = p->kernelGainBound;
+        i.envelopeDb = p->envelopeDb;
+        i.tailEnvelopeDb = p->tailEnvelopeDb;
+        juce::String m;
+        m << describeChannels (channels);
+        if (std::abs (fileRate - fs) > 0.5)
+            m << ", resampled " << juce::String (fileRate / 1000.0, 1) << " -> " << juce::String (fs / 1000.0, 1) << " kHz";
+        m << (p->mode == ConvolutionMode::Hybrid ? ".  Hybrid: IR to " + juce::String ((int) std::lround (p->tail.splitS * 1000.0))
+                                                         + " ms, then a matched algorithmic tail."
+                                                   : ".  Full convolution, zero latency.");
+        i.message = m;
+    }
+    else
+    {
+        i.message = problem;
+    }
+    publish (std::move (p));
+    setInfo (std::move (i));
+    builtKey = key;
+    haveBuilt = true;
+}
+
+void ConvolutionManager::publish (std::unique_ptr<PreparedConvolution> p)
+{
+    const auto* raw = p.get();
+    owned.push_back (std::move (p));
+    if (const auto* previous = pending.exchange (raw, std::memory_order_acq_rel); previous != nullptr)
+    {
+        // Never taken by the audio thread: safe to free now.
+        owned.erase (std::remove_if (owned.begin(), owned.end(), [previous] (const auto& o) { return o.get() == previous; }), owned.end());
+    }
+}
+
+void ConvolutionManager::collectGarbage()
+{
+    const auto installed = installedSerial.load (std::memory_order_acquire);
+    const auto* waiting = pending.load (std::memory_order_acquire);
+    owned.erase (std::remove_if (owned.begin(), owned.end(),
+                                 [&] (const std::unique_ptr<PreparedConvolution>& o) {
+                                     return o.get() != waiting && o->serial < installed && ! inUse (o.get());
+                                 }),
+                 owned.end());
+}
+
+void ConvolutionManager::handleCapture()
+{
+    std::unique_ptr<CaptureRequest> request;
+    {
+        const std::lock_guard<std::mutex> lock (captureMutex);
+        request = std::move (captureRequest);
+    }
+    if (request == nullptr)
+        return;
+    const double fs = sampleRate.load() > 0.0 ? sampleRate.load() : 48000.0;
+    setStatus (true, false, "Capturing the current reverb...");
+    const auto ir = renderCapture (request->values, request->tempo, fs);
+    const auto folder = getCaptureDirectory();
+    auto file = folder.getChildFile ("Capture " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S") + ".wav")
+                    .getNonexistentSibling();
+    auto result = folder.createDirectory();
+    if (result.wasOk())
+        result = writeIrFile (file, ir);
+    if (result.wasOk())
+        setUserIrFile (file.getFullPathName());
+    else
+        setStatus (false, true, "Capture failed: " + result.getErrorMessage());
+    if (request->onDone)
+    {
+        auto done = std::move (request->onDone);
+        juce::MessageManager::callAsync ([done, result, file] { done (result, file); });
+    }
+}
+
+// ----------------------------------------------------------------------------------------------
+
+juce::Result ConvolutionManager::loadIrFile (const juce::File& file, IrData& out)
+{
+    if (! file.existsAsFile())
+        return juce::Result::fail ("File not found: " + file.getFullPathName());
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (file));
+    if (r == nullptr)
+        return juce::Result::fail ("Unsupported or unreadable audio file: " + file.getFileName());
+    const int fileChannels = (int) r->numChannels;
+    if (fileChannels < 1 || ! (r->sampleRate > 0.0))
+        return juce::Result::fail ("Invalid audio file: " + file.getFileName());
+    const auto maxLength = (juce::int64) std::ceil (kMaxFileSeconds * r->sampleRate);
+    const int length = (int) std::min (r->lengthInSamples, maxLength);
+    if (length <= 0)
+        return juce::Result::fail ("Empty audio file: " + file.getFileName());
+    const int used = fileChannels >= 4 ? 4 : std::min (fileChannels, 2);
+    juce::AudioBuffer<float> buffer (fileChannels, length);
+    if (! r->read (buffer.getArrayOfWritePointers(), fileChannels, 0, length))
+        return juce::Result::fail ("Could not read " + file.getFileName());
+    out.sampleRate = r->sampleRate;
+    out.channels.assign ((std::size_t) used, std::vector<float> ((std::size_t) length));
+    for (int c = 0; c < used; ++c)
+    {
+        const float* src = buffer.getReadPointer (c);
+        for (int i = 0; i < length; ++i)
+            out.channels[(std::size_t) c][(std::size_t) i] = std::isfinite (src[i]) ? src[i] : 0.0f;
+    }
+    return juce::Result::ok();
+}
+
+juce::Result ConvolutionManager::writeIrFile (const juce::File& file, const IrData& ir)
+{
+    if (ir.channels.empty() || ir.length() == 0)
+        return juce::Result::fail ("Nothing to write");
+    file.deleteFile();
+    auto fileStream = file.createOutputStream();
+    if (fileStream == nullptr || fileStream->failedToOpen())
+        return juce::Result::fail ("Cannot write " + file.getFullPathName());
+    std::unique_ptr<juce::OutputStream> stream (std::move (fileStream));
+    juce::WavAudioFormat wav;
+    const auto options = juce::AudioFormatWriterOptions()
+                             .withSampleRate (ir.sampleRate)
+                             .withNumChannels ((int) ir.channels.size())
+                             .withBitsPerSample (32)
+                             .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    auto writer = wav.createWriterFor (stream, options);
+    if (writer == nullptr)
+        return juce::Result::fail ("WAV writer refused the format");
+    std::vector<const float*> pointers;
+    for (const auto& c : ir.channels)
+        pointers.push_back (c.data());
+    if (! writer->writeFromFloatArrays (pointers.data(), (int) pointers.size(), ir.length()))
+        return juce::Result::fail ("Write error: " + file.getFullPathName());
+    return juce::Result::ok();
+}
+
+IrData ConvolutionManager::renderCapture (const std::array<float, kMaxParameters>& values, double tempo, double fs)
+{
+    auto v = values;
+    v[(std::size_t) params::onConv] = 0.0f; // the algorithmic part only
+    auto settings = params::mapToEngine (v.data(), tempo, fs);
+    settings.routing.enabled[(std::size_t) Node::Convolution] = false;
+    settings.dryDb = -120.0;
+    settings.wetDb = 0.0;
+    settings.inputGainDb = 0.0;
+    settings.outputGainDb = 0.0;
+    settings.outputProtection = false;
+
+    const double tail = estimateTailSeconds (v.data(), 0.0);
+    const int length = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((std::isfinite (tail) ? tail + 0.3 : 10.0) * fs));
+    IrData ir;
+    ir.sampleRate = fs;
+    ir.channels.assign (4, std::vector<float> ((std::size_t) length, 0.0f));
+    for (int side = 0; side < 2; ++side)
+    {
+        auto enginePtr = std::make_unique<ZusteEngine>();
+        auto& engine = *enginePtr;
+        engine.setSettings (settings);
+        engine.prepare (fs, 4096);
+        engine.reset();
+        std::vector<float> l ((std::size_t) length, 0.0f), r ((std::size_t) length, 0.0f);
+        (side == 0 ? l : r)[0] = 1.0f;
+        for (int offset = 0; offset < length; offset += 4096)
+        {
+            engine.setSettings (settings);
+            engine.process (l.data() + offset, r.data() + offset, std::min (4096, length - offset));
+        }
+        ir.channels[(std::size_t) (2 * side)] = std::move (l);     // LL or RL
+        ir.channels[(std::size_t) (2 * side + 1)] = std::move (r); // LR or RR
+    }
+    // Trim below -100 dB of the peak, with a 10 ms fade.
+    float peak = 0.0f;
+    for (const auto& c : ir.channels)
+        for (float x : c)
+            peak = std::max (peak, std::abs (x));
+    int last = 0;
+    for (const auto& c : ir.channels)
+        for (int i = length - 1; i > last; --i)
+            if (std::abs (c[(std::size_t) i]) > peak * 1.0e-5f)
+            {
+                last = i;
+                break;
+            }
+    const int keep = std::min (length, last + 1 + (int) std::lround (0.01 * fs));
+    const int fade = std::min (keep, (int) std::lround (0.01 * fs));
+    for (auto& c : ir.channels)
+    {
+        c.resize ((std::size_t) keep);
+        for (int i = 0; i < fade; ++i)
+            c[(std::size_t) (keep - fade + i)] *= (float) (0.5 + 0.5 * std::cos (kPi * (i + 1) / (double) fade));
+    }
+    return ir;
+}
+
+} // namespace zygote::reverb::plugin

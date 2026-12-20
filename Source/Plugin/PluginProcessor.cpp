@@ -1,6 +1,7 @@
 #include "Plugin/PluginProcessor.h"
 
 #include "Plugin/PluginEditor.h"
+#include "Plugin/TailEstimate.h"
 
 #include <limits>
 
@@ -10,6 +11,7 @@ namespace
 {
     constexpr double kBypassFadeS = 0.020;
     constexpr const char* kStateVersionProperty = "stateVersion";
+    constexpr const char* kIrFileProperty = "convIrFile";
 } // namespace
 
 ZygoteReverbProcessor::ZygoteReverbProcessor()
@@ -23,6 +25,7 @@ ZygoteReverbProcessor::ZygoteReverbProcessor()
     (void) params::sendIndex (0, 0);          // initialise the static tables off the audio thread
     (void) params::defaultSend (0, 0);
     state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
+    convolution = std::make_unique<ConvolutionManager> (reader, [this] (const PreparedConvolution* p) { return engine.isConvolutionInUse (p); });
 }
 
 ZygoteReverbProcessor::~ZygoteReverbProcessor() = default;
@@ -40,7 +43,8 @@ bool ZygoteReverbProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
     currentSampleRate.store (sampleRate, std::memory_order_relaxed);
-    engine.prepare (sampleRate, maximumExpectedSamplesPerBlock);
+    engine.prepare (sampleRate, maximumExpectedSamplesPerBlock); // drops IR data built for another rate
+    convolution->setSampleRate (sampleRate);                    // ... and the builder makes new data
     reader.read (snapshot);
     engine.setSettings (params::mapToEngine (snapshot.data(), lastTempo.load(), sampleRate));
     engine.reset();
@@ -91,6 +95,11 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         for (int c = 0; c < 2; ++c)
             dryCopy.copyFrom (c, 0, buffer, c, 0, n);
 
+    if (const auto* prepared = convolution->takePending())
+    {
+        engine.setConvolution (prepared); // lock-free hand-off; the builder frees old data later
+        convolution->acknowledge (prepared);
+    }
     reader.read (snapshot);
     engine.setSettings (params::mapToEngine (snapshot.data(), lastTempo.load (std::memory_order_relaxed), getSampleRate()));
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n);
@@ -143,16 +152,7 @@ double ZygoteReverbProcessor::getTailLengthSeconds() const
 {
     std::array<float, kMaxParameters> v {};
     reader.read (v);
-    using namespace params;
-    if (v[(std::size_t) freeze] >= 0.5f || v[(std::size_t) dlyFreeze] >= 0.5f || v[(std::size_t) ppFreeze] >= 0.5f)
-        return std::numeric_limits<double>::infinity();
-    const double t60 = v[(std::size_t) decay] * std::max ({ 1.0f, v[(std::size_t) lowDecay], v[(std::size_t) highDecay] });
-    // Delay tails: repeats fall by 20 log10(fb) dB per period; time to -60 dB.
-    auto echoTail = [] (double period, double fb) { return fb > 0.001 ? period * std::log (1.0e-3) / std::log (fb) : period; };
-    const double delayTail = echoTail (std::max (v[(std::size_t) dlyTimeL], v[(std::size_t) dlyTimeR]) * 1.0e-3,
-                                       v[(std::size_t) dlyFeedback] * 0.01);
-    const double ppTail = echoTail (v[(std::size_t) ppTime] * 1.0e-3, v[(std::size_t) ppFeedback] * 0.01);
-    return std::min (120.0, v[(std::size_t) preDelay] * 1.0e-3 + std::max ({ t60, delayTail, ppTail }));
+    return estimateTailSeconds (v.data(), convolution->getTailSeconds (v[(std::size_t) params::convTailDecay]));
 }
 
 juce::AudioProcessorParameter* ZygoteReverbProcessor::getBypassParameter() const { return bypassParameter; }
@@ -161,6 +161,7 @@ void ZygoteReverbProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto copy = state.copyState();
     copy.setProperty (kStateVersionProperty, kStateVersion, nullptr);
+    copy.setProperty (kIrFileProperty, convolution->getUserIrFile(), nullptr);
     if (auto xml = copy.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -174,13 +175,18 @@ void ZygoteReverbProcessor::setStateInformation (const void* data, int sizeInByt
             // Parameters missing from older states keep their defaults (APVTS behaviour).
             state.replaceState (tree);
             state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
+            convolution->setUserIrFile (tree.getProperty (kIrFileProperty).toString());
         }
 }
 
 presets::PresetManager& ZygoteReverbProcessor::getPresetManager()
 {
     if (presetManager == nullptr)
+    {
         presetManager = std::make_unique<presets::PresetManager> (state);
+        presetManager->getIrFile = [this] { return convolution->getUserIrFile(); };
+        presetManager->setIrFile = [this] (const juce::String& f) { convolution->setUserIrFile (f); };
+    }
     return *presetManager;
 }
 

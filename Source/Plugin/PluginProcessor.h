@@ -4,6 +4,7 @@
 
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
+#include "Plugin/ConvolutionManager.h"
 #include "Plugin/ParameterLayout.h"
 #include "Presets/PresetManager.h"
 
@@ -76,6 +77,9 @@ public:
     /** Created on first use, on the message thread (it reads preset files). */
     presets::PresetManager& getPresetManager();
 
+    /** Background builder of the convolution node's IR data. */
+    ConvolutionManager& getConvolutionManager() noexcept { return *convolution; }
+
 protected:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
@@ -90,6 +94,7 @@ private:
     std::array<float, kMaxParameters> snapshot {};
     juce::AudioParameterBool* bypassParameter = nullptr;
     std::unique_ptr<presets::PresetManager> presetManager;
+    std::unique_ptr<ConvolutionManager> convolution; // after the engine: destroyed first
 
     // Soft bypass (20 ms crossfade) with a pre-allocated dry copy.
     juce::AudioBuffer<float> dryCopy;

@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "GUI/Controls.h"
+#include "GUI/ConvolutionPanel.h"
 #include "GUI/Displays.h"
 #include "GUI/Meters.h"
 #include "GUI/Panels.h"
@@ -27,14 +28,22 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    /** Selects the analysis display (0 decay, 1 early, 2 graph) and the module panel (tab order). */
+    /** Selects the analysis display (0 decay, 1 early, 2 graph) and the module panel (tab order:
+        reverb, early, delay, ping-pong, chorus, flanger, diffuser, convolution, routing, output). */
     void showView (int display, int panel)
     {
         showDisplay (display);
         showPanel (panel);
     }
     /** Pulls meters and the display model from the processor now (tools and tests). */
-    void refreshNow() { timerCallback(); refreshModel (true); }
+    void refreshNow()
+    {
+        timerCallback();
+        refreshModel (true);
+        for (auto* p : panels)
+            if (auto* conv = dynamic_cast<ui::ConvolutionPanel*> (p))
+                conv->refresh();
+    }
 
 private:
     void timerCallback() override;

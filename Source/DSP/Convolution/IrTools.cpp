@@ -287,6 +287,7 @@ IrAnalysis analyseImpulseResponse (const IrData& ir)
             if (above / erfcNorm >= 0.9)
             {
                 a.mixingTimeS = (t - onset) / fs;
+                a.mixingReached = true;
                 break;
             }
         }
@@ -296,7 +297,7 @@ IrAnalysis analyseImpulseResponse (const IrData& ir)
     {
         const auto& l = ir.channels[0];
         const auto& r = ir.channels[ir.channels.size() >= 4 ? 3 : 1];
-        const auto from = (std::size_t) std::lround (a.mixingTimeS * fs);
+        const auto from = (std::size_t) std::lround ((a.mixingReached ? a.mixingTimeS : 0.050) * fs);
         double sll = 0, srr = 0, slr = 0;
         for (std::size_t i = from; i < std::min (l.size(), r.size()); ++i)
         {
