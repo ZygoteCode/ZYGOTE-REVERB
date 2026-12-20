@@ -39,6 +39,8 @@ public:
     /** Any thread: true while either slot still references `kernel`. */
     [[nodiscard]] bool isInUse (const ConvolutionKernel* kernel) const noexcept;
     [[nodiscard]] bool isSwitching() const noexcept { return incoming >= 0; }
+    /** Longest IR this engine runs in full (10 s at the prepared rate); longer kernels are cut. */
+    [[nodiscard]] int maxIrSamples() const noexcept { return maxLength; }
 
     void process (double inL, double inR, double& outL, double& outR) noexcept;
 
@@ -87,6 +89,7 @@ private:
 
     std::array<Slot, 2> slots;
     int active = 0, incoming = -1;
+    int maxLength = 0;
     double fade = 1.0, fadeStep = 0.0;
     bool fading = false;
     bool inputSeen = false; // any non-zero input since reset(): kernel changes must then crossfade

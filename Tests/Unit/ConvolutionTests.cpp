@@ -72,7 +72,7 @@ TEST_CASE ("Partition plan covers every tap exactly once", "[convolution]")
         }
         REQUIRE (covered == length);
     }
-    REQUIRE (ConvolutionPlan::maxPartitions (2) == (ConvolutionPlan::kMaxIrSamples - 8192) / 4096);
+    REQUIRE (ConvolutionPlan::maxPartitions (2, 480000) == (480000 - 8192 + 4095) / 4096);
 }
 
 TEST_CASE ("Convolution equals direct convolution with zero latency (stereo IR)", "[convolution]")
@@ -199,25 +199,58 @@ TEST_CASE ("Convolution processing and kernel installation do not allocate", "[c
     REQUIRE (counter.allocations() == 0);
 }
 
-TEST_CASE ("The longest supported IR builds and runs; longer ones are truncated", "[convolution]")
+TEST_CASE ("IRs up to 10 s run in full; longer ones are cut", "[convolution]")
 {
-    std::vector<float> h ((std::size_t) ConvolutionPlan::kMaxIrSamples + 5000, 0.0f);
+    const int maxLength = ConvolutionPlan::maxIrSamples (kFs);
+    REQUIRE (maxLength == 480000);
+    REQUIRE (ConvolutionPlan::maxIrSamples (192000.0) == 1920000);
+    std::vector<float> h ((std::size_t) maxLength + 5000, 0.0f);
     h[0] = 1.0f;
-    h[(std::size_t) ConvolutionPlan::kMaxIrSamples - 1] = 0.5f;
-    auto k = buildConvolutionKernel ({ h });
-    REQUIRE (k->length == ConvolutionPlan::kMaxIrSamples);
-    REQUIRE (k->partitions[2] == ConvolutionPlan::maxPartitions (2));
+    h[(std::size_t) maxLength - 1] = 0.5f;
+    h[(std::size_t) maxLength + 100] = 0.25f; // beyond 10 s: dropped
+    auto k = buildConvolutionKernel ({ h }, TrueStereoOrder::LL_LR_RL_RR, maxLength);
+    REQUIRE (k->length == maxLength);
+    REQUIRE (k->partitions[2] == ConvolutionPlan::maxPartitions (2, maxLength));
     ConvolutionEngine e;
     e.prepare (kFs);
+    REQUIRE (e.maxIrSamples() == maxLength);
     e.setKernel (k.get());
-    double last = 0.0;
-    for (int i = 0; i < ConvolutionPlan::kMaxIrSamples; ++i)
+    double last = 0.0, after = 0.0;
+    for (int i = 0; i < maxLength + 200; ++i)
     {
         double l = 0.0, r = 0.0;
         e.process (i == 0 ? 1.0 : 0.0, 0.0, l, r);
         if (i == 0)
             REQUIRE (std::abs (l - 1.0) < 1.0e-6);
-        last = l;
+        if (i == maxLength - 1)
+            last = l;
+        if (i == maxLength + 100)
+            after = l;
     }
     REQUIRE (std::abs (last - 0.5) < 1.0e-5);
+    REQUIRE (std::abs (after) < 1.0e-6);
+}
+
+TEST_CASE ("A kernel longer than the engine capacity is cut safely", "[convolution]")
+{
+    // Engine prepared at 8 kHz: capacity 80 000 taps; segment 2 covers 8192 + 18 x 4096 = 81 920 taps.
+    ConvolutionEngine e;
+    e.prepare (8000.0);
+    const auto h = randomIr (100000, 41u);
+    auto k = buildConvolutionKernel ({ h });
+    REQUIRE (k->length == 100000);
+    e.setKernel (k.get());
+    const int covered = 8192 + ConvolutionPlan::maxPartitions (2, e.maxIrSamples()) * 4096;
+    double worst = 0.0, beyond = 0.0;
+    for (int i = 0; i < 100000; ++i)
+    {
+        double l = 0.0, r = 0.0;
+        e.process (i == 0 ? 1.0 : 0.0, 0.0, l, r);
+        if (i < covered)
+            worst = std::max (worst, std::abs (l - h[(std::size_t) i]));
+        else
+            beyond = std::max (beyond, std::abs (l));
+    }
+    REQUIRE (worst < 1.0e-6);
+    REQUIRE (beyond < 1.0e-6);
 }

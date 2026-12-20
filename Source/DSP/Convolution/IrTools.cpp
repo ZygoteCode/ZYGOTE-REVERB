@@ -1,0 +1,313 @@
+#include "DSP/Convolution/IrTools.h"
+
+#include "DSP/Core/MathUtils.h"
+#include "DSP/Filters/Biquad.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace zygote::reverb
+{
+namespace
+{
+    double besselI0 (double x) noexcept
+    {
+        double sum = 1.0, term = 1.0;
+        for (int k = 1; k < 50; ++k)
+        {
+            term *= (x / (2.0 * k)) * (x / (2.0 * k));
+            sum += term;
+            if (term < 1.0e-12 * sum)
+                break;
+        }
+        return sum;
+    }
+
+    double decayFit (const std::vector<double>& edc, double fs, double from, double to) noexcept
+    {
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        int n = 0;
+        for (std::size_t i = 0; i < edc.size(); ++i)
+            if (edc[i] <= from && edc[i] >= to)
+            {
+                const double t = (double) i / fs;
+                sx += t; sy += edc[i]; sxx += t * t; sxy += t * edc[i];
+                ++n;
+            }
+        if (n < 8)
+            return 0.0;
+        const double slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+        return slope < 0.0 ? -60.0 / slope : 0.0;
+    }
+
+    double decayTime (const std::vector<double>& edc, double fs) noexcept
+    {
+        const double minDb = edc.empty() ? 0.0 : edc.back();
+        if (minDb < -36.0)
+            return decayFit (edc, fs, -5.0, -35.0);   // T30
+        if (minDb < -26.0)
+            return decayFit (edc, fs, -5.0, -25.0);   // T20
+        return decayFit (edc, fs, -1.0, std::max (minDb + 1.0, -20.0));
+    }
+
+    std::vector<float> mono (const IrData& ir)
+    {
+        std::vector<float> m ((std::size_t) ir.length(), 0.0f);
+        for (const auto& c : ir.channels)
+            for (std::size_t i = 0; i < m.size() && i < c.size(); ++i)
+                m[i] += c[i];
+        return m;
+    }
+
+    // Q values of the two biquad sections of a 4th-order Butterworth filter.
+    constexpr double kButterQ4[2] = { 0.54119610014619698, 1.30656296487637652 };
+
+    void butterworth4 (std::vector<float>& x, bool highPass, double cutoffHz, double fs, bool backward)
+    {
+        Biquad section[2];
+        for (int i = 0; i < 2; ++i)
+            section[i].setCoefficients (designBiquad (highPass ? FilterType::HighPass : FilterType::LowPass, cutoffHz, kButterQ4[i], 0.0, fs));
+        auto run = [&section] (float& v) { v = (float) section[1].process (section[0].process (v)); };
+        if (backward)
+            for (auto it = x.rbegin(); it != x.rend(); ++it)
+                run (*it);
+        else
+            for (auto& v : x)
+                run (v);
+    }
+} // namespace
+
+void zeroPhaseButterworth4 (std::vector<float>& x, bool highPass, double cutoffHz, double sampleRate)
+{
+    const double fc = std::clamp (cutoffHz, 1.0, 0.45 * sampleRate);
+    butterworth4 (x, highPass, fc, sampleRate, false);
+    butterworth4 (x, highPass, fc, sampleRate, true);
+}
+
+std::vector<float> octaveBand (const std::vector<float>& x, double centreHz, double sampleRate)
+{
+    auto y = x;
+    butterworth4 (y, true, std::clamp (centreHz / std::sqrt (2.0), 1.0, 0.45 * sampleRate), sampleRate, false);
+    butterworth4 (y, false, std::clamp (centreHz * std::sqrt (2.0), 1.0, 0.45 * sampleRate), sampleRate, false);
+    return y;
+}
+
+std::vector<float> resampleOffline (const std::vector<float>& x, double fromRate, double toRate)
+{
+    if (x.empty() || ! (fromRate > 0.0) || ! (toRate > 0.0) || std::abs (fromRate - toRate) < 1.0e-9)
+        return x;
+    const double ratio = fromRate / toRate;             // input samples per output sample
+    const double fc = std::min (1.0, toRate / fromRate); // normalised cutoff
+    const int zeroCrossings = 32;
+    const double halfWidth = zeroCrossings / fc;         // in input samples
+    const double beta = 9.0, i0Beta = besselI0 (beta);
+
+    // Tabulated kernel (fc sinc(fc d) * Kaiser(d / halfWidth)), 512 points per input sample,
+    // linearly interpolated: accurate to ~1e-6 and fast enough for 10 s IRs.
+    constexpr int kResolution = 512;
+    const int tableSize = (int) std::ceil (2.0 * halfWidth * kResolution) + 2;
+    std::vector<double> table ((std::size_t) tableSize);
+    for (int i = 0; i < tableSize; ++i)
+    {
+        const double d = (double) i / kResolution - halfWidth;
+        const double arg = kPi * fc * d;
+        const double sinc = (std::abs (arg) < 1.0e-12) ? 1.0 : std::sin (arg) / arg;
+        const double r = d / halfWidth;
+        const double w = (std::abs (r) >= 1.0) ? 0.0 : besselI0 (beta * std::sqrt (1.0 - r * r)) / i0Beta;
+        table[(std::size_t) i] = fc * sinc * w;
+    }
+    auto kernel = [&] (double d) {
+        const double pos = (d + halfWidth) * kResolution;
+        const int i = (int) pos;
+        if (i < 0 || i + 1 >= tableSize)
+            return 0.0;
+        const double f = pos - i;
+        return table[(std::size_t) i] + f * (table[(std::size_t) i + 1] - table[(std::size_t) i]);
+    };
+
+    const auto outLength = (std::size_t) std::ceil ((double) x.size() / ratio);
+    std::vector<float> y (outLength);
+    for (std::size_t n = 0; n < outLength; ++n)
+    {
+        const double p = (double) n * ratio;
+        const long k0 = (long) std::ceil (p - halfWidth), k1 = (long) std::floor (p + halfWidth);
+        double acc = 0.0;
+        for (long k = std::max (k0, 0L); k <= std::min (k1, (long) x.size() - 1); ++k)
+            acc += (double) x[(std::size_t) k] * kernel (p - (double) k);
+        y[n] = (float) acc;
+    }
+    return y;
+}
+
+IrData processImpulseResponse (const IrData& in, const IrProcessOptions& o)
+{
+    IrData out;
+    out.sampleRate = in.sampleRate;
+    if (in.channels.empty() || in.length() == 0)
+        return out;
+    const int length = in.length();
+
+    // Onset: first sample within 40 dB of the absolute peak (over all channels), minus 1 ms.
+    float peak = 0.0f;
+    for (const auto& c : in.channels)
+        for (float v : c)
+            peak = std::max (peak, std::abs (v));
+    int start = 0;
+    if (o.trimOnset && peak > 0.0f)
+    {
+        const float threshold = peak * 0.01f;
+        int first = length;
+        for (const auto& c : in.channels)
+            for (int i = 0; i < (int) c.size(); ++i)
+                if (std::abs (c[(std::size_t) i]) >= threshold)
+                {
+                    first = std::min (first, i);
+                    break;
+                }
+        start = std::max (0, first - (int) std::lround (0.001 * in.sampleRate));
+    }
+    start = std::min (length - 1, start + (int) std::lround (std::max (o.startMs, 0.0) * 1.0e-3 * in.sampleRate));
+    const int remaining = length - start;
+    const int keep = std::max (1, (int) std::lround (remaining * std::clamp (o.lengthFraction, 0.001, 1.0)));
+
+    out.channels.resize (in.channels.size());
+    for (std::size_t c = 0; c < in.channels.size(); ++c)
+    {
+        auto& dst = out.channels[c];
+        dst.assign ((std::size_t) keep, 0.0f);
+        for (int i = 0; i < keep && start + i < (int) in.channels[c].size(); ++i)
+            dst[(std::size_t) i] = in.channels[c][(std::size_t) (start + i)];
+        const int fade = std::min (keep, (int) std::lround (std::max (o.fadeOutMs, 0.0) * 1.0e-3 * in.sampleRate));
+        for (int i = 0; i < fade; ++i)
+            dst[(std::size_t) (keep - fade + i)] *= (float) (0.5 + 0.5 * std::cos (kPi * (i + 1) / (double) fade));
+        if (o.reverse)
+            std::reverse (dst.begin(), dst.end());
+    }
+
+    if (std::abs (o.targetRate - in.sampleRate) > 1.0e-6)
+    {
+        for (auto& c : out.channels)
+            c = resampleOffline (c, in.sampleRate, o.targetRate);
+        out.sampleRate = o.targetRate;
+    }
+
+    double gain = dbToAmplitude (o.gainDb);
+    if (o.normalize)
+    {
+        double maxEnergy = 0.0;
+        for (const auto& c : out.channels)
+        {
+            double e = 0.0;
+            for (float v : c)
+                e += (double) v * v;
+            maxEnergy = std::max (maxEnergy, e);
+        }
+        if (maxEnergy > 1.0e-20)
+            gain /= std::sqrt (maxEnergy);
+    }
+    for (auto& c : out.channels)
+        for (auto& v : c)
+            v = (float) (v * gain);
+    return out;
+}
+
+std::vector<double> energyDecayCurveDb (const std::vector<float>& h)
+{
+    std::vector<double> edc (h.size());
+    double acc = 0.0;
+    for (std::size_t i = h.size(); i-- > 0;)
+    {
+        acc += (double) h[i] * h[i];
+        edc[i] = acc;
+    }
+    const double total = std::max (acc, 1.0e-300);
+    for (auto& v : edc)
+        v = 10.0 * std::log10 (std::max (v / total, 1.0e-30));
+    return edc;
+}
+
+IrAnalysis analyseImpulseResponse (const IrData& ir)
+{
+    IrAnalysis a;
+    if (ir.channels.empty() || ir.length() < 64)
+        return a;
+    const double fs = ir.sampleRate;
+    a.channels = (int) ir.channels.size();
+    a.lengthS = ir.length() / fs;
+    const auto m = mono (ir);
+    double peak = 0.0, energy = 0.0;
+    for (float v : m)
+    {
+        peak = std::max (peak, (double) std::abs (v));
+        energy += (double) v * v;
+    }
+    a.peakDb = amplitudeToDb (peak);
+    a.energyDb = powerToDb (energy);
+
+    const auto edc = energyDecayCurveDb (m);
+    a.t30 = decayTime (edc, fs);
+    a.edt = decayFit (edc, fs, 0.0, -10.0);
+    a.t30Low = decayTime (energyDecayCurveDb (octaveBand (m, 125.0, fs)), fs);
+    a.t30Mid = decayTime (energyDecayCurveDb (octaveBand (m, 1000.0, fs)), fs);
+    a.t30High = decayTime (energyDecayCurveDb (octaveBand (m, 8000.0, fs)), fs);
+
+    // Mixing time: normalised echo density >= 0.9 (20 ms Hann window), searched in the first 400 ms.
+    {
+        const int win = std::max (3, (int) std::lround (0.020 * fs) | 1);
+        const int half = win / 2;
+        std::vector<double> w ((std::size_t) win);
+        double wsum = 0.0;
+        for (int i = 0; i < win; ++i)
+        {
+            w[(std::size_t) i] = 0.5 - 0.5 * std::cos (kTwoPi * (i + 1) / (win + 1));
+            wsum += w[(std::size_t) i];
+        }
+        for (auto& v : w)
+            v /= wsum;
+        const double erfcNorm = 0.31731050786291404; // erfc(1/sqrt 2)
+        int onset = 0;
+        for (int i = 0; i < (int) m.size(); ++i)
+            if (std::abs (m[(std::size_t) i]) >= 0.1 * peak)
+            {
+                onset = i;
+                break;
+            }
+        const int stop = std::min ((int) m.size() - half, onset + (int) std::lround (0.4 * fs));
+        a.mixingTimeS = 0.0;
+        for (int t = onset + half; t < stop; t += std::max (1, (int) (0.001 * fs)))
+        {
+            double var = 0.0;
+            for (int k = -half; k <= half; ++k)
+                var += w[(std::size_t) (k + half)] * (double) m[(std::size_t) (t + k)] * m[(std::size_t) (t + k)];
+            const double sigma = std::sqrt (var);
+            double above = 0.0;
+            for (int k = -half; k <= half; ++k)
+                if (std::abs (m[(std::size_t) (t + k)]) > sigma)
+                    above += w[(std::size_t) (k + half)];
+            if (above / erfcNorm >= 0.9)
+            {
+                a.mixingTimeS = (t - onset) / fs;
+                break;
+            }
+        }
+    }
+
+    if (ir.channels.size() >= 2)
+    {
+        const auto& l = ir.channels[0];
+        const auto& r = ir.channels[ir.channels.size() >= 4 ? 3 : 1];
+        const auto from = (std::size_t) std::lround (a.mixingTimeS * fs);
+        double sll = 0, srr = 0, slr = 0;
+        for (std::size_t i = from; i < std::min (l.size(), r.size()); ++i)
+        {
+            sll += (double) l[i] * l[i];
+            srr += (double) r[i] * r[i];
+            slr += (double) l[i] * r[i];
+        }
+        a.correlation = (sll > 0 && srr > 0) ? slr / std::sqrt (sll * srr) : 1.0;
+    }
+    a.valid = a.t30 > 0.0;
+    return a;
+}
+
+} // namespace zygote::reverb

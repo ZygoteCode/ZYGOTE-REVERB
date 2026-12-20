@@ -7,6 +7,11 @@
 
 namespace zygote::reverb
 {
+int ConvolutionPlan::maxIrSamples (double sampleRate) noexcept
+{
+    return std::clamp ((int) std::ceil (kMaxIrSeconds * sampleRate), kHeadTaps, kMaxIrSamples);
+}
+
 int ConvolutionPlan::partitions (int segment, int length) noexcept
 {
     const int begin = kOffset[segment];
@@ -16,7 +21,8 @@ int ConvolutionPlan::partitions (int segment, int length) noexcept
     return (end - begin + kBlock[segment] - 1) / kBlock[segment];
 }
 
-std::unique_ptr<ConvolutionKernel> buildConvolutionKernel (const std::vector<std::vector<float>>& channels, TrueStereoOrder order)
+std::unique_ptr<ConvolutionKernel> buildConvolutionKernel (const std::vector<std::vector<float>>& channels, TrueStereoOrder order,
+                                                          int maxLength)
 {
     if (channels.empty() || channels[0].empty())
         return nullptr;
@@ -45,7 +51,7 @@ std::unique_ptr<ConvolutionKernel> buildConvolutionKernel (const std::vector<std
     int length = 0;
     for (const auto& r : routes)
         length = std::max (length, (int) channels[(std::size_t) r.channel].size());
-    length = std::min (length, ConvolutionPlan::kMaxIrSamples);
+    length = std::min (length, std::clamp (maxLength, 1, ConvolutionPlan::kMaxIrSamples));
     kernel->length = length;
     for (int s = 0; s < ConvolutionPlan::kNumSegments; ++s)
         kernel->partitions[(std::size_t) s] = ConvolutionPlan::partitions (s, length);

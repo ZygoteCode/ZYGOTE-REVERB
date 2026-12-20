@@ -6,6 +6,8 @@ add_library(zygote_reverb_dsp STATIC
     Core/Fft.cpp
     Convolution/ConvolutionKernel.cpp
     Convolution/ConvolutionEngine.cpp
+    Convolution/IrTools.cpp
+    Convolution/SyntheticIr.cpp
     Reverb/FDN/FeedbackDelayNetwork.cpp
     Reverb/EarlyReflections/ImageSourceModel.cpp
     Reverb/EarlyReflections/EarlyReflections.cpp

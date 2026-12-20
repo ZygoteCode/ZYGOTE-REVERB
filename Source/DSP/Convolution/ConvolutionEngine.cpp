@@ -12,11 +12,12 @@ namespace
 
 void ConvolutionEngine::prepare (double sampleRate)
 {
+    maxLength = ConvolutionPlan::maxIrSamples (sampleRate);
     for (int s = 0; s < kSegments; ++s)
     {
         auto& sh = shared[(std::size_t) s];
         sh.block = ConvolutionPlan::kBlock[s];
-        sh.capacity = std::max (1, ConvolutionPlan::maxPartitions (s));
+        sh.capacity = std::max (1, ConvolutionPlan::maxPartitions (s, maxLength));
         sh.fft.prepare ((int) std::lround (std::log2 (2.0 * sh.block)));
         sh.frame.assign ((std::size_t) (2 * sh.block), 0.0f);
         for (auto& f : sh.fdl)
@@ -218,7 +219,8 @@ void ConvolutionEngine::boundary (int s) noexcept
         if (slot.kernel == nullptr || slot.kernel->partitions[(std::size_t) s] == 0)
             continue;
         auto& seg = slot.seg[(std::size_t) s];
-        const int items = slot.kernel->partitions[(std::size_t) s] * (int) slot.kernel->paths.size();
+        // A kernel longer than this engine's capacity is cut at the capacity (never read past the FDL).
+        const int items = std::min (slot.kernel->partitions[(std::size_t) s], sh.capacity) * (int) slot.kernel->paths.size();
         if (! ConvolutionPlan::kSpread[s])
         {
             for (int m = 0; m < items; ++m)
