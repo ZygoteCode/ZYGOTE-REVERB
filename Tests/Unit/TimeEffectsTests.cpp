@@ -1,0 +1,356 @@
+// Delay, ping-pong, chorus and flanger engines (docs/MODULATION.md).
+#include "DSP/Core/MathUtils.h"
+#include "DSP/Core/Random.h"
+#include "DSP/Delay/DelayEngine.h"
+#include "DSP/Delay/PingPongEngine.h"
+#include "DSP/Modulation/ChorusEngine.h"
+#include "DSP/Modulation/FlangerEngine.h"
+#include "Support/AllocationCounter.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <vector>
+
+using namespace zygote::reverb;
+using Catch::Matchers::WithinAbs;
+
+namespace
+{
+constexpr double kFs = 48000.0;
+
+template <typename Engine>
+std::vector<double> impulseLeft (Engine& e, int n, std::vector<double>* right = nullptr)
+{
+    std::vector<double> l ((std::size_t) n);
+    if (right)
+        right->assign ((std::size_t) n, 0.0);
+    for (int i = 0; i < n; ++i)
+    {
+        double a = 0.0, b = 0.0;
+        e.process (i == 0 ? 1.0 : 0.0, i == 0 ? 1.0 : 0.0, a, b);
+        l[(std::size_t) i] = a;
+        if (right)
+            (*right)[(std::size_t) i] = b;
+    }
+    return l;
+}
+
+double energy (const std::vector<double>& x, int from, int to)
+{
+    double e = 0.0;
+    for (int i = std::max (0, from); i < std::min ((int) x.size(), to); ++i)
+        e += x[(std::size_t) i] * x[(std::size_t) i];
+    return e;
+}
+} // namespace
+
+//==================================================================================================
+TEST_CASE ("Delay: repeats arrive at the set time and decay by the feedback per repeat", "[delay]")
+{
+    DelayEngine d;
+    d.prepare (kFs);
+    DelaySettings s;
+    s.timeLeftS = s.timeRightS = 0.100;
+    s.feedback = 0.5;
+    s.lowCutHz = 10.0;
+    s.highCutHz = 0.45 * kFs;
+    d.setSettings (s);
+    d.reset();
+    const auto y = impulseLeft (d, (int) (0.5 * kFs));
+    const int t = (int) (0.100 * kFs);
+    for (int i = 0; i < t - 3; ++i)
+        REQUIRE (std::abs (y[(std::size_t) i]) < 1.0e-9);
+    const double e1 = energy (y, t - 4, t + 60), e2 = energy (y, 2 * t - 4, 2 * t + 60), e3 = energy (y, 3 * t - 4, 3 * t + 60);
+    REQUIRE (e1 > 0.9);
+    // From the second repeat on, every repeat crossed the same feedback path once more.
+    REQUIRE_THAT (e3 / e2, WithinAbs (0.25, 0.03));
+}
+
+TEST_CASE ("Delay: time changes crossfade without clicks and freeze sustains", "[delay]")
+{
+    DelayEngine d;
+    d.prepare (kFs);
+    DelaySettings s;
+    s.feedback = 0.6;
+    s.timeLeftS = s.timeRightS = 0.200;
+    d.setSettings (s);
+    d.reset();
+    double prev = 0.0, worst = 0.0;
+    for (int n = 0; n < (int) (3 * kFs); ++n)
+    {
+        if (n == (int) kFs)
+        {
+            s.timeLeftS = s.timeRightS = 0.317;
+            d.setSettings (s);
+        }
+        const double x = 0.5 * std::sin (kTwoPi * 330.0 * n / kFs);
+        double l = 0.0, r = 0.0;
+        d.process (x, x, l, r);
+        if (n > (int) (0.5 * kFs))
+            worst = std::max (worst, std::abs (l - prev));
+        prev = l;
+    }
+    // A 330 Hz sine of amplitude <= 2.5 (repeats add up) moves at most 2.5 * 2 pi 330 / 48000 = 0.11 per sample.
+    REQUIRE (worst < 0.12);
+
+    s.freeze = true;
+    d.setSettings (s);
+    double l = 0.0, r = 0.0;
+    for (int n = 0; n < (int) (0.2 * kFs); ++n)
+        d.process (0.0, 0.0, l, r);
+    auto rms = [&] (double seconds, double input) {
+        double e = 0.0;
+        for (int n = 0; n < (int) (seconds * kFs); ++n)
+        {
+            d.process (input, input, l, r);
+            e += l * l;
+        }
+        return std::sqrt (e / (seconds * kFs));
+    };
+    const double a = rms (1.0, 0.8);   // input is muted while frozen
+    for (int k = 0; k < 8; ++k)
+        (void) rms (1.0, 0.8);
+    const double b = rms (1.0, 0.8);
+    REQUIRE (a > 0.01);
+    REQUIRE (b <= a * 1.01);
+    REQUIRE (b >= a * 0.95);
+}
+
+TEST_CASE ("Delay: ducking lowers the repeats while the input is loud", "[delay]")
+{
+    DelayEngine d;
+    d.prepare (kFs);
+    DelaySettings s;
+    s.timeLeftS = s.timeRightS = 0.050;
+    s.feedback = 0.0;
+    s.duckRangeDb = 12.0;
+    s.duckThresholdDb = -30.0;
+    d.setSettings (s);
+    d.reset();
+    auto outRms = [&] (double amp) {
+        double e = 0.0, l = 0.0, r = 0.0;
+        for (int n = 0; n < (int) kFs; ++n)
+        {
+            const double x = amp * std::sin (kTwoPi * 440.0 * n / kFs);
+            d.process (x, x, l, r);
+            if (n > (int) (0.5 * kFs))
+                e += l * l;
+        }
+        return std::sqrt (e / (0.5 * kFs));
+    };
+    const double quiet = outRms (0.01) / 0.01;  // -40 dBFS: below threshold, no ducking
+    const double loud = outRms (0.5) / 0.5;     // -6 dBFS: 24 dB over, full 12 dB range
+    REQUIRE_THAT (20.0 * std::log10 (loud / quiet), WithinAbs (-12.0, 0.5));
+}
+
+TEST_CASE ("Delay and ping-pong stay bounded under random settings", "[delay][stability]")
+{
+    DelayEngine d;
+    PingPongEngine p;
+    d.prepare (kFs);
+    p.prepare (kFs);
+    Random rng (17u);
+    double peak = 0.0;
+    for (int block = 0; block < 600; ++block) // 600 x 960 = 12 s
+    {
+        if (block % 20 == 0)
+        {
+            DelaySettings ds;
+            ds.mode = (DelayMode) rng.nextInt (3);
+            ds.timeLeftS = 0.01 + 1.5 * rng.nextUniform();
+            ds.timeRightS = 0.01 + 1.5 * rng.nextUniform();
+            ds.feedback = 0.98 * rng.nextUniform();
+            ds.crossFeedback = rng.nextUniform();
+            ds.drive = rng.nextUniform();
+            ds.diffusion = 0.8 * rng.nextUniform();
+            ds.wowDepthMs = 3.0 * rng.nextUniform();
+            ds.flutterDepthMs = 0.3 * rng.nextUniform();
+            ds.timeChange = rng.nextUniform() < 0.5 ? TimeChange::Glide : TimeChange::Crossfade;
+            ds.tapLevel = { rng.nextUniform(), rng.nextUniform(), 0.0, 0.5 };
+            d.setSettings (ds);
+            PingPongSettings ps;
+            ps.stages = 2 + rng.nextInt (3);
+            ps.timeS = 0.02 + rng.nextUniform();
+            ps.asymmetry = rng.nextBipolar() * 0.5;
+            ps.feedback = 0.98 * rng.nextUniform();
+            ps.diffusion = 0.8 * rng.nextUniform();
+            ps.modDepthMs = 2.0 * rng.nextUniform();
+            ps.input = (PingPongInput) rng.nextInt (3);
+            p.setSettings (ps);
+        }
+        for (int i = 0; i < 960; ++i)
+        {
+            const double x = 0.5 * rng.nextBipolar();
+            double a = 0.0, b = 0.0, c = 0.0, e = 0.0;
+            d.process (x, -x, a, b);
+            p.process (x, x, c, e);
+            REQUIRE (std::isfinite (a + b + c + e));
+            peak = std::max ({ peak, std::abs (a), std::abs (b), std::abs (c), std::abs (e) });
+        }
+    }
+    REQUIRE (peak < 60.0); // |x| <= 0.5 and loop gain <= 0.98: geometric bound 0.5 / (1 - 0.98) = 25 per path
+}
+
+//==================================================================================================
+TEST_CASE ("Ping-pong: repeats alternate sides and lose fb per hop", "[pingpong]")
+{
+    PingPongEngine p;
+    p.prepare (kFs);
+    PingPongSettings s;
+    s.timeS = 0.100;
+    s.feedback = 0.5;
+    s.lowCutHz = 10.0;
+    s.highCutHz = 0.45 * kFs;
+    p.setSettings (s);
+    p.reset();
+    std::vector<double> r;
+    const auto l = impulseLeft (p, (int) (0.45 * kFs), &r);
+    const int t = (int) (0.100 * kFs);
+    // Hop 1 (left), hop 2 (right), hop 3 (left) ...
+    REQUIRE (energy (l, t - 4, t + 60) > 0.9);
+    REQUIRE (energy (r, t - 4, t + 60) < 1.0e-12);
+    REQUIRE (energy (r, 2 * t - 4, 2 * t + 60) > 0.1);
+    REQUIRE (energy (l, 2 * t - 4, 2 * t + 60) < 1.0e-12);
+    const double e2 = energy (r, 2 * t - 4, 2 * t + 60), e3 = energy (l, 3 * t - 4, 3 * t + 60), e4 = energy (r, 4 * t - 4, 4 * t + 60);
+    REQUIRE_THAT (e4 / e3, WithinAbs (0.25, 0.03));
+    REQUIRE_THAT (e3 / e2, WithinAbs (0.25, 0.03));
+}
+
+TEST_CASE ("Ping-pong mono compatibility makes the mono sum independent of the pan", "[pingpong]")
+{
+    PingPongEngine p;
+    p.prepare (kFs);
+    PingPongSettings s;
+    s.timeS = 0.050;
+    s.feedback = 0.0;
+    s.width = 0.5;
+    s.monoCompat = 1.0;
+    s.lowCutHz = 10.0;
+    s.highCutHz = 0.45 * kFs;
+    p.setSettings (s);
+    p.reset();
+    std::vector<double> r;
+    const auto l = impulseLeft (p, (int) (0.08 * kFs), &r);
+    double monoPeak = 0.0;
+    for (std::size_t i = 0; i < l.size(); ++i)
+        monoPeak = std::max (monoPeak, std::abs (l[i] + r[i]));
+    // Linear law: l + r = 1 for any pan, so the mono sum of the first repeat equals the
+    // unpanned repeat (peak ~1 for the impulse, softened only by the one-pole filters).
+    REQUIRE_THAT (monoPeak, WithinAbs (1.0, 0.05));
+}
+
+//==================================================================================================
+TEST_CASE ("Chorus: stereo voices, bounded output, reproducible movement, no allocation", "[chorus]")
+{
+    ChorusEngine a, b;
+    a.prepare (kFs);
+    b.prepare (kFs);
+    ChorusSettings s;
+    s.voices = 4;
+    s.feedback = 0.3;
+    a.setSettings (s);
+    b.setSettings (s);
+    a.reset();
+    b.reset();
+    double sumLL = 0.0, sumRR = 0.0, sumLR = 0.0, prev = 0.0, worst = 0.0;
+    zygote::test::ScopedAllocationCounter counter;
+    for (int n = 0; n < (int) (4 * kFs); ++n)
+    {
+        const double x = 0.5 * std::sin (kTwoPi * 220.0 * n / kFs);
+        double l = 0.0, r = 0.0, l2 = 0.0, r2 = 0.0;
+        a.process (x, x, l, r);
+        b.process (x, x, l2, r2);
+        REQUIRE (l == l2);
+        REQUIRE (r == r2);
+        REQUIRE (std::abs (l) < 2.0);
+        if (n > (int) kFs)
+        {
+            sumLL += l * l;
+            sumRR += r * r;
+            sumLR += l * r;
+            worst = std::max (worst, std::abs (l - prev));
+        }
+        prev = l;
+    }
+    REQUIRE (counter.allocations() == 0);
+    REQUIRE (sumLR / std::sqrt (sumLL * sumRR) < 0.95); // the voices decorrelate the sides
+    REQUIRE (worst < 0.1);                              // smooth: no steps beyond the signal slope
+}
+
+//==================================================================================================
+TEST_CASE ("Flanger: static comb notches sit where comb theory puts them", "[flanger]")
+{
+    FlangerEngine f;
+    f.prepare (kFs);
+    FlangerSettings s;
+    s.manualMs = 1.0;  // notches at (2k + 1) / (2 * 1 ms) = 500, 1500, ... Hz for mix = +1
+    s.depth = 0.0;
+    s.mix = 1.0;
+    f.setSettings (s);
+    f.reset();
+    auto gainDb = [&] (double hz) {
+        f.reset();
+        double eIn = 0.0, eOut = 0.0;
+        for (int n = 0; n < (int) kFs; ++n)
+        {
+            const double x = std::sin (kTwoPi * hz * n / kFs);
+            double l = 0.0, r = 0.0;
+            f.process (x, x, l, r);
+            if (n > 4800)
+            {
+                eIn += x * x;
+                eOut += l * l;
+            }
+        }
+        return 10.0 * std::log10 (eOut / eIn);
+    };
+    REQUIRE (gainDb (500.0) < -40.0);
+    REQUIRE (gainDb (1500.0) < -35.0);
+    REQUIRE_THAT (gainDb (1000.0), WithinAbs (6.02, 0.2)); // peaks: 1 + 1 = +6 dB
+}
+
+TEST_CASE ("Through-zero flanger cancels completely at the zero point", "[flanger]")
+{
+    FlangerEngine f;
+    f.prepare (kFs);
+    FlangerSettings s;
+    s.mode = FlangerMode::ThroughZero;
+    s.manualMs = 3.0;
+    s.depth = 0.0; // swept path parked on the reference delay
+    s.mix = -1.0;
+    f.setSettings (s);
+    f.reset();
+    Random rng (4u);
+    double worst = 0.0;
+    for (int n = 0; n < 9600; ++n)
+    {
+        double l = 0.0, r = 0.0;
+        const double x = rng.nextBipolar();
+        f.process (x, x, l, r);
+        worst = std::max (worst, std::abs (l));
+    }
+    REQUIRE (worst < 1.0e-12);
+}
+
+TEST_CASE ("Flanger with strong feedback stays bounded", "[flanger][stability]")
+{
+    FlangerEngine f;
+    f.prepare (kFs);
+    FlangerSettings s;
+    s.feedback = 0.95;
+    s.rateHz = 0.8;
+    s.depth = 1.0;
+    f.setSettings (s);
+    f.reset();
+    Random rng (8u);
+    double peak = 0.0;
+    for (int n = 0; n < (int) (10 * kFs); ++n)
+    {
+        double l = 0.0, r = 0.0;
+        const double x = 0.5 * rng.nextBipolar();
+        f.process (x, x, l, r);
+        peak = std::max (peak, std::abs (l));
+    }
+    REQUIRE (peak < 25.0); // 0.5 * (1 + 1 / (1 - 0.95)) = 10.5 for an exact comb; margin for interpolation
+}

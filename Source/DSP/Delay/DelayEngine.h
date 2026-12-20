@@ -1,0 +1,93 @@
+#pragma once
+
+#include "DSP/Core/DelayLine.h"
+#include "DSP/Core/Smoothing.h"
+#include "DSP/Dynamics/EnvelopeFollower.h"
+#include "DSP/Filters/Svf.h"
+#include "DSP/Modulation/Lfo.h"
+#include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
+
+#include <array>
+
+namespace zygote::reverb
+{
+enum class DelayMode
+{
+    Stereo,   // independent left/right lines
+    Mono,     // mono sum in, same repeats on both sides
+    MultiTap, // stereo lines plus up to four rhythmic taps
+};
+
+enum class TimeChange
+{
+    Glide,     // the read position slews (tape-like pitch bend)
+    Crossfade, // a second read head fades in at the new time (clean, no pitch change)
+};
+
+struct DelaySettings
+{
+    DelayMode mode = DelayMode::Stereo;
+    double timeLeftS = 0.375, timeRightS = 0.375;
+    double feedback = 0.35;      // 0 .. 0.98
+    double crossFeedback = 0.0;  // 0 .. 1: share of the feedback sent to the other side
+    double lowCutHz = 80.0;      // feedback-path filters (TPT one-poles: |H| <= 1)
+    double highCutHz = 9000.0;
+    double drive = 0.0;          // 0 .. 1 feedback saturation (tanh family, slope <= 1)
+    double diffusion = 0.0;      // 0 .. 0.8 allpass coefficient in the feedback path
+    double wowDepthMs = 0.0, wowRateHz = 0.6;
+    double flutterDepthMs = 0.0, flutterRateHz = 7.0;
+    TimeChange timeChange = TimeChange::Crossfade;
+    double glideS = 0.15;
+    bool freeze = false;
+    // Ducking of the delay output by the input level.
+    double duckRangeDb = 0.0, duckThresholdDb = -30.0, duckAttackS = 0.010, duckReleaseS = 0.250;
+    // Multi-tap: tap k at tapTime[k] * timeLeft, level and pan (-1 .. 1).
+    std::array<double, 4> tapTime { 0.25, 0.5, 0.75, 1.5 }, tapLevel { 0, 0, 0, 0 }, tapPan { -0.5, 0.5, -0.25, 0.25 };
+};
+
+/** Delay engine (docs/MODULATION.md section 3). Per channel c:
+
+        r_c[n]   = read_c(tau_c(n) + wow(n) + flutter(n))            Hermite fractional read
+        f_c[n]   = sat( HP( LP( D_c( r_c ) ) ) )                     feedback path, D = allpass diffuser
+        w_c[n]   = x_c[n] g_in + fb ((1 - k) f_c[n] + k f_{c'}[n])   k = cross-feedback
+        y_c[n]   = r_c[n] (1 - duck(n)) + taps
+
+    Stability: the one-pole filters and the allpass diffuser have |H| <= 1, the saturation has
+    slope <= 1 through the origin, and the 2x2 feedback matrix fb [[1-k, k], [k, 1-k]] has spectral
+    norm fb (k in [0, 1]); with fb < 1 the loop is a contraction. Freeze bypasses filters and
+    saturation, mutes the input and sets the loop gain to 1 - 1e-6. */
+class DelayEngine
+{
+public:
+    static constexpr double kMaxTimeS = 6.0;
+
+    void prepare (double sampleRate);
+    void reset() noexcept;
+    void setSettings (const DelaySettings& s) noexcept;
+
+    void process (double inL, double inR, double& outL, double& outR) noexcept;
+
+private:
+    struct Channel
+    {
+        DelayLine<float> line;
+        OnePoleTpt lowCut, highCut;
+        AllpassDiffuser diffuser;
+        double readA = 0.0, readB = 0.0, glideTarget = 0.0;
+        double fbSample = 0.0;
+    };
+
+    double readChannel (Channel& c, double modulation) noexcept;
+    static double saturate (double x, double drive) noexcept;
+
+    double fs = 48000.0;
+    DelaySettings settings;
+    std::array<Channel, 2> ch;
+    Lfo wow, flutter;
+    EnvelopeFollower duckDetector;
+    double xfade = 1.0, xfadeStep = 0.0, aGlide = 0.0;
+    double freezeMix = 0.0, freezeStep = 0.0;
+    OnePoleSmoother feedbackGain, crossGain, duckGain;
+};
+
+} // namespace zygote::reverb

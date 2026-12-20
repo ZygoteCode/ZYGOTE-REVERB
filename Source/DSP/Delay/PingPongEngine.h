@@ -1,0 +1,72 @@
+#pragma once
+
+#include "DSP/Core/DelayLine.h"
+#include "DSP/Core/Smoothing.h"
+#include "DSP/Filters/Svf.h"
+#include "DSP/Modulation/Lfo.h"
+#include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
+
+#include <array>
+
+namespace zygote::reverb
+{
+enum class PingPongInput
+{
+    LeftFirst,   // mono sum enters the first (left) stage: L, R, L, R ...
+    RightFirst,  // mono sum enters the stage panned right first
+    StereoInput, // left input enters the left stage, right input the right stage
+};
+
+struct PingPongSettings
+{
+    PingPongInput input = PingPongInput::LeftFirst;
+    int stages = 2;              // 2 .. 4 stages in the ring, panned alternately
+    double timeS = 0.25;         // time of one hop
+    double asymmetry = 0.0;      // -0.5 .. 0.5: odd hops longer, even hops shorter (or vice versa)
+    double feedback = 0.5;       // gain per hop, 0 .. 0.98
+    double width = 1.0;          // 0 .. 1: pan spread of the stages
+    double monoCompat = 0.0;     // 0: constant-power pan, 1: linear pan (mono sum level independent of pan)
+    double lowCutHz = 100.0, highCutHz = 8000.0;
+    double diffusion = 0.0;      // allpass coefficient per stage
+    double modDepthMs = 0.0, modRateHz = 0.5;
+    bool freeze = false;
+};
+
+/** Ping-pong delay as a ring of K delay stages (docs/MODULATION.md section 4):
+        u_k[n] = fb F_k( r_{k-1}[n] ) + i_k[n],     r_k = read_k(t_k)
+        y_L = sum_k l_k r_k,  y_R = sum_k q_k r_k   (stage pans alternate left/right, scaled by width)
+    Each hop multiplies by fb, so one trip round the ring has gain fb^K < 1: unconditionally stable
+    (F_k are |H| <= 1 filters/allpasses). Mono compatibility blends the pan law from constant power
+    (cos/sin) to linear ((1 - p)/2, (1 + p)/2), whose L + R sum is the same for every pan position,
+    so repeats keep their relative levels when the mix is folded to mono. */
+class PingPongEngine
+{
+public:
+    static constexpr int kMaxStages = 4;
+    static constexpr double kMaxTimeS = 4.0;
+
+    void prepare (double sampleRate);
+    void reset() noexcept;
+    void setSettings (const PingPongSettings& s) noexcept;
+    void process (double inL, double inR, double& outL, double& outR) noexcept;
+
+private:
+    struct Stage
+    {
+        DelayLine<float> line;
+        OnePoleTpt lowCut, highCut;
+        AllpassDiffuser diffuser;
+        double readA = 0.0, readB = 0.0;
+        double panL = 1.0, panR = 0.0;
+    };
+
+    double fs = 48000.0;
+    PingPongSettings settings;
+    std::array<Stage, kMaxStages> stages;
+    Lfo lfo;
+    double xfade = 1.0, xfadeStep = 0.0;
+    double freezeMix = 0.0, freezeStep = 0.0;
+    OnePoleSmoother feedbackGain;
+};
+
+} // namespace zygote::reverb

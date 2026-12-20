@@ -7,6 +7,10 @@ add_library(zygote_reverb_dsp STATIC
     Reverb/FDN/FeedbackDelayNetwork.cpp
     Reverb/EarlyReflections/ImageSourceModel.cpp
     Reverb/EarlyReflections/EarlyReflections.cpp
+    Delay/DelayEngine.cpp
+    Delay/PingPongEngine.cpp
+    Modulation/ChorusEngine.cpp
+    Modulation/FlangerEngine.cpp
 )
 
 target_include_directories(zygote_reverb_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

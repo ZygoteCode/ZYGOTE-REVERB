@@ -1,0 +1,204 @@
+#include "DSP/Delay/DelayEngine.h"
+
+namespace zygote::reverb
+{
+namespace
+{
+    constexpr double kCrossfadeS = 0.040;
+    constexpr double kFreezeFadeS = 0.050;
+    constexpr double kFreezeGain = 1.0 - 1.0e-6;
+    constexpr double kDuckSpanDb = 12.0;
+    constexpr double kDuckKneeDb = 6.0;
+    constexpr int kDiffuserMs10[2][4] = { { 31, 47, 73, 113 }, { 37, 53, 79, 107 } }; // tenths of ms
+} // namespace
+
+void DelayEngine::prepare (double sampleRate)
+{
+    fs = sampleRate;
+    for (int c = 0; c < 2; ++c)
+    {
+        auto& k = ch[(std::size_t) c];
+        k.line.prepare ((int) std::ceil (kMaxTimeS * fs) + 64);
+        k.diffuser.prepare (fs, 0.02);
+        int delays[4];
+        for (int s = 0; s < 4; ++s)
+            delays[s] = std::max (1, (int) std::lround (kDiffuserMs10[c][s] * 1.0e-4 * fs));
+        k.diffuser.setDelays (delays, 4);
+    }
+    wow.prepare (fs);
+    wow.setShape (LfoShape::SmoothRandom);
+    wow.setSeed (0x770Bu);
+    flutter.prepare (fs);
+    flutter.setShape (LfoShape::Sine);
+    xfadeStep = 1.0 / (kCrossfadeS * fs);
+    freezeStep = 1.0 / (kFreezeFadeS * fs);
+    for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &duckGain })
+        s->setTimeConstant (0.020, fs);
+    setSettings (settings);
+    reset();
+}
+
+void DelayEngine::reset() noexcept
+{
+    for (auto& k : ch)
+    {
+        k.line.reset();
+        k.lowCut.reset();
+        k.highCut.reset();
+        k.diffuser.reset();
+        k.fbSample = 0.0;
+    }
+    const double tl = std::clamp (settings.timeLeftS * fs, 1.0, kMaxTimeS * fs);
+    const double tr = std::clamp ((settings.mode == DelayMode::Mono ? settings.timeLeftS : settings.timeRightS) * fs, 1.0, kMaxTimeS * fs);
+    ch[0].readA = ch[0].readB = ch[0].glideTarget = tl;
+    ch[1].readA = ch[1].readB = ch[1].glideTarget = tr;
+    xfade = 1.0;
+    freezeMix = settings.freeze ? 1.0 : 0.0;
+    feedbackGain.snapToTarget();
+    crossGain.snapToTarget();
+    duckGain.snap (1.0);
+    duckDetector.reset();
+    wow.reset();
+    flutter.reset();
+}
+
+void DelayEngine::setSettings (const DelaySettings& s) noexcept
+{
+    settings = s;
+    settings.feedback = std::clamp (s.feedback, 0.0, 0.98);
+    settings.crossFeedback = std::clamp (s.crossFeedback, 0.0, 1.0);
+    settings.drive = std::clamp (s.drive, 0.0, 1.0);
+    settings.diffusion = std::clamp (s.diffusion, 0.0, 0.8);
+
+    for (auto& k : ch)
+    {
+        k.lowCut.setCutoff (std::clamp (s.lowCutHz, 10.0, 2000.0), fs);
+        k.highCut.setCutoff (std::clamp (s.highCutHz, 500.0, 0.45 * fs), fs);
+        k.diffuser.setCoefficient (settings.diffusion);
+    }
+    wow.setRate (std::clamp (s.wowRateHz, 0.05, 5.0));
+    flutter.setRate (std::clamp (s.flutterRateHz, 2.0, 30.0));
+    duckDetector.setTimes (std::max (s.duckAttackS, 0.0005), std::max (s.duckReleaseS, 0.005), fs);
+    aGlide = onePoleCoefficient (std::max (s.glideS, 0.005), fs);
+    feedbackGain.setTarget (settings.feedback);
+    crossGain.setTarget (settings.crossFeedback);
+
+    const double maxRead = kMaxTimeS * fs;
+    const double targets[2] = { std::clamp (s.timeLeftS * fs, 1.0, maxRead),
+                                std::clamp ((s.mode == DelayMode::Mono ? s.timeLeftS : s.timeRightS) * fs, 1.0, maxRead) };
+    for (int c = 0; c < 2; ++c)
+    {
+        auto& k = ch[(std::size_t) c];
+        k.glideTarget = targets[c];
+        if (s.timeChange == TimeChange::Crossfade && xfade >= 1.0 && std::abs (targets[c] - k.readA) > 0.5)
+        {
+            // Both channels start one shared crossfade towards their new read positions.
+            ch[0].readB = targets[0];
+            ch[1].readB = targets[1];
+            xfade = 0.0;
+        }
+    }
+}
+
+double DelayEngine::saturate (double x, double drive) noexcept
+{
+    if (drive <= 0.0)
+        return x;
+    const double k = 1.0 + 4.0 * drive; // tanh(k x) / k: unit slope at 0, slope <= 1 everywhere
+    return std::tanh (k * x) / k;
+}
+
+double DelayEngine::readChannel (Channel& k, double modulation) noexcept
+{
+    const double maxRead = (double) k.line.getMaxDelay() - 3.0;
+    if (settings.timeChange == TimeChange::Glide)
+    {
+        k.readA = k.glideTarget + aGlide * (k.readA - k.glideTarget);
+        return k.line.readHermite (std::clamp (k.readA + modulation, 1.0, maxRead));
+    }
+    const double a = k.line.readHermite (std::clamp (k.readA + modulation, 1.0, maxRead));
+    if (xfade >= 1.0)
+        return a;
+    const double b = k.line.readHermite (std::clamp (k.readB + modulation, 1.0, maxRead));
+    return a + xfade * (b - a);
+}
+
+void DelayEngine::process (double inL, double inR, double& outL, double& outR) noexcept
+{
+    const double freezeTarget = settings.freeze ? 1.0 : 0.0;
+    if (freezeMix < freezeTarget)
+        freezeMix = std::min (freezeTarget, freezeMix + freezeStep);
+    else if (freezeMix > freezeTarget)
+        freezeMix = std::max (freezeTarget, freezeMix - freezeStep);
+
+    const double modulation = 1.0e-3 * fs * (settings.wowDepthMs * wow.next() + settings.flutterDepthMs * flutter.next());
+    const double rL = readChannel (ch[0], modulation);
+    const double rR = readChannel (ch[1], modulation);
+
+    // Multi-tap outputs (read-only taps, they do not feed back).
+    double tapsL = 0.0, tapsR = 0.0;
+    if (settings.mode == DelayMode::MultiTap)
+    {
+        const double maxRead = (double) ch[0].line.getMaxDelay() - 3.0;
+        for (std::size_t t = 0; t < 4; ++t)
+        {
+            if (settings.tapLevel[t] <= 0.0)
+                continue;
+            const double posA = std::clamp (settings.tapTime[t] * ch[0].readA, 1.0, maxRead);
+            double v = 0.5 * (ch[0].line.readHermite (posA) + ch[1].line.readHermite (posA));
+            if (settings.timeChange == TimeChange::Crossfade && xfade < 1.0)
+            {
+                const double posB = std::clamp (settings.tapTime[t] * ch[0].readB, 1.0, maxRead);
+                const double vb = 0.5 * (ch[0].line.readHermite (posB) + ch[1].line.readHermite (posB));
+                v += xfade * (vb - v);
+            }
+            const double pan = std::clamp (settings.tapPan[t], -1.0, 1.0);
+            const double angle = 0.25 * kPi * (pan + 1.0); // constant-power pan law
+            tapsL += settings.tapLevel[t] * std::cos (angle) * v;
+            tapsR += settings.tapLevel[t] * std::sin (angle) * v;
+        }
+    }
+    if (xfade < 1.0)
+    {
+        xfade = std::min (1.0, xfade + xfadeStep);
+        if (xfade >= 1.0)
+            for (auto& k : ch)
+                k.readA = k.readB;
+    }
+
+    // Feedback path.
+    const double reads[2] = { rL, rR };
+    double fbOut[2];
+    for (int c = 0; c < 2; ++c)
+    {
+        auto& k = ch[(std::size_t) c];
+        double v = (settings.diffusion > 0.0) ? k.diffuser.process (reads[c]) : reads[c];
+        v = k.highCut.process (v);
+        v -= k.lowCut.process (v);
+        v = saturate (v, settings.drive);
+        fbOut[c] = v + freezeMix * (reads[c] - v);
+    }
+    const double fb = feedbackGain.next() * (1.0 - freezeMix) + kFreezeGain * freezeMix;
+    const double kx = crossGain.next();
+    const double inGain = 1.0 - freezeMix;
+    double xL = inL, xR = inR;
+    if (settings.mode == DelayMode::Mono)
+        xL = xR = 0.5 * (inL + inR);
+    ch[0].line.push (inGain * xL + fb * ((1.0 - kx) * fbOut[0] + kx * fbOut[1]));
+    ch[1].line.push (inGain * xR + fb * ((1.0 - kx) * fbOut[1] + kx * fbOut[0]));
+
+    // Ducking of the output by the input level.
+    double duck = 1.0;
+    if (settings.duckRangeDb > 0.0)
+    {
+        const double env = duckDetector.process (std::max (std::abs (inL), std::abs (inR)));
+        duck = dbToAmplitude (-duckingGainReductionDb (amplitudeToDb (env), settings.duckThresholdDb, settings.duckRangeDb,
+                                                       kDuckSpanDb, kDuckKneeDb));
+    }
+    duckGain.setTarget (duck);
+    const double d = duckGain.next();
+    outL = d * (rL + tapsL);
+    outR = d * (rR + tapsR);
+}
+
+} // namespace zygote::reverb
