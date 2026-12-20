@@ -2,6 +2,41 @@
 
 All notable changes to ZYGOTE REVERB are documented here. The project follows [Semantic Versioning](https://semver.org/); dates are ISO 8601.
 
+## [0.3.0] - 2026-12-20
+
+EQ system and intelligent controls.
+
+### Added
+- **Parametric EQs** at five places in the signal flow — input, early reflections, late tail, delay / ping-pong and output — with 8 bands each: bell, low / high shelf, 12 and 24 dB/oct low / high cut with resonance, notch, band pass and tilt; per-band stereo mode (stereo, mid, side, left, right); smoothed, click-free changes. The bands are state-variable filters with exactly the RBJ cookbook response.
+- **Graphic EQs** on the input and on the wet output: 10, 15 or 31 ISO bands, ±6 / ±12 / ±18 dB, stereo modes. The bands are designed together (least squares on the band interaction matrix), so the response follows the sliders: within 1.0 dB at the band centres and 1.25 dB between them at ±12 dB, at 44.1–192 kHz.
+- **Decay EQ inside the late network**: ten octave decay-time multipliers (×0.25–×4) and two parametric decay bands on top of the three-band decay, realised by every delay line's own attenuation filters (not an output EQ) with a stability guard.
+- **Feedback EQ** (3 bands) inside the delay and ping-pong loops; the feedback is limited from the loop's peak gain, so boosts can never make a loop run away.
+- **Modulation EQ**: chorus and flanger modulation depth below a crossover (Linkwitz-Riley split in the chorus; the flanger blends its classic comb with one that leaves the bass unflanged — at 100 % both are exactly as in 0.2).
+- **Unified EQ display** (new EQ tab): the frequency responses of every EQ in their node colours with draggable band handles (drag for frequency and gain, mouse wheel for Q, double-click to add or remove a band); side / right bands drawn as a dashed second curve; the decay EQ in its own pane as the T60 multiplier the late network actually achieves.
+- **EQ panel** with a page per location, graphic sliders, decay sliders, the modulation EQ and the tail analysis.
+- **Intelligent controls** (SMART panel, with live gain-reduction meters):
+  - **reverb ducking**, broadband, keyed by the input or by the new **sidechain input** (mono or stereo, off by default), ducking the whole wet bus, the reverb nodes or only the late field (the default);
+  - **transient guard**: attacks feed the reverb softer, sustained sounds are untouched (zero latency);
+  - **vocal clarity**: de-esser on the reverb feed and a low-mid tamer on the wet bus, both keyed by the signal they process;
+  - **adaptive damping**: a dynamic cut of one band of the wet while it rings above balance;
+  - **Freeze Modulation**: a frozen tail also stops its pitch modulation.
+- **Spectral tail analysis**: renders the current setting off the audio thread and lists persistent resonances (frequency, intensity, decay time against the neighbourhood, persistence, confidence); one click turns a finding into a late-EQ cut or a decay band; findings are marked in the EQ display.
+- **49 new factory presets** built on these features — **250 presets** in total.
+- 373 parameters (parametric and graphic EQs, decay EQ, intelligent controls, modulation EQ); all neutral by default, so sessions and presets from 0.2 sound exactly the same.
+- Tools: the UI snapshot tool takes parameter overrides, an EQ page and a tail analysis; the CPU benchmark measures the EQ system and the intelligent controls (`--eq-smart`).
+
+### Changed
+- Node EQs are part of the routing graph's stability analysis (a boost inside a cycle raises that node's gain bound).
+- The VST3 exposes a second, optional input bus (sidechain); it is inactive unless the host enables it.
+- Parameter table footer and documentation regenerated (552 parameters).
+
+### Known limitations
+- Near Nyquist at 44.1 / 48 kHz the parametric bands follow the bilinear (RBJ) response, which compresses high bells compared with the analog prototype; matched filters are planned.
+- Graphic EQ accuracy is best within ±12 dB; at ±18 dB the error between band centres reaches about 3 dB.
+- The tail analysis runs on request (not continuously) and does not include the convolution node.
+- Some hosts feed a silent sidechain, a copy of the input or the plug-in's own output; a silent or missing sidechain is reported, the other two cannot be told apart from a real key.
+- Ducking defaults and intelligent-control thresholds follow published practice and the plug-in's own tests; no published listening-test thresholds exist for several of them.
+
 ## [0.2.0] - 2026-12-20
 
 Convolution and hybrid reverb.

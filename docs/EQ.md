@@ -21,19 +21,21 @@ applicato all'uscita". ZYGOTE REVERB tiene quindi separate tre famiglie con toll
 ## 1. Posizioni nel flusso del segnale
 
 ```
-input ─► gain ─► [EQ INPUT par. + grafico] ─► de-esser ─► guardia transienti ─┬─► EARLY ─► [EQ EARLY] ─┐
-                                                                              ├─► LATE (decay EQ dentro)─► [EQ LATE] ─┤
-                                                                              ├─► DELAY / PING-PONG (feedback EQ dentro) ─► [EQ DELAY] ─┤
-                                                                              └─► altri nodi ────────────────────────────┤
-                                                                                                    bus wet ◄────────────┘
-bus wet ─► tamer low-mid / damping adattivo ─► [EQ OUTPUT par.] ─► [EQ OUTPUT grafico] ─► ducking ─► M/S ─► output
+input ─► gain ─► [EQ INPUT grafico] ─► [EQ INPUT par.] ─► de-esser ─► guardia transienti ─┬─► EARLY ─► [EQ EARLY] ─┐
+                                                                                         ├─► LATE (decay EQ dentro) ─► [EQ LATE] ─┤
+                                                                                         ├─► DELAY / PING-PONG (feedback EQ dentro) ─► [EQ DELAY] ─┤
+                                                                                         └─► altri nodi ─────────────────────────────┤
+                                                                                                               bus wet ◄─────────────┘
+bus wet ─► low/high cut ─► tamer low-mid / damping adattivo ─► [EQ OUTPUT grafico] ─► [EQ OUTPUT par.] ─► ducking ─► M/S ─► output
 ```
 
-- **INPUT**: prima di ogni nodo; modella ciò che entra in riverbero, delay e modulazioni.
+- **INPUT**: prima di ogni nodo (prima l'EQ grafico, poi il parametrico); modella ciò che entra in
+  riverbero, delay e modulazioni; il percorso dry non passa di qui.
 - **EARLY**: sull'uscita del nodo early reflections, dopo il suo livello.
 - **LATE**: sull'uscita della coda (risposta statica: il tempo di decadimento lo cambia il decay EQ, §5).
 - **DELAY**: sulle uscite di delay e ping-pong (due istanze con le stesse impostazioni).
-- **OUTPUT**: sul bus wet, prima dell'EQ grafico d'uscita e della larghezza.
+- **OUTPUT**: sul bus wet, dopo i low/high cut, gli stadi dinamici e l'EQ grafico d'uscita, prima del
+  ducking e della larghezza.
 - **FEEDBACK**: dentro i loop di delay e ping-pong (§6).
 
 Ogni EQ di nodo entra nell'analisi di stabilità del grafo ZUEIM: il bound γ del nodo è moltiplicato
@@ -184,6 +186,8 @@ curva di decadimento non viene mai letta come una risposta in frequenza:
 - La legenda in alto seleziona l'EQ (e apre la pagina corrispondente del pannello EQ); le risonanze
   trovate dall'analisi della coda ([SMART.md](SMART.md) §6) compaiono come linee tratteggiate numerate
   attraverso i due pannelli.
+
+![Display EQ con la pagina DECAY del pannello](images/ui_decay_eq.png)
 
 Il **pannello EQ** ha una pagina per posizione (INPUT, EARLY, LATE, DELAY, OUTPUT, FEEDBACK, DECAY,
 GRAPHIC IN, GRAPHIC OUT, MODULATION, TAIL): righe di banda (on, tipo, frequenza, guadagno, Q, stereo),

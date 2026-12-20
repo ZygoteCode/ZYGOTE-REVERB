@@ -3,7 +3,8 @@
 Questo documento descrive l'architettura del plug-in così come è implementata. Le equazioni sono in
 [MATHEMATICAL_MODEL.md](MATHEMATICAL_MODEL.md); i dettagli per componente in
 [FDN_THEORY.md](FDN_THEORY.md), [ROUTING.md](ROUTING.md), [MODULATION.md](MODULATION.md),
-[ALGORITHMS.md](ALGORITHMS.md), [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md), [PARAMETERS.md](PARAMETERS.md);
+[ALGORITHMS.md](ALGORITHMS.md), [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md), [EQ.md](EQ.md),
+[SMART.md](SMART.md), [PARAMETERS.md](PARAMETERS.md);
 la base bibliografica in
 [RESEARCH.md](RESEARCH.md).
 
@@ -13,7 +14,7 @@ la base bibliografica in
 |---|---|---|---|
 | Libreria DSP | `Source/DSP` | nessuna (C++20 puro) | tutto il trattamento del segnale, i modelli d'algoritmo, la tabella dei parametri e la loro mappatura sul motore |
 | Plug-in | `Source/Plugin`, `Source/GUI`, `Source/Presets` | JUCE 9 | adattamento host (parametri, tempo, stato, bypass), editor, preset |
-| Strumenti | `Tools` | libreria DSP / plug-in | snapshot dell'interfaccia, rendering offline (anche con il nodo CONV), CPU, tabella dei parametri |
+| Strumenti | `Tools` | libreria DSP / plug-in | snapshot dell'interfaccia (con parametri, pagina EQ e analisi della coda), rendering offline (anche con il nodo CONV), CPU (anche del sistema EQ e dei controlli intelligenti), tabella dei parametri |
 | Test | `Tests` | Catch2 | test unitari, di stabilità, di invarianza e real-time della libreria DSP |
 | Misure | `Research/Python` | NumPy, SciPy | metriche ISO 3382, densità d'eco, correlazione (harness di misura) |
 
@@ -30,7 +31,8 @@ specifica corrispondono a queste parti del codice:
 | Acoustic Field Engine | `FeedbackDelayNetwork` (FDN 4–32 linee, matrici ortogonali, decadimento a tre bande, modulazione) preceduto da `AllpassDiffuser`; i sei modelli d'algoritmo (`AlgorithmModels`) ne fissano la struttura |
 | Temporal Reflection Engine | pre-delay, `ImageSourceModel` (sorgenti immagine, due ricevitori) e `EarlyReflections` (multi-tap con assorbimento per ordine), offset early → coda calcolato dal tempo di mixing percettivo |
 | Spatial Modulation Engine | `ChorusEngine`, `FlangerEngine`, modulazione delle linee dell'FDN, decorrelazione L/R delle uscite dell'FDN, larghezza Mid/Side |
-| Spectral Evolution Engine | decadimento per banda (T60 basse/medie/alte con crossover) realizzato dai filtri di attenuazione delle linee; filtri nel feedback di delay e ping-pong; smorzamento per ordine delle riflessioni; EQ del bus wet |
+| Spectral Evolution Engine | decadimento per banda (T60 basse/medie/alte con crossover) e **decay EQ** (v0.3: 10 moltiplicatori d'ottava e 2 bande parametriche) realizzati dai filtri di attenuazione delle linee; **feedback EQ** e filtri nel loop di delay e ping-pong; smorzamento per ordine delle riflessioni; **EQ parametrici** per posizione (ingresso, early, late, delay, uscita) ed **EQ grafici** 10/15/31 bande (ingresso, uscita); modulation EQ di chorus e flanger; vedi [EQ.md](EQ.md) |
+| Controlli intelligenti (v0.3, specifica §13) | `SmartProcessor`: ducking a banda piena (ingresso o bus sidechain), guardia dei transienti, de-esser del feed, tamer dei medio-bassi e damping adattivo sul bus wet; `analyseTail` + `TailAnalyzer`: analisi delle risonanze della coda fuori dal thread audio; vedi [SMART.md](SMART.md) |
 | Convoluzione e ibrido (v0.2, motori della specifica §5.4) | `ConvolutionNode`: convoluzione partizionata non uniforme a latenza zero (true stereo), IR sintetiche incorporate, analisi delle IR, modalità ibrida IR + coda FDN accordata; vedi [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md) |
 | Effect Interaction Matrix | `InteractionMatrix` (ZUEIM): grafo tra i nodi con analisi di stabilità, vedi [ROUTING.md](ROUTING.md) |
 | Output Reconstruction Engine | dry/wet, larghezza M/S, EQ wet, guadagni, Cycle Guard e protezione d'uscita, meter |
@@ -38,13 +40,19 @@ specifica corrispondono a queste parti del codice:
 ### 2.1 Flusso del segnale
 
 ```
-input ──► gain ──┬──────────────────────────────────────────────── dry ──┐
-                 │                                                       │
-                 ▼                                                       ▼
-        ┌─────── grafo ZUEIM (valutato campione per campione) ───────┐   (+) ──► protezione ──► output
-        │ EARLY·TAIL·DELAY·PING-PONG·CHORUS·FLANGER·DIFF·CONV (8 nodi) │    ▲
-        │  mandate s_ij tra i nodi, ingresso → nodi, nodi → bus wet   │    │
-        └────────────────────────────────────── bus wet ──► EQ ──► M/S ┘
+input ──► gain ──┬──────────────────────────────────────────────────────────────── dry ──┐
+                 │                                                                       │
+                 ▼                                                                       ▼
+   EQ ingresso (grafico, parametrico) ─► de-esser ─► guardia transienti (feed ER/LT/CV)   (+) ──► protezione ──► output
+                 │                                                                       ▲
+                 ▼                                                                       │
+        ┌─────── grafo ZUEIM (valutato campione per campione) ───────┐                   │
+        │ EARLY·TAIL·DELAY·PING-PONG·CHORUS·FLANGER·DIFF·CONV (8 nodi) │                   │
+        │  EQ sulle uscite di EARLY, TAIL, DELAY, PING-PONG            │                   │
+        │  decay EQ dentro TAIL, feedback EQ dentro DELAY e PING-PONG  │                   │
+        │  ducking dei nodi (destinazioni "Reverb" e "Late")           │                   │
+        └── bus wet ──► low/high cut ──► tamer / damping ──► EQ uscita (grafico, par.) ──► ducking wet ──► M/S ┘
+                                         chiave del ducking: ingresso o bus sidechain
 ```
 
 Ogni nodo è valutato una volta per campione, nell'ordine dell'enumerazione `Node`. Un arco verso un
@@ -81,16 +89,23 @@ ZAEA è la parte che governa come il suono evolve nel tempo e nella frequenza. S
 - **Densità** — vincolata dalla regola di Schroeder sulla densità modale (Σm ≥ 0,15·T60·fs): il numero
   di linee sale automaticamente quando il decadimento lo richiede.
 
-Pianificato (roadmap): decay EQ multibanda accurato (EQ grafico per linea, Schlecht & Habets 2017;
-filtri a due stadi), correzione tonale di Jot, decadimento multi-pendenza (gruppi di linee accoppiati),
-curva temporale disegnabile.
+- **Decay EQ (v0.3)** — sopra il decadimento a tre bande, 10 moltiplicatori di T60 d'ottava e 2 bande
+  parametriche: per ogni linea un secondo stadio di 10 bell d'ottava (guadagni ai minimi quadrati sulla
+  matrice d'interazione) più 2 bell, con guardia di contrattività; il display EQ ne mostra il
+  moltiplicatore effettivo ([EQ.md](EQ.md) §5).
+
+Pianificato (roadmap): correzione tonale di Jot opzionale, decadimento multi-pendenza (gruppi di linee
+accoppiati), curva temporale disegnabile, bande decay in dB/s.
 
 ## 4. Interfaccia
 
 L'editor (`Source/Plugin/PluginEditor.*`) usa lo stesso linguaggio visivo di ZYGOTE COMP (tema,
 look-and-feel, manopole, meter, barra preset): grafite scura, metallo sobrio, un colore d'accento per
-ogni nodo. Tre display di analisi (DECAY, EARLY, GRAPH) mostrano viste del modello derivate dalla stessa
-mappatura parametri → motore usata dal thread audio — non misure di una stanza fisica. I pannelli dei
+ogni nodo. Quattro display di analisi (DECAY, EARLY, GRAPH, EQ) mostrano viste del modello derivate dalla
+stessa mappatura parametri → motore usata dal thread audio — non misure di una stanza fisica. Il display
+EQ (v0.3) separa le risposte in frequenza degli EQ (dB) dal decay EQ (moltiplicatore di T60) e permette
+di modificare le bande trascinandole; il pannello EQ ha una pagina per posizione e la pagina TAIL
+dell'analisi delle risonanze; il pannello SMART mostra i controlli intelligenti con la loro attività. I pannelli dei
 moduli sono generati dalla tabella dei parametri; il pannello ROUTING contiene la matrice delle 72
 mandate, gli interruttori degli 8 nodi, i preset di routing e il Cycle Guard. Il pannello CONVOLUTION
 (v0.2) ha sorgente IR, caricamento file, cattura del riverbero corrente, modo, e un display dell'IR con

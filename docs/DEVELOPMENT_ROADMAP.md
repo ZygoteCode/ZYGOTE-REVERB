@@ -8,15 +8,15 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 | M1 — Research | concorrenti, letteratura scientifica, lamentele utenti, licenze, architetture, modello matematico | **fatto** (6 filoni, sintesi in RESEARCH.md) |
 | M2 — DSP Foundation | delay line, ritardo frazionario, filtri, smoothing, FFT, gestione buffer | **fatto** |
 | M3 — Algorithmic Reverb | FDN, allpass, diffusione, early reflections, coda, damping | **fatto** (6 modelli, validati) |
-| M4 — Spectral Evolution | decay EQ, feedback EQ, EQ early/late, damping spettrale | parziale: decay EQ a 3 bande, filtri di feedback, smorzamento per ordine, EQ wet |
+| M4 — Spectral Evolution | decay EQ, feedback EQ, EQ early/late, damping spettrale | **fatto** (v0.3: decay EQ grafico e parametrico per linea, feedback EQ, EQ parametrici per posizione, EQ grafici 10/15/31 bande, modulation EQ, damping adattivo); filtri matched e bande decay in dB/s da fare |
 | M5 — Convolution | caricamento IR, convoluzione partizionata, IR stereo e true stereo, ibrido | **fatto** (v0.2: latenza zero, true stereo, 12 IR sintetiche, analisi IR, ibrido con accordo a 3 bande, cattura); morphing rimandato |
 | M6 — Delay & Modulation | delay, ping-pong, chorus, flanger, motore di modulazione | **fatto** |
 | M7 — Unified Routing | ZUEIM, grafo di elaborazione, feedback, analisi di stabilità | **fatto** (8 nodi, matrice 72 mandate, analisi del piccolo guadagno, Cycle Guard) |
-| M8 — Intelligent Processing | ducking, preservazione transienti, damping adattivo, gestione coda, analisi spaziale | parziale: ducking del delay, metering di correlazione |
-| M9 — GUI | display principale, EQ, decay map, editor del grafo, pannelli, metering (stile ZYGOTE) | **fatto** per v0.2 (display DECAY/EARLY/GRAPH, matrice di routing, pannello CONVOLUTION con display IR); editor EQ unificato da fare |
-| M10 — Presets | libreria di fabbrica (obiettivo 250), preset di routing, validazione, metadati, versioni | 201 preset validati e misurati (19 di convoluzione/ibridi) + 10 preset di routing |
+| M8 — Intelligent Processing | ducking, preservazione transienti, damping adattivo, gestione coda, analisi spaziale | **fatto** per v0.3 (ducking con sidechain, guardia dei transienti, chiarezza vocale, damping adattivo, analisi delle risonanze della coda, Freeze Modulation); decadimento adattivo e analisi online da fare |
+| M9 — GUI | display principale, EQ, decay map, editor del grafo, pannelli, metering (stile ZYGOTE) | **fatto** per v0.3 (display DECAY/EARLY/GRAPH/EQ, editor EQ unificato con drag and drop, pannelli EQ e SMART, matrice di routing, pannello CONVOLUTION); editor grafico del grafo da fare |
+| M10 — Presets | libreria di fabbrica (obiettivo 250), preset di routing, validazione, metadati, versioni | **250 preset** validati e misurati (19 di convoluzione/ibridi, 49 sulle funzioni della v0.3) + 10 preset di routing |
 | M11 — Benchmark | test DSP e scientifici, CPU, latenza, stabilità, protocollo d'ascolto comparativo | **fatto** per v0.2 (VALIDATION.md, anche convoluzione e ibrido); ascolto comparativo da fare |
-| M12 — Release | VST3, test in DAW, documentazione, build di release, test di regressione | **v0.1.0 e v0.2.0 pubblicate**; test nelle DAW dell'utente da fare |
+| M12 — Release | VST3, test in DAW, documentazione, build di release, test di regressione | **v0.1.0 e v0.2.0 pubblicate**, v0.3.0 pronta; test nelle DAW dell'utente da fare |
 
 ## Piano di rilascio
 
@@ -24,8 +24,12 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
   delay/ping-pong/chorus/flanger, matrice ZUEIM con analisi di stabilità, GUI in stile ZYGOTE, prima
   libreria di preset validati.
 - **v0.2.0** — motore di convoluzione (IR mono/stereo/true stereo), modalità ibrida, analisi IR. *Fatto.*
-- **v0.3.0 e successive** — editor grafico del grafo, EQ grafici/parametrici completi con display unificato,
-  funzioni intelligenti, libreria completa di 250 preset.
+- **v0.3.0** — sistema EQ completo (parametrici per posizione, grafici 10/15/31 bande, decay EQ grafico e
+  parametrico, feedback EQ, modulation EQ) con display unificato, controlli intelligenti con bus
+  sidechain, analisi delle risonanze della coda, libreria di 250 preset. *Fatto.*
+- **v0.4.0 e successive** — editor grafico del grafo, filtri matched sopra fs/8, bande decay in dB/s,
+  modi di freeze (infinite, near-infinite, kill), analisi della coda online, densità per struttura
+  (velvet, scattering), decadimento multi-pendenza.
 
 Ogni rilascio è una release GitHub normale (non pre-release) con changelog in inglese e VST3.
 

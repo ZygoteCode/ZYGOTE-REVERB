@@ -5,7 +5,11 @@
 // convolution node per IR length and layout, and the distribution of per-block processing times
 // (mean, 99.9th percentile, maximum) to show whether long IRs cause CPU spikes.
 //
-//   zygote_reverb_perf [--conv-only]
+//   zygote_reverb_perf [--conv-only | --eq-smart]
+//
+// --eq-smart: cost of the v0.3 EQ system and intelligent controls (every parametric EQ with all its
+// bands, both graphic EQs at 31 bands, the decay EQ, every smart stage) against the same routing
+// without them.
 #include "DSP/Convolution/ConvolutionNode.h"
 #include "DSP/Core/Fft.h"
 #include "DSP/Core/Random.h"
@@ -224,12 +228,57 @@ int main (int argc, char** argv)
         bool everything;
     };
     using namespace params;
-    const std::vector<Config> configs = {
-        { "Hall, 16 lines (default)", {}, false },
-        { "Cathedral, 32 lines, 8 s", { { algorithm, 3.0f }, { quality, 2.0f }, { decay, 8.0f } }, false },
-        { "Plate, 16 lines", { { algorithm, 4.0f } }, false },
-        { "Experimental routing, seven algorithmic nodes", { { quality, 1.0f } }, true },
+    // Every v0.3 EQ and intelligent control active (worst case of the EQ system), and its parts.
+    std::vector<std::pair<int, float>> peq, graphic, decayEq, smartAll;
+    for (int slot = 0; slot < (int) EqSlot::Count; ++slot)
+    {
+        auto& eqSmart = peq;
+        eqSmart.emplace_back (eqOnIndex (slot), 1.0f);
+        for (int b = 0; b < eqSlotBands (slot); ++b)
+        {
+            eqSmart.emplace_back (eqBandIndex (slot, b, EqField::On), 1.0f);
+            eqSmart.emplace_back (eqBandIndex (slot, b, EqField::Type), 0.0f); // bell
+            eqSmart.emplace_back (eqBandIndex (slot, b, EqField::Freq), (float) (60.0 * std::pow (2.0, b)));
+            eqSmart.emplace_back (eqBandIndex (slot, b, EqField::Gain), (b % 2 == 0) ? 3.0f : -3.0f);
+            eqSmart.emplace_back (eqBandIndex (slot, b, EqField::Stereo), (float) (b % 3)); // stereo, mid, side
+        }
+    }
+    for (int slot = 0; slot < kGeqSlots; ++slot)
+    {
+        graphic.emplace_back (geqIndex (slot, GeqField::Bands), 3.0f); // 31 bands
+        for (int i = 0; i < 31; ++i)
+            graphic.emplace_back (geqSliderIndex (slot, i), (i % 2 == 0) ? 40.0f : -40.0f);
+    }
+    for (int idx : { decEq01, decEq03, decEq05, decEq07, decEq09 })
+        decayEq.emplace_back (idx, 0.7f);
+    for (int idx : { decEq02, decEq04, decEq06, decEq08, decEq10 })
+        decayEq.emplace_back (idx, 1.3f);
+    decayEq.insert (decayEq.end(), { { decB1On, 1.0f }, { decB1Scale, 1.5f }, { decB2On, 1.0f }, { decB2Scale, 0.6f } });
+    smartAll = { { duckRange, 9.0f }, { tgAmount, 6.0f }, { clrDeEss, 6.0f }, { clrMud, 4.0f }, { adDepth, 6.0f }, { modLowDepth, 30.0f } };
+    auto with = [] (std::vector<std::pair<int, float>> a, const std::vector<std::pair<int, float>>& b) {
+        a.insert (a.end(), b.begin(), b.end());
+        return a;
     };
+    const auto eqSmart = with (with (with (peq, graphic), decayEq), smartAll);
+    const bool eqSmartOnly = argc > 1 && std::strcmp (argv[1], "--eq-smart") == 0;
+    const std::vector<Config> configs = eqSmartOnly
+        ? std::vector<Config> {
+              { "Hall, 16 lines (default)", {}, false },
+              { "Hall + parametric EQs (all bands of every location)", peq, false },
+              { "Hall + both graphic EQs (31 bands)", graphic, false },
+              { "Hall + decay EQ (10 octaves + 2 bands)", decayEq, false },
+              { "Hall + every intelligent control", smartAll, false },
+              { "Hall + every EQ and intelligent control", eqSmart, false },
+              { "Experimental routing, seven algorithmic nodes", { { quality, 1.0f } }, true },
+              { "Experimental routing + every EQ and intelligent control", with ({ { quality, 1.0f } }, eqSmart), true },
+          }
+        : std::vector<Config> {
+              { "Hall, 16 lines (default)", {}, false },
+              { "Cathedral, 32 lines, 8 s", { { algorithm, 3.0f }, { quality, 2.0f }, { decay, 8.0f } }, false },
+              { "Plate, 16 lines", { { algorithm, 4.0f } }, false },
+              { "Experimental routing, seven algorithmic nodes", { { quality, 1.0f } }, true },
+              { "Hall + every EQ and intelligent control (v0.3)", eqSmart, false },
+          };
     std::printf ("| Configuration | 44.1 kHz | 48 kHz | 96 kHz | 192 kHz |\n|---|---|---|---|---|\n");
     for (const auto& c : configs)
     {
@@ -258,6 +307,7 @@ int main (int argc, char** argv)
         }
         std::printf ("\n");
     }
-    convolutionTables();
+    if (! eqSmartOnly)
+        convolutionTables();
     return 0;
 }

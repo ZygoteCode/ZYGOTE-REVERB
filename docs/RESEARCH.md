@@ -331,3 +331,38 @@ Sulla cattura di IR da hardware non esiste una decisione giudiziaria o un'analis
 La sintesi delle sei aree mostra che ZYGOTE REVERB ha un principio unificante più forte di qualunque singolo algoritmo: **la contabilità dell'energia**. La stessa disuguaglianza small-gain governa la stabilità della FDN (matrice unitaria e attenuazione sotto 1), il tetto di feedback di un delay modulato (g < √(1 − max D')), il loop dello shimmer (g_s·‖H_FDN‖∞·‖PS‖ < 1) e l'intero grafo ZUEIM (ρ(Γ) < 1), e lo stesso argomento di passività dice perché ruotare una matrice è sicuro e interpolarne gli elementi no, perché il crossfade fra due filtri passivi resta passivo e perché ducking e smorzamento adattivo vanno messi fuori dal loop o resi passivi. Questo cambia la natura del routing libero: invece di un rischio da limitare con topologie fisse, come fanno tutti i concorrenti esaminati, diventa una proprietà certificabile, in cui ogni nodo esporta il proprio guadagno, il grafo calcola un limite di Collatz-Wielandt e, solo se necessario, scala gli archi che chiudono i cicli. Allo stesso modo, il compromesso fra ringing e modulazione che gli utenti detestano non è fondamentale: la densità può venire da scattering paraunitario e velvet noise, la variazione temporale da rotazioni lossless senza Doppler, e la modulazione residua può essere dichiarata in cents, così che "pulito" diventi un'affermazione misurabile e non un aggettivo.
 
 La seconda lezione è che le tolleranze reali sono più strette dell'intuizione e i dati percettivi più scarsi di quanto il mercato lasci credere: nelle configurazioni con decay lunghi un errore di qualche centesimo di dB per passaggio nel filtro di attenuazione basta a superare il JND di T60, mentre per la modulazione del tail, per il trasferimento del mixing time percettivo a un plugin stereo, per l'udibilità dei crossfade fra IR e per la scelta dello stimatore di t_mix non esiste alcuna soglia pubblicata. Ne segue che il vantaggio competitivo di ZYGOTE è anzitutto epistemico: equazioni aperte, codice AGPL che non può essere dismesso, un report di misura a ogni release e test d'ascolto propri sulle lacune che la letteratura lascia aperte, con revisione legale su brevetti modali e di molla e licenze verificate per ogni IR. Prima di scrivere codice conviene quindi fissare tre esperimenti, cioè soglie 3-AFC sulla modulazione, verifica del crossover early/late basato su V/S in ascolto stereo e benchmark delle partizioni non uniformi sulle CPU bersaglio, perché sono gli unici punti in cui le fonti non bastano a decidere.
+
+## Addendum v0.3 — EQ di riverbero e controlli intelligenti
+
+Seconda ricerca (tre filoni paralleli), note in
+[`docs/research/research_notes/EQ di riverbero e controlli intelligenti/`](research/research_notes/EQ%20di%20riverbero%20e%20controlli%20intelligenti/)
+e report completo in
+[`docs/research/reports/EQ di riverbero e controlli intelligenti.md`](research/reports/EQ%20di%20riverbero%20e%20controlli%20intelligenti.md).
+Le indicazioni principali e come sono state usate:
+
+- **Tre famiglie, tre tolleranze**: gli EQ di tono si giudicano in dB, il decay EQ in percentuale di T60
+  (JND ≈ 5 %, che per passaggio di linea vuol dire da 0,003 a 3,5 dB secondo lunghezza e T60), i feedback
+  EQ solo sul guadagno di picco del loop. Implementato come tre percorsi separati ([EQ.md](EQ.md)).
+- **EQ grafico**: il metodo "accurate cascade" (ACGE) con regola di banda pre-distorta vale da 44,1 a
+  192 kHz; entro ±12 dB l'errore resta attorno a 1 dB, oltre è strutturale (~2,2 dB a ±15, ~4,1 dB a
+  ±18). Implementato con minimi quadrati e raffinamento; il range ±18 dB è dichiarato meno preciso.
+- **EQ parametrico**: SVF equivalenti a RBJ; filtri "matched" di Vicanek sopra fs/8 a 44,1/48 kHz per
+  ridurre la compressione vicino a Nyquist — rimandati alla v0.4.
+- **Decay EQ**: progetto per linea ai minimi quadrati con margine di stabilità su griglia densa, T60
+  massimo limitato (oltre: Freeze), bande parametriche come variazioni di velocità di decadimento (da
+  valutare), limiti ×0,25–×4 per i boost; modo "naturale" senza compensazione d'energia come predefinito.
+- **Feedback**: normalizzazione al picco del loop; modo risonante e feedback > 100 % solo con
+  saturatore (rimandati). **Modulation EQ**: in pratica uno split con crossover 120–300 Hz, nessuna fonte
+  accademica.
+- **Controlli intelligenti fuori dal loop**; ducking predefinito sul solo campo tardivo con attack
+  1–5 ms e release 150–300 ms; host incoerenti sul sidechain (silenzio, copia dell'ingresso, uscita
+  propria) → verifica del segnale; guardia dei transienti a due inviluppi (prior art scaduta);
+  rilevamento delle risonanze con metriche dal rilevamento del larsen ([SMART.md](SMART.md)).
+- **Brevetti** (segnalazione, non parere legale): DTS US 10,243,534 (decay EQ per linea, fino a ~2036),
+  TI US 7,676,048 (EQ grafico compensato, fino al 18/11/2028), Harman US 9,813,039 e Apple US 8,929,561
+  (ducking selettivo in frequenza: evitato con ducking a banda piena), NI/iZotope US 11,469,731
+  (unmasking automatico: evitato). Restano da verificare alcune domande e famiglie elencate nel report.
+- **Lacune**: nessuna soglia pubblicata per profondità di modulazione in funzione della frequenza, hold
+  del ducking, quantità della guardia dei transienti, udibilità dell'errore dell'EQ grafico oltre ±12 dB
+  e T60 per banda: servono test d'ascolto propri prima di promettere valori predefiniti "ottimali".
+

@@ -380,7 +380,7 @@ namespace
             auto r = getLocalBounds().reduced (10, 6);
             paintPageHeader (g, r.removeFromTop (20).withTrimmedLeft (560), slot == 0 ? colours::input : colours::textPrimary,
                              slot == 0 ? "GRAPHIC EQ  (INPUT)" : "GRAPHIC EQ  (OUTPUT)",
-                             slot == 0 ? "Before every effect node." : "On the wet bus, after the parametric output EQ.");
+                             slot == 0 ? "Before the parametric input EQ and every effect node." : "On the wet bus, before the parametric output EQ.");
         }
 
         void resized() override
@@ -735,7 +735,7 @@ EqPanel::EqPanel (juce::AudioProcessorValueTreeState& s, EqPanelHost host) : sta
         "On the early-reflection node output, after its level.",
         "On the late tail node output (static response: the decay EQ shapes the decay time).",
         "On the delay and ping-pong outputs (the feedback EQ is inside their loops).",
-        "On the wet bus, before the graphic output EQ and the width control.",
+        "On the wet bus, after the graphic output EQ, before the ducking and the width control.",
         "Inside the delay and ping-pong feedback loops: each repeat passes once more. Feedback is limited so the loop stays stable.",
     };
     for (int slot = 0; slot < (int) params::EqSlot::Count; ++slot)

@@ -1,4 +1,4 @@
-# ZYGOTE REVERB — Rapporto di validazione (v0.2.0)
+# ZYGOTE REVERB — Rapporto di validazione (v0.3.0)
 
 Misure eseguite sul motore reale con il protocollo di [MEASUREMENTS.md](MEASUREMENTS.md):
 `zygote_reverb_render` produce le risposte all'impulso (48 kHz, dry escluso, pre-delay 0, modulazione 0
@@ -128,7 +128,21 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
   quasi simultanee da pareti lontane. È un limite noto del modello attuale (roadmap: spaziatura legata
   alla dimensione o ricevitori direzionali). Plate non ha riflessioni discrete (IACC ≈ 0,05 da subito).
 
-## 5. Test automatici (stato alla release v0.2.0)
+## 5. Test automatici
+
+**Stato alla release v0.3.0:** 102 voci CTest superate — 90 casi Catch2 della libreria DSP, 9 casi
+d'integrazione del plug-in, 3 casi di hosting VST3 reale. Rispetto alla v0.2 si aggiungono: bande SVF
+contro i biquad RBJ, EQ parametrico (bypass esatto, crossfade, modi stereo, guadagno massimo), EQ
+grafico (accuratezza di tutte le configurazioni 10/15/31 bande a 44,1–192 kHz), decay EQ (progetto per
+linea e T30 renderizzato in banda stretta), feedback EQ (limite del feedback dal picco del loop),
+controlli intelligenti (trasparenza a zero, ducking durante e dopo l'ingresso, destinazione "late",
+chiave sidechain e ripiego, guardia su click e suoni sostenuti, de-esser su sibilanti e voce, tamer dei
+medio-bassi, modulation EQ, motore senza allocazioni con tutto attivo), analisi della coda (casi
+sintetici, falsi positivi, somma delle energie, frequenze di campionamento), layout dei bus con
+sidechain e ducking da sidechain attraverso il processore, analisi di una regolazione renderizzata con
+il thread di lavoro, rendering di tutti i **250** preset, hosting VST3 con il bus sidechain attivo.
+
+**Stato alla release v0.2.0:**
 
 79 voci CTest superate: 69 casi Catch2 della libreria DSP (circa 6 milioni di asserzioni) — fondamenta
 DSP, FDN (precisione del T60, contrattività, stabilità con parametri casuali, freeze), riflessioni e
@@ -200,4 +214,56 @@ d'ingresso e le due IFFT d'uscita da 8192 punti (78 µs l'una) cadevano nello st
 in istanti separati del periodo e il carico del ciclo è quasi piatto. Con carico di fondo pesante i
 massimi grezzi arrivano a decine di millisecondi: sono preemption del sistema operativo, non lavoro del
 plug-in (la mediana per posizione non si muove).
+
+## 7. Sistema EQ e controlli intelligenti (v0.3.0)
+
+### 7.1 Costo CPU
+
+`zygote_reverb_perf --eq-smart`, stessa metodologia del §1, eseguito mentre un'altra sessione compilava
+in parallelo sulla stessa macchina: i valori assoluti sono più alti di quelli del §1 (Hall di default
+2,4 % nel §1, ~3–4 % qui). Contano le differenze dentro la stessa esecuzione.
+
+| Configurazione | 44,1 kHz | 48 kHz | 96 kHz | 192 kHz |
+|---|---|---|---|---|
+| Hall, 16 linee (default) | 3,26 % | 3,06 % | 6,22 % | 12,76 % |
+| + EQ parametrici (tutte le bande di ogni posizione attiva) | 4,31 % | 5,13 % | 9,68 % | 18,85 % |
+| + entrambi gli EQ grafici a 31 bande | 5,66 % | 6,25 % | 11,92 % | 23,46 % |
+| + decay EQ (10 ottave + 2 bande, 16 linee) | 6,95 % | 7,63 % | 15,91 % | 31,74 % |
+| + tutti i controlli intelligenti | 3,57 % | 3,63 % | 7,36 % | 15,02 % |
+| + tutto il sistema EQ e i controlli intelligenti | 11,97 % | 13,24 % | 27,24 % | 60,97 % |
+| Routing Experimental, sette nodi algoritmici | 6,13 % | 7,40 % | 14,58 % | 29,62 % |
+| Routing Experimental + tutto il sistema EQ e i controlli | 19,41 % | 21,16 % | 43,03 % | 80,82 % |
+
+Lettura: il caso peggiore (ogni banda di ogni EQ accesa, due EQ grafici a 31 bande, decay EQ completo,
+ogni stadio intelligente) aggiunge circa 9 punti percentuali di un core a 44,1 kHz; la voce più cara è
+il decay EQ (fino a 12 stadi SVF in più per ciascuna delle 16 linee), poi gli EQ grafici. Gli stadi
+spenti non costano nulla di misurabile: confronto A/B alternato tra il binario della v0.2.0 e quello
+della v0.3.0 (Hall di default, quattro esecuzioni ciascuno, stesso carico), medie 3,25 % contro 3,33 %
+a 44,1 kHz, 3,18 % contro 3,65 % a 48 kHz, 6,69 % contro 7,31 % a 96 kHz, 13,45 % contro 14,33 % a
+192 kHz, differenze inferiori alla dispersione tra esecuzioni (fino a ±25 %). Ottimizzazioni previste:
+SIMD tra le linee dell'FDN, biquad per gli stadi statici del decay EQ, salto delle bande a guadagno
+trascurabile.
+
+### 7.2 Accuratezza
+
+| Grandezza | Risultato | Fonte |
+|---|---|---|
+| Bande SVF contro biquad RBJ | scarto della risposta complessa < 1e−6 per tutti i tipi | `EqTests` |
+| EQ grafico, ±12 dB (10/15/31 bande, 44,1–192 kHz) | < 1,0 dB ai centri, < 1,25 dB tra i centri | `EqTests` |
+| EQ grafico, ±18 dB | 1,1–1,3 dB ai centri, 2,7–3,3 dB tra i centri (limite strutturale) | misura di progetto, [EQ.md](EQ.md) §3 |
+| Decay EQ, progetto per linea | entro il 3 % del T60 richiesto ai centri delle bande | `FdnTests` |
+| Decay EQ, T30 renderizzato in banda stretta (Q 10) | entro il 10–15 % | `FdnTests` |
+| Feedback EQ | guadagno di picco del loop ≤ 0,98 con qualunque boost; senza boost limite invariato | `TimeEffectsTests` |
+| Modulation EQ, flanger a Low Depth 100 % | identico alla v0.2 campione per campione | `SmartTests`, test delle notch del pettine |
+| Modulation EQ, chorus | bande dello split che sommano in modulo piatto (Linkwitz-Riley) | `SmartTests` |
+| Analisi della coda (casi noti) | vedi [SMART.md](SMART.md) §6.5: 1234,2 Hz e T60 3,88 s su 1234 Hz / 4 s, nessun falso positivo | `TailAnalysisTests` |
+
+### 7.3 Comportamento dei controlli intelligenti
+
+Verificati dai test: trasparenza esatta con quantità a zero; ducking che riduce il wet durante
+l'ingresso e lo rilascia dopo il release; con destinazione "late" le prime riflessioni non si abbassano;
+chiave sidechain efficace (oltre 12 dB di differenza tra chiave forte e muta, con ingresso mono e
+stereo) e ripiego sull'ingresso segnalato quando il sidechain manca; guardia dei transienti attiva sui
+click e mai su un seno stabile; de-esser attivo sulle sibilanti (riduzione oltre 5 dB sopra 8 kHz) e
+non su un tono vocale dopo il suo attacco; nessuna allocazione con tutti gli stadi attivi.
 

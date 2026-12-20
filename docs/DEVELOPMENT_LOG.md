@@ -91,3 +91,54 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   true stereo; blocco da 64 campioni più pesante del ciclo 104 µs (VALIDATION.md §1 e §6).
 - **Test:** 79 voci CTest (69 casi DSP, 7 d'integrazione plug-in, 3 di hosting VST3), tutte superate.
 
+
+## 2026-12-20 — Sistema EQ e controlli intelligenti (v0.3.0)
+
+- **Ricerca:** tre filoni paralleli (EQ grafico e parametrico; decay EQ, feedback EQ e modulation EQ;
+  controlli intelligenti), note in `docs/research/research_notes/EQ di riverbero e controlli intelligenti/`,
+  report di sintesi in `docs/research/reports/`, addendum in RESEARCH.md. Segnalazioni brevettuali
+  (DTS US 10,243,534 per il decay EQ per linea, TI US 7,676,048 per l'EQ grafico compensato; Harman,
+  Apple e iZotope/NI evitati per progetto) riportate al titolare prima della release.
+- **M4:** bande SVF equivalenti a RBJ (10 tipi, 5 modi stereo, levigatura e crossfade); EQ parametrici
+  per ingresso, early, late, delay e uscita (8 bande) inclusi nei bound di stabilità del grafo; EQ grafici
+  10/15/31 bande ISO progettati ai minimi quadrati sulla matrice d'interazione (Q con regola pre-distorta,
+  2 raffinamenti) su ingresso e uscita; decay EQ a due stadi per linea (10 bell d'ottava + 2 bande
+  parametriche, guardia di contrattività); feedback EQ a 3 bande nei loop di delay e ping-pong con
+  limite del feedback dal picco del loop; modulation EQ (crossover Linkwitz-Riley nel chorus, miscela di
+  due pettini nel flanger).
+- **M8:** ducking a banda piena con chiave dall'ingresso o da un bus sidechain (nuovo, opzionale),
+  destinazioni wet / nodi di riverbero / solo campo tardivo; guardia dei transienti a latenza zero;
+  de-esser del feed e tamer dei medio-bassi; damping adattivo; Freeze Modulation; analisi spettrale
+  della coda con interventi su EQ LATE e decay EQ.
+- **M9:** display EQ unificato a due pannelli (risposte in dB, decay EQ come moltiplicatore di T60) con
+  maniglie trascinabili, pannello EQ a 11 pagine, pannello SMART con meter di attività.
+- **M10:** 49 preset nuovi costruiti sulle funzioni della v0.3: **250 preset** (obiettivo della specifica).
+- **Difetti trovati e corretti durante la v0.3:**
+  - EQ grafico a 31 bande a 48 kHz sbagliato di 4,6 dB nel C++ ma non nel prototipo Python: il limite dei
+    guadagni delle bell (±30 dB) tagliava le configurazioni alternate, che ne chiedono ~37 — ora ±48 dB;
+  - ripple tra le bande fino a 8,7 dB con i punti medi pesati 0,25 — ora pesi uguali e Q pre-distorto
+    (esponente 0,7): < 1,25 dB tra i centri a ±12 dB;
+  - test del decay EQ sui T30 d'ottava renderizzati fuori tolleranza (250 Hz 3,57 s invece di 4,0 s): in
+    una banda larga domina la componente più lenta, non l'errore del filtro — ora verifica del progetto
+    per linea (entro 3 %) e T30 renderizzato in banda stretta (Q 10, entro 10–15 %);
+  - limite del feedback sceso a 0,925 anche senza EQ (margine sempre applicato) — ora il margine vale
+    solo sopra 0 dB di picco;
+  - de-esser attivo su un tono vocale: l'attacco di una nota è brillante per natura e due inviluppi
+    quasi nulli davano una "quota" senza senso — ora silenzio sotto −100 dBFS e test oltre l'attacco;
+  - guardia dei transienti a −0,07 dB su un seno stabile (ripple dell'inviluppo veloce in dB) — ora
+    inseguitori di picco lineari e ritorno a 0 esatto quando recuperata;
+  - modulation EQ del flanger: lo split dentro il pettine spostava le notch (test "comb theory" fallito) —
+    ora miscela del pettine classico con un pettine solo alti: a 100 % identico alla v0.2 campione per
+    campione; nel chorus lo split complementare di 2° ordine lasciava passare abbastanza basso da limitare
+    il miglioramento a 12 dB — ora Linkwitz-Riley di 4° ordine;
+  - con ingresso mono e sidechain il primo canale del sidechain condivide lo slot del canale destro
+    d'uscita: il sidechain è ora copiato prima della copia mono;
+  - i cursori a barra disegnavano il valore sotto la barra (layout del look-and-feel pensato per le
+    manopole) — ora testo sopra la barra e nessuno spazio per i cursori senza casella;
+  - documentazione: ordine degli EQ d'uscita invertito rispetto al codice (il grafico viene prima del
+    parametrico) — corretta, e corrette le note del pannello.
+- **Misure:** EQ grafico < 1,0 dB ai centri e < 1,25 dB tra i centri a ±12 dB (10/15/31 bande, 44,1–
+  192 kHz); analisi della coda: 1234,2 Hz e T60 3,88 s su un caso noto (1234 Hz, 4 s), nessun falso
+  positivo su code di rumore e sulle regolazioni reali provate; costo CPU in VALIDATION.md §7.
+- **Test:** 102 voci CTest (DSP, integrazione plug-in con sidechain e analisi della coda, hosting VST3
+  con il bus sidechain attivo), tutte superate.
