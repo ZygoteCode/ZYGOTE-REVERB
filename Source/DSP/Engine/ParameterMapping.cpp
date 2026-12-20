@@ -234,7 +234,6 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     sm.dampSensitivity = pct (v, adSensitivity);
     sm.dampAttackS = v[adAttack] * 1.0e-3;
     sm.dampReleaseS = v[adRelease] * 1.0e-3;
-    sm.adaptiveDecay = pct (v, adDecay);
     sm.freezeModulation = on (v, freezeMod);
     return e;
 }

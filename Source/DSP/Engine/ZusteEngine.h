@@ -99,6 +99,9 @@ struct EngineTelemetry
     float wetCorrelation = 1.0f;      // block correlation coefficient of the wet bus
     float guardReductionDb = 0.0f;    // Cycle Guard attenuation of the back edges (0 when idle)
     float protectionReductionDb = 0.0f; // output protection attenuation (0 when idle)
+    // Intelligent controls (v0.3): largest reductions in the block, dB.
+    float duckDb = 0.0f, transientGuardDb = 0.0f, deEssDb = 0.0f, lowMidDb = 0.0f, dampingDb = 0.0f;
+    bool sidechainMissing = false; // ducking asked for the sidechain but none was connected: input used
     StabilityReport stability;
     std::array<double, kNumNodes> nodeGainBounds {};
 };
@@ -127,7 +130,9 @@ public:
     /** Call from the audio thread before process(); cheap when nothing changed. */
     void setSettings (const EngineSettings& s) noexcept;
 
-    void process (float* left, float* right, int numSamples) noexcept;
+    /** Processes in place. `sidechainL/R` (optional, may be null) feed the ducking detector when
+        the settings ask for the external sidechain; without them the plug-in input is used. */
+    void process (float* left, float* right, int numSamples, const float* sidechainL = nullptr, const float* sidechainR = nullptr) noexcept;
 
     [[nodiscard]] const EngineTelemetry& getTelemetry() const noexcept { return telemetry; }
     [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
@@ -163,6 +168,7 @@ private:
     ConvolutionNode convNode;
     ParametricEq eqInput, eqEarly, eqLate, eqDelay, eqPing, eqOutput;
     GraphicEq geqInput, geqOutput;
+    SmartProcessor smart;
     DelayLine<float> preEarly[2], preLate[2];
     OnePoleSmoother preEarlySamples, preLateSamples;
     double earlyPatternGain = 1.0;

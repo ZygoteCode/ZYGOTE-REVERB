@@ -193,7 +193,6 @@ struct Spec
     X (adSensitivity,  "adSensitivity",  "Damping Sensitivity",Float,  0.0f, 100.0f,   50.0f,   0.0f, "%",   "Smart") \
     X (adAttack,       "adAttack",       "Damping Attack",   Float,    1.0f, 200.0f,   20.0f,  20.0f, "ms",  "Smart") \
     X (adRelease,      "adRelease",      "Damping Release",  Float,   20.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Smart") \
-    X (adDecay,        "adDecay",        "Adaptive Decay",   Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Smart") \
     X (freezeMod,      "freezeMod",      "Freeze Modulation",Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb")
 // clang-format on
 

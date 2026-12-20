@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/DelayLine.h"
+#include "DSP/Eq/EqBand.h"
 #include "DSP/Core/Smoothing.h"
 #include "DSP/Modulation/Lfo.h"
 
@@ -60,7 +61,11 @@ private:
 
     double fs = 48000.0;
     ChorusSettings settings;
-    DelayLine<double> lineL, lineR;
+    DelayLine<double> lineL, lineR;       // band above the modulation crossover (all of it at low depth 100 %)
+    DelayLine<double> lowL, lowR;         // band below the crossover
+    SvfState splitLoL[2], splitLoR[2], splitHiL[2], splitHiR[2]; // Linkwitz-Riley 4th order (two stages each)
+    SvfCoefficients splitLp, splitHp;
+    double lowDepth = 1.0;
     std::array<Voice, kMaxVoices> voices;
     OnePoleSmoother depthSmoothed, feedbackSmoothed;
     double fbSignal = 0.0;

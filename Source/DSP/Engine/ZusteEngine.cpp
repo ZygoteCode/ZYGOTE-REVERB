@@ -38,6 +38,7 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
         e->prepare (fs);
     geqInput.prepare (fs);
     geqOutput.prepare (fs);
+    smart.prepare (fs);
 
     for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel })
         s->setTimeConstant (kSmoothS, fs);
@@ -100,6 +101,7 @@ void ZusteEngine::reset() noexcept
     eqOutput.reset();
     geqInput.reset();
     geqOutput.reset();
+    smart.reset();
     guardPower = 0.0;
     guardGain = 1.0;
     protectGain = 1.0;
@@ -128,6 +130,7 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
         fdn.setModulation (s.modDepthMs * 1.0e-3 * fs, s.modRateHz);
     fdn.setMatrixType (s.matrix);
     fdn.setFreeze (s.freeze);
+    fdn.setFreezeModulation (current.smart.freezeModulation);
     if (force || s.diffusion != c.diffusion || s.diffusionStages != c.diffusionStages || s.diffusionSizeMs != c.diffusionSizeMs)
         for (int ch = 0; ch < 2; ++ch)
             setup::configureDiffuser (lateDiffuser[ch], ch, s.diffusionStages, s.diffusionSizeMs, s.diffusion, fs);
@@ -217,6 +220,8 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     eqOutput.setSettings (s.eqOutput);
     geqInput.setSettings (s.geqInput);
     geqOutput.setSettings (s.geqOutput);
+    smart.setSettings (s.smart);
+    fdn.setFreezeModulation (s.smart.freezeModulation);
     if (force || s.diffusion.amount != current.diffusion.amount || s.diffusion.stages != current.diffusion.stages
         || s.diffusion.sizeMs != current.diffusion.sizeMs)
         for (int c = 0; c < 2; ++c)
@@ -300,8 +305,11 @@ void ZusteEngine::processNode (int node, double inL, double inR, double& outL, d
     }
 }
 
-void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
+void ZusteEngine::process (float* left, float* right, int numSamples, const float* sidechainL, const float* sidechainR) noexcept
 {
+    const bool useSidechain = current.smart.duckFromSidechain && sidechainL != nullptr;
+    telemetry.sidechainMissing = current.smart.duckFromSidechain && sidechainL == nullptr && current.smart.duckRangeDb > 0.0;
+    const int duckTarget = current.smart.duckTarget;
     ScopedFlushDenormals noDenormals;
     auto& t = telemetry;
     for (int c = 0; c < 2; ++c)
@@ -346,6 +354,14 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
         double fL = xL, fR = xR;
         geqInput.process (fL, fR);
         eqInput.process (fL, fR);
+        // Intelligent controls on the feed: de-esser (self-keyed), transient guard for the
+        // reverb nodes, ducking gain from the input or the sidechain.
+        smart.deEss (fL, fR);
+        const double gGuard = smart.guardActive() ? smart.guardGain (xL, xR) : 1.0;
+        double gDuck = 1.0;
+        if (smart.duckActive())
+            gDuck = useSidechain ? smart.duckGain (sanitise ((double) sidechainL[n]), sanitise ((double) (sidechainR != nullptr ? sidechainR[n] : sidechainL[n])))
+                                 : smart.duckGain (inL, inR);
 
         double y[kNumNodes][2] {};
         double backPower = 0.0;
@@ -362,7 +378,9 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
             if (nodeGain[j] <= 0.0)
                 continue;
 
-            double uL = sendNow[kInputSource][j] * fL, uR = sendNow[kInputSource][j] * fR;
+            const bool reverbNode = j == (int) Node::EarlyReflections || j == (int) Node::LateTail || j == (int) Node::Convolution;
+            const double feed = sendNow[kInputSource][j] * (reverbNode ? gGuard : 1.0);
+            double uL = feed * fL, uR = feed * fR;
             double bL = 0.0, bR = 0.0;
             for (int i = 0; i < kNumNodes; ++i)
             {
@@ -386,8 +404,11 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
 
             double oL = 0.0, oR = 0.0;
             processNode (j, uL, uR, oL, oR);
-            y[j][0] = nodeGain[j] * oL;
-            y[j][1] = nodeGain[j] * oR;
+            double g = nodeGain[j];
+            if (gDuck != 1.0 && ((duckTarget == 1 && reverbNode) || (duckTarget == 2 && (j == (int) Node::LateTail || j == (int) Node::Convolution))))
+                g *= gDuck; // ducking of the reverb nodes or of the late field only
+            y[j][0] = g * oL;
+            y[j][1] = g * oR;
             if (inCycle[(std::size_t) j])
                 backPower = std::max (backPower, y[j][0] * y[j][0] + y[j][1] * y[j][1]);
         }
@@ -410,8 +431,14 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
             wL = wetHighCut[0].process (wL);
             wR = wetHighCut[1].process (wR);
         }
+        smart.processWet (wL, wR); // self-keyed low-mid tamer and adaptive damping, before the output EQ
         geqOutput.process (wL, wR);
         eqOutput.process (wL, wR);
+        if (duckTarget == 0 && gDuck != 1.0)
+        {
+            wL *= gDuck;
+            wR *= gDuck;
+        }
         const double mid = 0.5 * (wL + wR), side = 0.5 * (wL - wR) * width;
         wL = gWet * (mid + side);
         wR = gWet * (mid - side);
@@ -459,6 +486,12 @@ void ZusteEngine::process (float* left, float* right, int numSamples) noexcept
     t.wetCorrelation = (sLL > 1.0e-20 && sRR > 1.0e-20) ? (float) (sLR / std::sqrt (sLL * sRR)) : 1.0f;
     t.guardReductionDb = (float) -amplitudeToDb (guardMinGain);
     t.protectionReductionDb = (float) -amplitudeToDb (protectMinGain);
+    const auto act = smart.takeActivity();
+    t.duckDb = act.duckDb;
+    t.transientGuardDb = act.guardDb;
+    t.deEssDb = act.deEssDb;
+    t.lowMidDb = act.lowMidDb;
+    t.dampingDb = act.dampDb;
 }
 
 } // namespace zygote::reverb

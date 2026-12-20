@@ -192,8 +192,13 @@ void FeedbackDelayNetwork::process (double inL, double inR, double& outL, double
     for (int i = 0; i < n; ++i)
     {
         auto& l = lines[(std::size_t) i];
-        const double m = (modDepth > 0.0) ? std::clamp (l.length + modDepth * l.lfo.next(), 2.0, (double) maxDelaySamples - 4.0)
-                                          : l.length;
+        double mod = 0.0;
+        if (modDepth > 0.0)
+        {
+            const bool hold = holdModulation && freezeMix >= 1.0;
+            mod = hold ? heldModulation[(std::size_t) i] : (heldModulation[(std::size_t) i] = l.lfo.next());
+        }
+        const double m = (modDepth > 0.0) ? std::clamp (l.length + modDepth * mod, 2.0, (double) maxDelaySamples - 4.0) : l.length;
         const double d = l.delay.readHermite (m);
         double y = l.gain * l.highShelf.process (l.lowShelf.process (d));
         for (int k = 0; k < l.eqCount; ++k)

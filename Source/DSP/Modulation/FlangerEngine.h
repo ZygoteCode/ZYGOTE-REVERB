@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/DelayLine.h"
+#include "DSP/Eq/EqBand.h"
 #include "DSP/Core/Smoothing.h"
 #include "DSP/Modulation/Lfo.h"
 
@@ -22,7 +23,8 @@ struct FlangerSettings
     double feedback = 0.0;       // -0.95 .. 0.95 (sign = feedback polarity)
     double mix = 1.0;            // -1 .. 1 (sign = polarity of the delayed path)
     double stereoPhase = 0.25;   // right-channel LFO phase offset (cycles)
-    // Modulation EQ (v0.3): sweep depth below the crossover, as a fraction of the depth above it.
+    // Modulation EQ (v0.3): amount of flanging below the crossover (1 = full band, exactly the
+    // classic comb; 0 = the bass passes unflanged while the band above is flanged).
     double lowDepth = 1.0;       // 0 .. 1
     double crossoverHz = 300.0;
 };
@@ -52,7 +54,12 @@ private:
 
     double fs = 48000.0;
     FlangerSettings settings;
-    DelayLine<double> line[2];
+    DelayLine<double> line[2];   // full-band flanger (exactly the classic comb)
+    DelayLine<double> high[2];   // modulation EQ: flanger of the band above the crossover only
+    double fbHigh[2] {};
+    SvfState splitLo[2][2], splitHi[2][2]; // [channel][stage], Linkwitz-Riley 4th order
+    SvfCoefficients splitLp, splitHp;
+    double lowDepth = 1.0;
     ControlRateLfo lfo[2];
     double fbState[2] {};
     OnePoleSmoother manual, depth, feedback, mix;

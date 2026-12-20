@@ -103,6 +103,8 @@ public:
     void setModulation (double depthSamples, double rateHz) noexcept;
     void setMatrixType (FeedbackMatrixType type) noexcept { matrix = type; }
     void setFreeze (bool shouldFreeze) noexcept { freezeTarget = shouldFreeze ? 1.0 : 0.0; }
+    /** While fully frozen, hold the delay modulation still (v0.3 "Freeze Modulation"). */
+    void setFreezeModulation (bool hold) noexcept { holdModulation = hold; }
     void setSeed (std::uint64_t seed) noexcept;
 
     void process (double inL, double inR, double& outL, double& outR) noexcept;
@@ -140,6 +142,8 @@ private:
     double modDepth = 0.0;
     double freezeTarget = 0.0, freezeMix = 0.0, freezeStep = 0.0;
     mutable double cachedLoopGain = -1.0; // < 0: to be recomputed
+    bool holdModulation = false;
+    std::array<double, kMaxLines> heldModulation {};
     GeqDesigner decayDesigner;            // ten octave bands (prepared in prepare())
     std::vector<double> gridTan;          // tan(w/2) of the loop-gain grid
     std::array<double, kMaxLines> work {};

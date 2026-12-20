@@ -1,10 +1,16 @@
 #pragma once
 
+#include "DSP/Dynamics/EnvelopeFollower.h"
+#include "DSP/Eq/EqBand.h"
+
+#include <cmath>
+
 namespace zygote::reverb
 {
 /** Settings of the intelligent controls (v0.3, docs/SMART.md). Every amount of 0 switches its
-    stage off (exactly transparent). None of them is inside a feedback loop except the adaptive
-    decay, which may only shorten decay times (always more loss, never less). */
+    stage off (exactly transparent). None of them is inside a feedback loop. Detectors that shape
+    a frequency region are keyed by the signal they process (the reverb feed or the wet bus),
+    never by another signal; ducking is broadband. */
 struct SmartSettings
 {
     // Reverb ducking: broadband, from the plug-in input or the external sidechain.
@@ -23,15 +29,84 @@ struct SmartSettings
     double deEssDb = 0.0, deEssHz = 6000.0;
     double lowMidDb = 0.0, lowMidHz = 300.0;
 
-    // Adaptive spectral damping: self-keyed dynamic cut of the wet at one region, plus optional
-    // adaptive decay (shorter T60 there while the region builds up).
+    // Adaptive spectral damping: self-keyed dynamic cut of the wet at one region.
     double dampDepthDb = 0.0, dampHz = 2500.0, dampQ = 1.0, dampSensitivity = 0.5;
     double dampAttackS = 0.020, dampReleaseS = 0.300;
-    double adaptiveDecay = 0.0; // 0 .. 1
 
     bool freezeModulation = false; // LFOs stop while the late tail is frozen
 
     [[nodiscard]] bool operator== (const SmartSettings&) const = default;
 };
 
+/** The intelligent controls as one per-sample processor owned by the engine (docs/SMART.md).
+
+    Transient guard (zero latency): fast (0.2 ms / 8 ms) and slow (20 ms / 150 ms) peak followers
+    of the input; when the fast one exceeds the slow one by more than a threshold (12 dB at
+    sensitivity 0, 3 dB at 1) the gain of the feed into the reverb nodes drops by up to `guardDb`,
+    then recovers exponentially. Sustained sounds keep both followers at their peak: no action.
+    De-esser (feed, self-keyed): split at deEssHz (complementary SVF), the high band is reduced by
+    up to deEssDb when its share of the feed exceeds -10 dB (fast attack, 40 ms release).
+    Ducking (broadband): peak envelope of the input or the sidechain with hold, range-limited gain
+    reduction above the threshold (12 dB span, 6 dB knee).
+    Low-mid tamer and adaptive damping (wet, self-keyed): RMS share of a band (band-pass of the wet)
+    against the share pink noise would have in that band; the excess above a threshold drives a
+    dynamic bell cut (1 dB per dB, capped), smoothed by attack / release. */
+class SmartProcessor
+{
+public:
+    struct Activity
+    {
+        float duckDb = 0.0f, guardDb = 0.0f, deEssDb = 0.0f, lowMidDb = 0.0f, dampDb = 0.0f;
+    };
+
+    void prepare (double sampleRate) noexcept;
+    void reset() noexcept;
+    void setSettings (const SmartSettings& s) noexcept;
+
+    /** Transient-guard gain for the reverb feed from the input sample (1 when idle). */
+    double guardGain (double xL, double xR) noexcept;
+    /** De-esses the reverb feed in place. */
+    void deEss (double& l, double& r) noexcept;
+    /** Ducking gain from the detector signal (input or sidechain). */
+    double duckGain (double dL, double dR) noexcept;
+    /** Dynamic cuts on the wet bus in place. */
+    void processWet (double& l, double& r) noexcept;
+
+    [[nodiscard]] bool guardActive() const noexcept { return settings.guardDb > 0.0; }
+    [[nodiscard]] bool deEssActive() const noexcept { return settings.deEssDb > 0.0; }
+    [[nodiscard]] bool duckActive() const noexcept { return settings.duckRangeDb > 0.0; }
+    [[nodiscard]] bool wetActive() const noexcept { return settings.lowMidDb > 0.0 || settings.dampDepthDb > 0.0 || lowMid.gr > 1.0e-4 || damp.gr > 1.0e-4; }
+
+    /** Largest reductions since the last call (audio thread, once per block). */
+    Activity takeActivity() noexcept;
+
+private:
+    struct DynamicBand
+    {
+        SvfState detector, cut[2];
+        SvfCoefficients detectorCoeffs, cutCoeffs;
+        double bandPower = 0.0, totalPower = 0.0, gr = 0.0, appliedGr = -1.0;
+        double referenceDb = -8.5, aAttack = 0.0, aRelease = 0.0, aPower = 0.0;
+        int counter = 0;
+    };
+    void configureBand (DynamicBand& b, double freqHz, double q, double attackS, double releaseS) noexcept;
+    double runBand (DynamicBand& b, double mono, double maxDb, double thresholdDb) noexcept;
+
+    double fs = 48000.0;
+    SmartSettings settings;
+    // Transient guard
+    double fastEnv = 0.0, slowEnv = 0.0, aFastAtt = 0.0, aFastRel = 0.0, aSlowAtt = 0.0, aSlowRel = 0.0;
+    double guardGr = 0.0, aGuardRelease = 0.0;
+    // De-esser
+    SvfState deEssSplit[2], deEssDetector;
+    SvfCoefficients deEssHp;
+    double envHigh = 0.0, envFull = 0.0, aDeEssAtt = 0.0, aDeEssRel = 0.0, deEssGr = 0.0;
+    // Ducking
+    double duckEnv = 0.0, duckHoldLeft = 0.0, aDuckAtt = 0.0, aDuckRel = 0.0, duckGrSmoothed = 0.0, aDuckSmooth = 0.0;
+    // Wet dynamic bands
+    DynamicBand lowMid, damp;
+    Activity activity;
+};
+
 } // namespace zygote::reverb
+
