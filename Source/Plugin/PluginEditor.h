@@ -5,9 +5,12 @@
 #include "GUI/Controls.h"
 #include "GUI/ConvolutionPanel.h"
 #include "GUI/Displays.h"
+#include "GUI/EqDisplay.h"
+#include "GUI/EqPanel.h"
 #include "GUI/Meters.h"
 #include "GUI/Panels.h"
 #include "GUI/PresetBar.h"
+#include "GUI/SmartPanel.h"
 #include "GUI/ZygoteLookAndFeel.h"
 #include "Plugin/ParameterLayout.h"
 
@@ -28,18 +31,31 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    /** Selects the analysis display (0 decay, 1 early, 2 graph) and the module panel (tab order:
-        reverb, early, delay, ping-pong, chorus, flanger, diffuser, convolution, routing, output). */
+    /** Selects the analysis display (0 decay, 1 early, 2 graph, 3 EQ) and the module panel (tab
+        order: reverb, early, delay, ping-pong, chorus, flanger, diffuser, convolution, EQ, smart,
+        routing, output). */
     void showView (int display, int panel)
     {
         showDisplay (display);
         showPanel (panel);
+    }
+    /** Shows the EQ panel on one of its pages (EqPanel::PageIndex) and the EQ display (tools). */
+    void showEqPage (int page)
+    {
+        if (eqPanel == nullptr)
+            return;
+        showPanel (eqPanelIndex);
+        eqPanel->showPage (page);
+        if (eqPanel->onPageChange)
+            eqPanel->onPageChange (page);
     }
     /** Pulls meters and the display model from the processor now (tools and tests). */
     void refreshNow()
     {
         timerCallback();
         refreshModel (true);
+        if (eqPanel != nullptr)
+            eqPanel->refresh();
         for (auto* p : panels)
             if (auto* conv = dynamic_cast<ui::ConvolutionPanel*> (p))
                 conv->refresh();
@@ -64,7 +80,11 @@ private:
     ui::DecayDisplay decayDisplay;
     ui::EarlyDisplay earlyDisplay;
     ui::GraphDisplay graphDisplay;
+    ui::EqDisplay eqDisplay;
     int currentDisplay = 0;
+    ui::EqPanel* eqPanel = nullptr;       // owned by panels
+    ui::SmartPanel* smartPanel = nullptr; // owned by panels
+    int eqPanelIndex = -1;
 
     ui::LevelMeter inMeter { "IN", ui::LevelMeter::Kind::Level }, outMeter { "OUT", ui::LevelMeter::Kind::Level },
         wetMeter { "WET", ui::LevelMeter::Kind::Level };

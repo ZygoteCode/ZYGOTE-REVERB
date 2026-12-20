@@ -175,11 +175,11 @@ struct Spec
     /* intelligent controls (v0.3) */ \
     X (duckRange,      "duckRange",      "Duck Range",       Float,    0.0f,  24.0f,    0.0f,   0.0f, "dB",  "Smart") \
     X (duckThresh,     "duckThresh",     "Duck Threshold",   Float,  -60.0f,   0.0f,  -24.0f,   0.0f, "dB",  "Smart") \
-    X (duckAttack,     "duckAttack",     "Duck Attack",      Float,    0.1f, 100.0f,   10.0f,  10.0f, "ms",  "Smart") \
+    X (duckAttack,     "duckAttack",     "Duck Attack",      Float,    0.1f, 100.0f,    5.0f,  10.0f, "ms",  "Smart") \
     X (duckHold,       "duckHold",       "Duck Hold",        Float,    0.0f, 500.0f,   50.0f,  50.0f, "ms",  "Smart") \
     X (duckRelease,    "duckRelease",    "Duck Release",     Float,   20.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Smart") \
     X (duckSource,     "duckSource",     "Duck Source",      Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Smart") \
-    X (duckTarget,     "duckTarget",     "Duck Target",      Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Smart") \
+    X (duckTarget,     "duckTarget",     "Duck Target",      Choice,   0.0f,   2.0f,    2.0f,   0.0f, "",    "Smart") \
     X (tgAmount,       "tgAmount",       "Transient Guard",  Float,    0.0f,  24.0f,    0.0f,   0.0f, "dB",  "Smart") \
     X (tgSensitivity,  "tgSensitivity",  "Guard Sensitivity",Float,    0.0f, 100.0f,   50.0f,   0.0f, "%",   "Smart") \
     X (tgRecovery,     "tgRecovery",     "Guard Recovery",   Float,   10.0f, 500.0f,   80.0f,  80.0f, "ms",  "Smart") \

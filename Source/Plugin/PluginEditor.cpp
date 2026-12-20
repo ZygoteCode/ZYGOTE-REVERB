@@ -31,11 +31,12 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
       wetKnob (p.getValueTreeState(), "wet", "Wet", c::accent, "Level of the wet bus (every route sent to the output)."),
       widthKnob (p.getValueTreeState(), "width", "Width", c::accent, ui::parameterTooltip ("width", "Width")),
       outputKnob (p.getValueTreeState(), "outputGain", "Output", c::input, "Final output gain."),
-      protectionToggle (p.getValueTreeState(), "protection", "PROTECTION", ui::parameterTooltip ("protection", "Output protection"))
+      protectionToggle (p.getValueTreeState(), "protection", "PROTECTION", ui::parameterTooltip ("protection", "Output protection")),
+      eqDisplay (p.getValueTreeState())
 {
     auto& state = p.getValueTreeState();
     for (auto* comp : std::initializer_list<juce::Component*> { &presetBar, &algorithmSelector, &densityBox, &freezeToggle, &bypassToggle,
-                                                                &decayDisplay, &earlyDisplay, &graphDisplay, &inMeter, &outMeter, &wetMeter,
+                                                                &decayDisplay, &earlyDisplay, &graphDisplay, &eqDisplay, &inMeter, &outMeter, &wetMeter,
                                                                 &dryKnob, &wetKnob, &widthKnob, &outputKnob, &protectionToggle, &statusLabel })
         addAndMakeVisible (comp);
 
@@ -43,8 +44,8 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
     statusLabel.setColour (juce::Label::textColourId, c::textSecondary);
     statusLabel.setJustificationType (juce::Justification::topLeft);
 
-    const char* displayNames[] = { "DECAY", "EARLY", "GRAPH" };
-    for (int i = 0; i < 3; ++i)
+    const char* displayNames[] = { "DECAY", "EARLY", "GRAPH", "EQ" };
+    for (int i = 0; i < 4; ++i)
     {
         auto* b = displayTabs.add (new juce::TextButton (displayNames[i]));
         b->setClickingTogglesState (false);
@@ -61,6 +62,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
     const PanelDef defs[] = { { "REVERB", "Reverb", c::late },      { "EARLY", "Early", c::early },      { "DELAY", "Delay", c::delay },
                               { "PING-PONG", "PingPong", c::pingPong }, { "CHORUS", "Chorus", c::chorus }, { "FLANGER", "Flanger", c::flanger },
                               { "DIFFUSER", "Diffusion", c::diffusion }, { "CONVOLUTION", "Convolution", c::convolution },
+                              { "EQ", "EQ", c::eqCurve }, { "SMART", "Smart", c::accent },
                               { "ROUTING", "Routing", c::accent }, { "OUTPUT", "Output", c::input } };
     for (int i = 0; i < (int) std::size (defs); ++i)
     {
@@ -72,6 +74,38 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         juce::Component* panel = nullptr;
         if (juce::String (defs[i].group) == "Routing")
             panel = new ui::RoutingPanel (state);
+        else if (juce::String (defs[i].group) == "EQ")
+        {
+            ui::EqPanelHost host;
+            auto& analyzer = p.getTailAnalyzer();
+            const auto currentValues = [&p] {
+                std::array<float, kMaxParameters> v {};
+                p.readParameters (v);
+                return v;
+            };
+            host.startAnalysis = [&p, &analyzer, currentValues] {
+                return analyzer.request (currentValues(), p.getLastTempo(), p.getCurrentSampleRate());
+            };
+            host.isAnalysing = [&analyzer] { return analyzer.isBusy(); };
+            host.analysisSerial = [&analyzer] { return analyzer.getSerial(); };
+            host.analysisResult = [&analyzer] { return analyzer.getResult(); };
+            host.settingHash = [currentValues] { return TailAnalyzer::hashValues (currentValues()); };
+            host.analysedHash = [&analyzer] { return analyzer.getAnalysedHash(); };
+            eqPanel = new ui::EqPanel (state, std::move (host));
+            eqPanel->onAnalysis = [this] (const reverb::TailAnalysis& a, bool stale) { eqDisplay.setTailAnalysis (a, stale); };
+            eqPanelIndex = i;
+            eqPanel->onPageChange = [this] (int page) {
+                if (page <= ui::EqPanel::Decay)
+                    eqDisplay.setSelected ((ui::EqView) page);
+                else if (page == ui::EqPanel::GraphicIn)
+                    eqDisplay.setSelected (ui::EqView::Input);
+                else if (page == ui::EqPanel::GraphicOut)
+                    eqDisplay.setSelected (ui::EqView::Output);
+            };
+            panel = eqPanel;
+        }
+        else if (juce::String (defs[i].group) == "Smart")
+            panel = smartPanel = new ui::SmartPanel (state);
         else if (juce::String (defs[i].group) == "Convolution")
         {
             ui::ConvolutionPanelHost host;
@@ -98,6 +132,15 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         addChildComponent (panel);
     }
 
+    eqDisplay.onSelect = [this] (ui::EqView v) {
+        if (eqPanel != nullptr)
+        {
+            eqPanel->showPage ((int) v);
+            showPanel (eqPanelIndex);
+        }
+    };
+    eqDisplay.setSelected (ui::EqView::Output);
+
     // Look-and-feel after the children exist, so every child picks it up.
     setLookAndFeel (&lookAndFeel);
     showDisplay (0);
@@ -119,12 +162,15 @@ void ZygoteReverbEditor::showDisplay (int index)
     decayDisplay.setVisible (index == 0);
     earlyDisplay.setVisible (index == 1);
     graphDisplay.setVisible (index == 2);
+    eqDisplay.setVisible (index == 3);
     for (int i = 0; i < displayTabs.size(); ++i)
         displayTabs[i]->setToggleState (i == index, juce::dontSendNotification);
 }
 
 void ZygoteReverbEditor::showPanel (int index)
 {
+    if (index == eqPanelIndex && currentPanel != index)
+        showDisplay (3); // the EQ panel edits what the EQ display draws
     currentPanel = index;
     for (int i = 0; i < panels.size(); ++i)
     {
@@ -159,6 +205,7 @@ void ZygoteReverbEditor::refreshModel (bool force)
     decayDisplay.setModel (model);
     earlyDisplay.setModel (model);
     graphDisplay.setModel (model);
+    eqDisplay.setModel (model);
 }
 
 void ZygoteReverbEditor::timerCallback()
@@ -171,6 +218,19 @@ void ZygoteReverbEditor::timerCallback()
     outMeter.push (MeterState::take (m.outputPeak[0]), MeterState::take (m.outputPeak[1]),
                    2, dt);
     wetMeter.push (MeterState::take (m.wetPeak[0]), MeterState::take (m.wetPeak[1]), 2, dt);
+    if (smartPanel != nullptr)
+    {
+        ui::SmartPanel::Activity a;
+        a.duckDb = MeterState::take (m.duckDb);
+        a.guardDb = MeterState::take (m.transientGuardDb);
+        a.deEssDb = MeterState::take (m.deEssDb);
+        a.lowMidDb = MeterState::take (m.lowMidDb);
+        a.dampingDb = MeterState::take (m.dampingDb);
+        a.sidechainConnected = m.sidechainConnected.load (std::memory_order_relaxed) != 0;
+        a.sidechainMissing = m.sidechainMissing.load (std::memory_order_relaxed) != 0;
+        a.sidechainPeak = MeterState::take (m.sidechainPeak);
+        smartPanel->setActivity (a, dt);
+    }
 
     if (++ticks % 3 == 0)
     {
@@ -185,6 +245,8 @@ void ZygoteReverbEditor::timerCallback()
         s << "Tempo: " << juce::String (processor.getLastTempo(), 1) << " BPM\n";
         s << "Cycle Guard: " << (guard > 0.05f ? "active -" + juce::String (guard, 1) + " dB" : juce::String ("idle")) << "\n";
         s << "Protection: " << (protect > 0.05f ? "active -" + juce::String (protect, 1) + " dB" : juce::String ("idle"));
+        if (m.sidechainMissing.load (std::memory_order_relaxed) != 0)
+            s << "\nDucking key: no sidechain, input used";
         statusLabel.setText (s, juce::dontSendNotification);
         if (guard > 0.05f && currentDisplay == 2)
             graphDisplay.setModel (model);
@@ -264,6 +326,7 @@ void ZygoteReverbEditor::resized()
     decayDisplay.setBounds (m);
     earlyDisplay.setBounds (m);
     graphDisplay.setBounds (m);
+    eqDisplay.setBounds (m);
 
     r.removeFromTop (10);
     auto tabRow = r.removeFromTop (28);

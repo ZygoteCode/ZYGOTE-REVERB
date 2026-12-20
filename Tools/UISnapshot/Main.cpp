@@ -1,8 +1,13 @@
 // zygote_reverb_ui_snapshot - renders the plugin editor off-screen to a PNG after processing a short
 // test signal, so the interface can be reviewed without a host.
 //
-//   zygote_reverb_ui_snapshot <out.png> [display 0..2] [panel 0..9] [routing preset 0..9]
-//                             [conv mode 0..1] [conv source 0..12]
+//   zygote_reverb_ui_snapshot <out.png> [display 0..3] [panel 0..11] [routing preset 0..9]
+//                             [conv mode 0..1] [conv source 0..12] [id=value ...]
+//
+// Arguments of the form id=value (plain parameter values) are applied after the positional ones,
+// e.g. eqOutOn=1 eqOutB3On=1 eqOutB3Gain=6. Positional arguments may be given as -1 to skip.
+// eqPage=N (not a parameter) opens page N of the EQ panel (0..10, EqPanel::PageIndex); analyse=1
+// runs the tail analysis of the setting first (EQ panel, TAIL page).
 
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PluginProcessor.h"
@@ -12,6 +17,8 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <utility>
+#include <vector>
 
 int main (int argc, char** argv)
 {
@@ -21,11 +28,22 @@ int main (int argc, char** argv)
         return 2;
     }
     const juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
-    const int display = argc >= 3 ? std::atoi (argv[2]) : 0;
-    const int panel = argc >= 4 ? std::atoi (argv[3]) : 0;
-    const int routingPreset = argc >= 5 ? std::atoi (argv[4]) : -1;
-    const int convMode = argc >= 6 ? std::atoi (argv[5]) : -1;
-    const int convSource = argc >= 7 ? std::atoi (argv[6]) : -1;
+    std::vector<int> positional;
+    std::vector<std::pair<juce::String, float>> overrides;
+    for (int i = 2; i < argc; ++i)
+    {
+        const juce::String a (argv[i]);
+        if (a.containsChar ('='))
+            overrides.emplace_back (a.upToFirstOccurrenceOf ("=", false, false), a.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+        else
+            positional.push_back (a.getIntValue());
+    }
+    auto arg = [&positional] (std::size_t k, int fallback) { return k < positional.size() ? positional[k] : fallback; };
+    const int display = std::max (0, arg (0, 0));
+    const int panel = std::max (0, arg (1, 0));
+    const int routingPreset = arg (2, -1);
+    const int convMode = arg (3, -1);
+    const int convSource = arg (4, -1);
 
     juce::ScopedJuceInitialiser_GUI juceInit;
     zygote::reverb::plugin::ZygoteReverbProcessor processor;
@@ -51,6 +69,27 @@ int main (int argc, char** argv)
         set ("convMode", (float) convMode);
     if (convSource >= 0)
         set ("convSource", (float) convSource);
+    int eqPage = -1;
+    bool analyse = false;
+    for (const auto& [id, value] : overrides)
+    {
+        if (id == "eqPage")
+        {
+            eqPage = (int) value;
+            continue;
+        }
+        if (id == "analyse")
+        {
+            analyse = value > 0.5f;
+            continue;
+        }
+        if (state.getParameter (id) == nullptr)
+        {
+            std::printf ("unknown parameter: %s\n", id.toRawUTF8());
+            return 2;
+        }
+        set (id, value);
+    }
 
     const double fs = 48000.0;
     const int block = 480;
@@ -63,6 +102,8 @@ int main (int argc, char** argv)
     if (editor == nullptr)
         return 1;
     editor->showView (display, panel);
+    if (eqPage >= 0)
+        editor->showEqPage (eqPage);
 
     // ~3 s: short percussive and tonal bursts so meters and the wet bus show activity.
     juce::AudioBuffer<float> buffer (2, block);
@@ -82,6 +123,20 @@ int main (int argc, char** argv)
         processor.processBlock (buffer, midi);
         if (b % 3 == 0)
             editor->refreshNow();
+    }
+    if (analyse)
+    {
+        std::array<float, zygote::reverb::plugin::kMaxParameters> values {};
+        processor.readParameters (values);
+        auto& analyzer = processor.getTailAnalyzer();
+        analyzer.request (values, processor.getLastTempo(), fs);
+        while (analyzer.isBusy())
+            juce::Thread::sleep (20);
+        const auto result = analyzer.getResult();
+        std::printf ("tail analysis: %d frames, %d resonances\n", result.frames, (int) result.resonances.size());
+        for (const auto& r : result.resonances)
+            std::printf ("  %.1f Hz  +%.1f dB  T60 %.2f s (region %.2f s)  persistence %.2f  confidence %.2f\n", r.freqHz, r.intensityDb,
+                         r.t60s, r.neighbourT60s, r.persistence, r.confidence);
     }
     editor->refreshNow();
 

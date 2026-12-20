@@ -44,16 +44,19 @@ TEST_CASE ("The built VST3 processes audio in a VST3 host", "[vst3]")
     const double fs = GENERATE (44100.0, 48000.0, 96000.0, 192000.0);
     juce::ScopedJuceInitialiser_GUI juce;
     auto plugin = loadPlugin (fs, 512);
-    plugin->enableAllBuses();
-    plugin->setPlayConfigDetails (2, 2, fs, 512);
+    CHECK (plugin->getBusCount (true) == 2); // main input and sidechain
+    plugin->enableAllBuses();                // sidechain on: 4 input channels, 2 outputs
+    plugin->setRateAndBufferSizeDetails (fs, 512);
     plugin->prepareToPlay (fs, 512);
+    const int channels = std::max (plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels());
+    CHECK (plugin->getTotalNumInputChannels() == 4);
 
     CHECK (plugin->getLatencySamples() == 0);
     CHECK (plugin->getParameters().size() >= 140);
     CHECK (plugin->getBypassParameter() != nullptr);
     CHECK (plugin->getTailLengthSeconds() > 1.0);
 
-    juce::AudioBuffer<float> buffer (2, 512);
+    juce::AudioBuffer<float> buffer (channels, 512);
     juce::MidiBuffer midi;
     juce::Random rng (3);
     double energyAfter = 0.0;
@@ -61,6 +64,7 @@ TEST_CASE ("The built VST3 processes audio in a VST3 host", "[vst3]")
     const int blocks = (int) (1.5 * fs / 512.0);
     for (int b = 0; b < blocks; ++b)
     {
+        buffer.clear(); // sidechain channels (2, 3) silent
         for (int c = 0; c < 2; ++c)
             for (int i = 0; i < 512; ++i)
                 buffer.setSample (c, i, b < 4 ? 0.3f * (rng.nextFloat() * 2.0f - 1.0f) : 0.0f);

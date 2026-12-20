@@ -22,6 +22,37 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "diffusion", "Input allpass diffusion of the tail: smooths the onset without changing the decay time." },
         { "modulation", "Slow random modulation of the delay lines (depth scaled per algorithm)." },
         { "quality", "Delay lines of the network. Raised automatically when the decay needs more modal density." },
+        { "freezeMod", "While Freeze is fully engaged, also holds the delay-line modulation: the frozen tail stops drifting in pitch." },
+        { "modXover", "Modulation EQ: crossover below which the chorus and flanger modulation is scaled by Low Depth." },
+        { "modLowDepth", "Modulation EQ: chorus and flanger amount below the crossover, relative to above it (100 % = full band, "
+                         "0 % = steady low end)." },
+        { "duckRange", "Reverb ducking: largest gain reduction of the ducked signal while the key is above the threshold (0 = off). "
+                       "Broadband; the dry signal is never touched." },
+        { "duckThresh", "Key level above which the reverb starts to duck (the reduction grows over the next 12 dB, soft knee)." },
+        { "duckAttack", "Time the ducking takes to reach its reduction once the key rises." },
+        { "duckHold", "Time the reduction is held after the key falls, before the release starts." },
+        { "duckRelease", "Time the reverb takes to come back after the hold." },
+        { "duckSource", "Key of the ducking: the plug-in input, or the sidechain input (if no sidechain is connected the input is used "
+                        "and the Smart panel says so)." },
+        { "duckTarget", "What ducks: the whole wet bus, the reverb nodes only (early, late, convolution), or the late field only "
+                        "(early reflections keep the sense of space)." },
+        { "tgAmount", "Transient guard: largest reduction of the feed into the early, late and convolution nodes on attacks, so "
+                      "drums and plosives do not flood the reverb (0 = off). Zero latency." },
+        { "tgSensitivity", "How sharp a jump in level must be to count as an attack (higher = reacts to smaller jumps)." },
+        { "tgRecovery", "Time the guard takes to return to the full feed after an attack." },
+        { "clrDeEss", "Vocal clarity: largest reduction of sibilant energy fed into the reverb, keyed by the feed itself (0 = off). "
+                      "The dry sound is not affected." },
+        { "clrDeEssFreq", "Lower edge of the sibilance band watched by the clarity de-esser." },
+        { "clrMud", "Vocal clarity: largest cut of the low-mid band of the wet signal while it builds up beyond a pink-noise "
+                    "balance (0 = off)." },
+        { "clrMudFreq", "Centre of the low-mid band watched by the clarity tamer." },
+        { "adDepth", "Adaptive damping: largest dynamic cut of one band of the wet signal while it rings above a pink-noise "
+                     "balance (0 = off)." },
+        { "adFreq", "Centre of the band watched and cut by the adaptive damping." },
+        { "adQ", "Width of the adaptive damping band." },
+        { "adSensitivity", "How far above balance the band must be before the damping acts (higher = acts sooner)." },
+        { "adAttack", "Time the adaptive damping takes to cut." },
+        { "adRelease", "Time the adaptive damping takes to let go." },
         { "freeze", "Holds the current tail indefinitely and mutes new input into the tail." },
         { "earlyShape", "Proportions of the virtual room of the early reflections." },
         { "earlyDistance", "Source distance from the listener inside the room." },
@@ -54,6 +85,16 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
     };
     if (auto it = help.find (id); it != help.end())
         return it->second;
+    if (id.startsWith ("decEq"))
+        return fallback.fromFirstOccurrenceOf ("Decay ", false, false) + ": decay time multiplier of this octave band inside the late network "
+               "(x1 = the decay set above). Changes how long the band rings, not its level.";
+    if (id.startsWith ("decB"))
+        return "Parametric decay band: " + fallback.fromFirstOccurrenceOf ("Band ", true, false)
+               + ". Changes the decay time around one frequency (inside the late network, not an output EQ).";
+    if (id.startsWith ("geq"))
+        return fallback + " (graphic EQ: designed as a whole, so the response follows the sliders).";
+    if (id.startsWith ("eq"))
+        return fallback + " (parametric EQ band; also editable in the EQ display).";
     return fallback;
 }
 

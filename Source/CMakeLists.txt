@@ -21,6 +21,7 @@ target_sources(zygote_reverb_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/PluginEditor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/ParameterLayout.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/ConvolutionManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/TailAnalyzer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Presets/PresetManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/ZygoteLookAndFeel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Controls.cpp"
@@ -30,6 +31,9 @@ target_sources(zygote_reverb_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Panels.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/IrDisplay.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/ConvolutionPanel.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/EqDisplay.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/EqPanel.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/SmartPanel.cpp"
 )
 
 target_include_directories(zygote_reverb_plugin_shared INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")

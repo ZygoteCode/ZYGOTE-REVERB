@@ -170,6 +170,17 @@ juce::Slider::SliderLayout ZygoteLookAndFeel::getSliderLayout (juce::Slider& s)
 {
     juce::Slider::SliderLayout layout;
     auto r = s.getLocalBounds();
+    if (s.isBar()) // value drawn over the bar (EQ band rows)
+    {
+        layout.sliderBounds = r;
+        layout.textBoxBounds = r;
+        return layout;
+    }
+    if (s.getTextBoxPosition() == juce::Slider::NoTextBox)
+    {
+        layout.sliderBounds = r;
+        return layout;
+    }
     const int textH = juce::jlimit (14, 20, r.getHeight() / 6);
     layout.textBoxBounds = r.removeFromBottom (textH);
     layout.sliderBounds = r;

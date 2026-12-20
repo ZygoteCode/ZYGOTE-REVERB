@@ -13,6 +13,7 @@ add_library(zygote_reverb_dsp STATIC
     Eq/ParametricEq.cpp
     Eq/GraphicEq.cpp
     Dynamics/SmartControls.cpp
+    Analysis/TailAnalysis.cpp
     Reverb/FDN/FeedbackDelayNetwork.cpp
     Reverb/EarlyReflections/ImageSourceModel.cpp
     Reverb/EarlyReflections/EarlyReflections.cpp

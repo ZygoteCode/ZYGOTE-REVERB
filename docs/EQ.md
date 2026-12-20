@@ -1,0 +1,208 @@
+# ZYGOTE REVERB — Sistema EQ (v0.3)
+
+Stato: **implementato** nella v0.3. Codice: `Source/DSP/Eq/` (`EqBand`, `ParametricEq`, `GraphicEq`),
+`Source/DSP/Delay/FeedbackEq.h`, il decay EQ in `Source/DSP/Reverb/FDN/FeedbackDelayNetwork.*`, la
+modulation EQ in `Source/DSP/Modulation/ChorusEngine.*` e `FlangerEngine.*`; interfaccia in
+`Source/GUI/EqDisplay.*` (display unificato) e `Source/GUI/EqPanel.*` (pannello EQ). Test:
+`Tests/Unit/EqTests.cpp`, i casi "decay EQ" di `FdnTests.cpp`, "feedback EQ" di `TimeEffectsTests.cpp`,
+"modulation EQ" di `SmartTests.cpp`. Ricerca: report
+[EQ di riverbero e controlli intelligenti](research/reports/EQ%20di%20riverbero%20e%20controlli%20intelligenti.md)
+e note in `docs/research/research_notes/EQ di riverbero e controlli intelligenti/`.
+
+La specifica (§6) chiede EQ distinti per posizione e un decay EQ che "non deve essere confuso con un EQ
+applicato all'uscita". ZYGOTE REVERB tiene quindi separate tre famiglie con tolleranze diverse:
+
+| Famiglia | Dove | Cosa cambia | Errore che conta |
+|---|---|---|---|
+| EQ di tono (parametrici, grafici) | ingresso, early, late, delay, uscita | il livello per frequenza, una volta | dB sulla risposta |
+| Decay EQ | dentro le linee dell'FDN | il tempo di decadimento per frequenza | % di T60 (JND ≈ 5 %) |
+| Feedback EQ | dentro i loop di delay e ping-pong | il colore di ogni ripetizione | guadagno di picco del loop (< 1) |
+
+## 1. Posizioni nel flusso del segnale
+
+```
+input ─► gain ─► [EQ INPUT par. + grafico] ─► de-esser ─► guardia transienti ─┬─► EARLY ─► [EQ EARLY] ─┐
+                                                                              ├─► LATE (decay EQ dentro)─► [EQ LATE] ─┤
+                                                                              ├─► DELAY / PING-PONG (feedback EQ dentro) ─► [EQ DELAY] ─┤
+                                                                              └─► altri nodi ────────────────────────────┤
+                                                                                                    bus wet ◄────────────┘
+bus wet ─► tamer low-mid / damping adattivo ─► [EQ OUTPUT par.] ─► [EQ OUTPUT grafico] ─► ducking ─► M/S ─► output
+```
+
+- **INPUT**: prima di ogni nodo; modella ciò che entra in riverbero, delay e modulazioni.
+- **EARLY**: sull'uscita del nodo early reflections, dopo il suo livello.
+- **LATE**: sull'uscita della coda (risposta statica: il tempo di decadimento lo cambia il decay EQ, §5).
+- **DELAY**: sulle uscite di delay e ping-pong (due istanze con le stesse impostazioni).
+- **OUTPUT**: sul bus wet, prima dell'EQ grafico d'uscita e della larghezza.
+- **FEEDBACK**: dentro i loop di delay e ping-pong (§6).
+
+Ogni EQ di nodo entra nell'analisi di stabilità del grafo ZUEIM: il bound γ del nodo è moltiplicato
+per il guadagno massimo dell'EQ (`maxGainOf`, griglia di 160 frequenze + 0,5 dB di margine), quindi
+un boost dentro un ciclo del grafo è visto dal Cycle Guard ([ROUTING.md](ROUTING.md)).
+
+## 2. Bande parametriche (`EqBand`)
+
+Ogni banda è un filtro a variabili di stato TPT (Zavalishin) con mixing di Simper:
+`y = m0·x + m1·v1 + m2·v2`, `g = tan(π f/fs)`, `k = 1/Q`. Con i coefficienti di Simper la risposta è
+**esattamente** quella dei biquad RBJ (i test confrontano le risposte complesse: scarto < 1e−6), ma la
+struttura resta stabile sotto modulazione veloce di frequenza e Q.
+
+| Tipo | Realizzazione | Note |
+|---|---|---|
+| Bell | m0 = 1, m1 = k(A²−1), m2 = 0 con k = 1/(Q·A), A = 10^(g/40) | guadagno ±24 dB |
+| Low / High Shelf | shelf di Simper, pendenza da Q | |
+| Low Cut / High Cut 12 dB | HP / LP del 2° ordine | Q = risonanza |
+| Low Cut / High Cut 24 dB | due stadi Butterworth (Q 0,5412 e 1,3066), il secondo scalato da Q/0,7071 | risonanza sullo stadio ad alto Q |
+| Notch | m1 = −k | |
+| Band Pass | m1 = k | picco 0 dB |
+| Tilt | high shelf × 10^(−g/40): pivot alla frequenza, ±g/2 ai due estremi | |
+
+**Modi stereo** per banda: Stereo (entrambi i canali), Mid, Side, Left, Right. Mid/Side usano la
+codifica M = (L+R)/2, S = (L−R)/2; per l'analisi la banda è una matrice 2×2 (per Mid:
+[[(h+1)/2, (h−1)/2], [(h−1)/2, (h+1)/2]]); il guadagno massimo dell'EQ stereo è il valore singolare
+massimo del prodotto delle matrici.
+
+**Levigatura**: frequenza (in log), guadagno e Q (in log) seguono un glide di 20 ms aggiornato ogni 16
+campioni; on/off, tipo e modo stereo passano per un crossfade, così nessun cambio produce click. EQ
+spento o tutte le bande spente = bypass esatto (verificato dai test).
+
+**Limite noto**: le bande sono bilineari come RBJ, quindi vicino a Nyquist a 44,1/48 kHz la risposta si
+"comprime" rispetto al prototipo analogico (una bell a 10 kHz con Q 1 devia di 3–4 dB). Il display
+mostra la risposta digitale reale. La ricerca indica i filtri "matched" di Vicanek sopra fs/8
+(errore ≤ 0,84 dB): pianificati (§9).
+
+## 3. EQ grafico (`GraphicEq`)
+
+10 bande (ottave), 15 (2/3 d'ottava) o 31 (1/3 d'ottava) sulle frequenze ISO 266; range ±6/±12/±18 dB;
+modi stereo come sopra. Le bande sono bell SVF; i loro guadagni non sono i valori dei cursori ma la
+soluzione di un problema ai minimi quadrati sulla **matrice d'interazione** (metodo "accurate cascade
+graphic EQ", Välimäki & Liski 2017, e Liski & Välimäki 2017 per le versioni a terzi d'ottava):
+
+1. la risposta in dB di ogni bell, prototipo a guadagno noto, è campionata ai centri e ai punti medi
+   tra i centri (pesi uguali);
+2. i guadagni si ottengono con Cholesky dal sistema normale, poi **due passi di raffinamento** ricalcolano
+   la matrice ai guadagni trovati (le bell non sono lineari in dB);
+3. guadagni delle bell limitati a ±48 dB (le configurazioni alternate a 31 bande ne richiedono ~37).
+
+Il Q di ogni banda segue una regola sul vicino in frequenza **pre-distorta** (bilineare), così la stessa
+progettazione vale da 44,1 a 192 kHz: ρ = tan(πf_m/fs)/tan(πf_{m−1}/fs), Q = 1/(ρ^0,7 − ρ^−0,7).
+
+Accuratezza misurata (test `EqTests`, tutte le configurazioni 10/15/31 bande × 44,1–192 kHz, cursori
+casuali e alternati):
+
+| Range | Errore massimo ai centri | Errore massimo tra i centri |
+|---|---|---|
+| ±12 dB | < 1,0 dB | < 1,25 dB |
+| ±18 dB | 1,1–1,3 dB | 2,7–3,3 dB |
+
+Oltre ±12 dB l'errore tra i centri è strutturale (le bell del 2° ordine non riescono a seguire salti di
+36 dB tra bande adiacenti): la ricerca riporta ~2,2 dB a ±15 e ~4,1 dB a ±18 per l'ACGE pubblicato. Il
+range ±18 dB resta disponibile ma è documentato come meno preciso. Cambi di numero di bande o di modo
+stereo passano per una dissolvenza (fade-out, cambio, fade-in); i cursori hanno un glide.
+
+## 4. EQ parametrici per posizione
+
+Ogni posizione ha 8 bande (FEEDBACK: 3), un interruttore generale e, per banda: on, tipo, frequenza
+(10 Hz–20 kHz), guadagno (±24 dB), Q (0,1–18), modo stereo. Valori predefiniti: bande spente, con un
+punto di partenza sparso sullo spettro (low cut 40 Hz, low shelf 120 Hz, bell a 300, 800, 2000 e
+5000 Hz, high shelf 10 kHz, high cut 16 kHz; FEEDBACK: low shelf 300 Hz, bell 1,5 kHz, high shelf
+6 kHz), così che accendere una banda dia subito qualcosa di sensato. Tutti i parametri sono
+automatizzabili.
+
+## 5. Decay EQ (dentro l'FDN)
+
+Il decay EQ cambia **quanto dura** ogni banda, non il suo livello: agisce sui filtri d'attenuazione delle
+linee dell'FDN, che per un T60(f) richiesto devono perdere 60·m/(fs·T60(f)) dB per passaggio
+(m = lunghezza della linea). Controlli:
+
+- **10 moltiplicatori grafici** (31,5 Hz … 16 kHz, ottave), ×0,25 … ×4 rispetto al decadimento a tre
+  bande impostato nel pannello Reverb;
+- **2 bande parametriche** decay (on, frequenza, Q 0,2–12, moltiplicatore ×0,1–×4).
+
+Progettazione per linea, in due stadi:
+
+1. **base**: guadagno broadband e shelf del decadimento a tre bande (come in v0.1–v0.2);
+2. **correzione**: il residuo in dB, A_base(f)·(1/scala(f) − 1), è approssimato da 10 bell d'ottava
+   (guadagni ai minimi quadrati sulla matrice d'interazione, 1 passo di raffinamento, Q dalla stessa
+   regola pre-distorta dell'EQ grafico) più le 2 bell parametriche.
+
+Ogni linea ha quindi fino a 12 stadi SVF in più (solo quando il decay EQ è attivo: con tutti i
+moltiplicatori a ×1 e le bande spente il percorso è esattamente quello della v0.2). Una **guardia di
+contrattività** limita il guadagno di loop di ogni linea a 0,9995 (−0,0043 dB per passaggio) su una
+griglia densa, così nessun boost porta la rete all'instabilità; i T60 molto lunghi si ottengono con
+Freeze. Il display mostra il moltiplicatore **effettivamente** realizzato (§8), quindi un limite della
+guardia o la caduta oltre l'ultima banda (sopra 16 kHz la correzione torna verso ×1) sono visibili.
+
+Accuratezza misurata: progetto per linea entro il 3 % del T60 richiesto ai centri delle bande; T30
+renderizzato in banda stretta (filtro Q 10) entro il 10–15 % (test `FdnTests`). I T30 d'ottava
+renderizzati non sono un buon metro: in una banda larga dominano le componenti più lente.
+
+Riferimenti: attenuazione per linea A_dB(ω) = L·γ_dB(ω), γ_dB = −60/(fs·T60) (Jot 1991; Prawda,
+Välimäki & Serafin, SMC 2020); EQ grafico per linea (Schlecht & Habets 2017; Prawda, Välimäki &
+Schlecht, DAFx-19); filtro a due stadi shelf + ACGE (Välimäki, Prawda & Schlecht, IEEE SPL 2024). Il
+decay EQ per linea è vicino a un brevetto attivo (vedi §10). Nessuna correzione tonale di Jot: il decay
+EQ cambia solo i tempi ("modo naturale"); la tonalità si regola con l'EQ LATE.
+
+## 6. Feedback EQ (`FeedbackEq.h`)
+
+Tre bande parametriche (predefinite: low shelf, bell, high shelf) dentro i loop di delay e ping-pong,
+insieme ai filtri low/high cut del feedback già presenti. Ogni ripetizione passa una volta in più dal
+filtro, quindi un boost si accumula: il guadagno di picco del loop |EQ·HP·LP| è calcolato su una griglia
+e il feedback effettivo è limitato a `min(feedback, 0,98 / picco)`; sopra 0 dB di picco si aggiunge un
+margine di min(0,5 dB, picco). Senza boost il limite resta il valore di sempre (0,98). Il bound γ dei
+nodi DELAY e PING-PONG nell'analisi del grafo usa lo stesso guadagno di loop (`loopGainBound`).
+
+## 7. Modulation EQ
+
+La profondità di modulazione di chorus e flanger dipende dalla frequenza:
+
+- **Chorus**: crossover Linkwitz-Riley del 4° ordine (LP e HP Butterworth al quadrato: le due bande
+  sommano a un passa-tutto, piatto in modulo); sotto il crossover la profondità è scalata da Low Depth.
+- **Flanger**: uno split dentro il pettine sposterebbe le notch (rotazione di fase del percorso
+  ritardato), quindi il flanger miscela il pettine classico a banda piena con un pettine che lascia i
+  bassi senza flanging: Low Depth 100 % = esattamente il flanger della v0.2 (verificato a livello di
+  campione), 0 % = bassi fermi.
+
+Controlli: Mod Crossover (50–2000 Hz, predefinito 300 Hz) e Low Depth (0–100 %). Non esiste letteratura
+accademica su soglie di udibilità per la profondità di modulazione in funzione della frequenza: i
+valori predefiniti seguono la pratica (crossover 120–300 Hz).
+
+## 8. Display unificato (`EqDisplay`)
+
+Il display EQ (scheda **EQ** dell'area di analisi) ha due pannelli con scale e unità proprie, così una
+curva di decadimento non viene mai letta come una risposta in frequenza:
+
+- **in alto — risposta in frequenza (dB)** di ingresso (parametrico + grafico), early, late, delay,
+  feedback e uscita (parametrico + grafico + low/high cut del bus wet), ognuno nel colore del suo nodo.
+  L'EQ selezionato è disegnato pieno con le maniglie delle bande: trascinamento = frequenza/guadagno,
+  rotella = Q, doppio clic su un punto vuoto = nuova bell (accende l'EQ), doppio clic su una maniglia =
+  spegne la banda. Le bande su Side o Right agiscono su un'altra componente rispetto a quelle su Mid o
+  Left: se un EQ ne ha, compaiono come seconda curva tratteggiata.
+- **in basso — decay EQ come moltiplicatore di T60** (×0,25 … ×4, scala logaritmica), calcolato dai filtri
+  per linea reali della linea rappresentativa (lunghezza media geometrica): rapporto tra il guadagno di
+  loop in dB senza e con il decay EQ. I 10 punti grafici e le bande decay sono trascinabili.
+- La legenda in alto seleziona l'EQ (e apre la pagina corrispondente del pannello EQ); le risonanze
+  trovate dall'analisi della coda ([SMART.md](SMART.md) §6) compaiono come linee tratteggiate numerate
+  attraverso i due pannelli.
+
+Il **pannello EQ** ha una pagina per posizione (INPUT, EARLY, LATE, DELAY, OUTPUT, FEEDBACK, DECAY,
+GRAPHIC IN, GRAPHIC OUT, MODULATION, TAIL): righe di banda (on, tipo, frequenza, guadagno, Q, stereo),
+cursori verticali per decay ed EQ grafici (gli slot non usati dalla dimensione scelta sono attenuati),
+pulsante FLAT. Ogni modifica dal display o dal pannello passa per i parametri (gesture di
+automazione incluse).
+
+## 9. Limiti noti e lavoro futuro
+
+- Bande "matched" (Vicanek) sopra fs/8 a 44,1/48 kHz, per togliere la compressione vicino a Nyquist.
+- Decay band definite come variazione di velocità di decadimento (dB/s) invece che come moltiplicatore,
+  come suggerito dalla ricerca (i boost di T60 amplificano l'errore del filtro di un fattore k − 1).
+- Verifica della dispersione di T60 tra linee corte e lunghe del decadimento a tre bande già in uso.
+- Modo "risonante" del feedback EQ (guadagno di loop 1 − ε) e feedback > 100 % solo con saturatore.
+
+## 10. Brevetti (segnalazione, non parere legale)
+
+La ricerca ha segnalato brevetti attivi vicini a due parti di questo sistema: DTS US 10,243,534 B2
+(EQ multibanda proporzionale per linea di ritardo con calcolo dei guadagni per inversione di matrice,
+fino a ~2036) per il decay EQ, e Texas Instruments US 7,676,048 B2 (EQ grafico in cascata compensato,
+fino al 18/11/2028) per l'EQ grafico. Le scelte di pubblicazione su queste parti sono del titolare del
+progetto; dettagli nel report di ricerca.

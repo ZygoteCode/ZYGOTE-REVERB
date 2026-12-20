@@ -11,6 +11,8 @@
 
 #include <set>
 
+using zygote::reverb::plugin::kMaxParameters;
+using zygote::reverb::plugin::TailAnalyzer;
 using zygote::reverb::plugin::ZygoteReverbProcessor;
 
 namespace
@@ -107,12 +109,29 @@ TEST_CASE ("Plug-in processes mono and stereo inputs and bypasses exactly", "[pl
     ZygoteReverbProcessor p;
     juce::AudioProcessor::BusesLayout mono;
     mono.inputBuses.add (juce::AudioChannelSet::mono());
+    mono.inputBuses.add (juce::AudioChannelSet::disabled()); // sidechain off
     mono.outputBuses.add (juce::AudioChannelSet::stereo());
     REQUIRE (p.checkBusesLayoutSupported (mono));
     juce::AudioProcessor::BusesLayout surround;
     surround.inputBuses.add (juce::AudioChannelSet::create5point1());
+    surround.inputBuses.add (juce::AudioChannelSet::disabled());
     surround.outputBuses.add (juce::AudioChannelSet::create5point1());
     REQUIRE_FALSE (p.checkBusesLayoutSupported (surround));
+    // Sidechain: mono or stereo, with a mono or stereo main input.
+    for (const auto& main : { juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo() })
+        for (const auto& key : { juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo() })
+        {
+            juce::AudioProcessor::BusesLayout l;
+            l.inputBuses.add (main);
+            l.inputBuses.add (key);
+            l.outputBuses.add (juce::AudioChannelSet::stereo());
+            REQUIRE (p.checkBusesLayoutSupported (l));
+        }
+    juce::AudioProcessor::BusesLayout wideKey;
+    wideKey.inputBuses.add (juce::AudioChannelSet::stereo());
+    wideKey.inputBuses.add (juce::AudioChannelSet::create5point1());
+    wideKey.outputBuses.add (juce::AudioChannelSet::stereo());
+    REQUIRE_FALSE (p.checkBusesLayoutSupported (wideKey));
 
     p.setPlayConfigDetails (2, 2, 48000.0, 480);
     p.prepareToPlay (48000.0, 480);
@@ -294,4 +313,98 @@ TEST_CASE ("IR files: WAV round trip, user IR in the state, resampling, capture"
     REQUIRE (e[0] > 0.0);
     REQUIRE (e[3] > 0.0);
     REQUIRE (e[1] > 0.0); // the late tail mixes both sides
+}
+
+TEST_CASE ("Plug-in sidechain bus keys the reverb ducking", "[plugin][smart]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    // Output energy of the last second with a loud or a silent key, for a mono or stereo main input.
+    auto run = [] (bool monoMain, bool loudKey, bool connectKey) {
+        ZygoteReverbProcessor p;
+        juce::AudioProcessor::BusesLayout l;
+        l.inputBuses.add (monoMain ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo());
+        l.inputBuses.add (connectKey ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::disabled());
+        l.outputBuses.add (juce::AudioChannelSet::stereo());
+        REQUIRE (p.setBusesLayout (l));
+        const int mainCh = monoMain ? 1 : 2, keyCh = connectKey ? 2 : 0;
+        REQUIRE (p.getTotalNumInputChannels() == mainCh + keyCh);
+        setPlain (p, "dry", -60.0f);
+        setPlain (p, "duckRange", 24.0f);
+        setPlain (p, "duckThresh", -40.0f);
+        setPlain (p, "duckSource", 1.0f); // sidechain
+        setPlain (p, "duckTarget", 0.0f); // whole wet bus
+        p.setRateAndBufferSizeDetails (48000.0, 480);
+        p.prepareToPlay (48000.0, 480);
+        juce::AudioBuffer<float> buffer (std::max (mainCh + keyCh, 2), 480);
+        juce::MidiBuffer midi;
+        zygote::reverb::Random rng (11u);
+        double energy = 0.0;
+        for (int b = 0; b < 300; ++b)
+        {
+            buffer.clear();
+            for (int i = 0; i < 480; ++i)
+            {
+                const float x = 0.2f * (float) rng.nextBipolar();
+                for (int c = 0; c < mainCh; ++c)
+                    buffer.setSample (c, i, x);
+                for (int c = 0; c < keyCh; ++c)
+                    buffer.setSample (mainCh + c, i, loudKey ? 0.5f * (float) rng.nextBipolar() : 0.0f);
+            }
+            p.processBlock (buffer, midi);
+            if (b >= 200)
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 480; ++i)
+                        energy += (double) buffer.getSample (c, i) * buffer.getSample (c, i);
+        }
+        CHECK (p.getMeters().sidechainConnected.load() == (connectKey ? 1 : 0));
+        CHECK (p.getMeters().sidechainMissing.load() == (connectKey ? 0 : 1));
+        return 10.0 * std::log10 (energy + 1.0e-30);
+    };
+    for (const bool monoMain : { false, true })
+    {
+        const double quietKey = run (monoMain, false, true), loudKey = run (monoMain, true, true);
+        INFO ("mono main " << monoMain << ": silent key " << quietKey << " dB, loud key " << loudKey << " dB");
+        CHECK (loudKey < quietKey - 12.0); // the key ducks the wet signal
+        CHECK (quietKey > -40.0);          // a silent key leaves the reverb alone
+    }
+    // No sidechain connected: the input keys the ducking instead (and the meter says so).
+    const double fallback = run (false, false, false), quiet = run (false, false, true);
+    CHECK (fallback < quiet - 6.0);
+}
+
+TEST_CASE ("Tail analysis of a rendered setting runs off the audio thread and reports sane values", "[plugin][analysis]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    std::array<float, kMaxParameters> values {};
+    p.readParameters (values);
+    const auto direct = TailAnalyzer::analyse (values, 120.0, 48000.0);
+    REQUIRE_FALSE (direct.tooShort);
+    CHECK (direct.toS > 1.0);
+    CHECK (direct.resonances.size() <= (std::size_t) zygote::reverb::TailAnalysis::kMaxResonances);
+    for (const auto& r : direct.resonances)
+    {
+        CHECK (std::isfinite (r.freqHz));
+        CHECK (r.freqHz > 20.0);
+        CHECK (r.confidence >= 0.0);
+        CHECK (r.confidence <= 1.0);
+        CHECK (r.t60s > 0.0);
+    }
+
+    // Through the worker: same result, published with the hash of the analysed values.
+    auto& analyzer = p.getTailAnalyzer();
+    REQUIRE (analyzer.request (values, 120.0, 48000.0));
+    CHECK_FALSE (analyzer.request (values, 120.0, 48000.0)); // busy: refused
+    for (int i = 0; i < 600 && analyzer.isBusy(); ++i)
+        juce::Thread::sleep (50);
+    REQUIRE_FALSE (analyzer.isBusy());
+    CHECK (analyzer.getSerial() == 1u);
+    CHECK (analyzer.getAnalysedHash() == TailAnalyzer::hashValues (values));
+    const auto viaWorker = analyzer.getResult();
+    REQUIRE (viaWorker.resonances.size() == direct.resonances.size());
+    for (std::size_t i = 0; i < direct.resonances.size(); ++i)
+        CHECK (viaWorker.resonances[i].freqHz == direct.resonances[i].freqHz);
+    auto changed = values;
+    changed[0] += 1.0f;
+    CHECK (TailAnalyzer::hashValues (changed) != TailAnalyzer::hashValues (values));
 }

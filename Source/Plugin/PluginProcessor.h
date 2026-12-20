@@ -6,6 +6,7 @@
 #include "DSP/Engine/ZusteEngine.h"
 #include "Plugin/ConvolutionManager.h"
 #include "Plugin/ParameterLayout.h"
+#include "Plugin/TailAnalyzer.h"
 #include "Presets/PresetManager.h"
 
 namespace zygote::reverb::plugin
@@ -22,6 +23,10 @@ struct MeterState
     std::atomic<float> gainBound {}, marginDb {};
     std::atomic<int> cycleMask { 0 };         // bit n: node n lies on a feedback cycle
     std::atomic<int> numInputChannels { 2 };
+    // Intelligent controls (maxima of the gain reductions since the last GUI read, dB).
+    std::atomic<float> duckDb {}, transientGuardDb {}, deEssDb {}, lowMidDb {}, dampingDb {};
+    std::atomic<int> sidechainConnected { 0 }, sidechainMissing { 0 };
+    std::atomic<float> sidechainPeak {}; // maximum since the last GUI read
 
     static void raise (std::atomic<float>& a, float v) noexcept
     {
@@ -33,7 +38,8 @@ struct MeterState
 
 /** ZYGOTE REVERB audio processor (JUCE side). All signal processing lives in the JUCE-independent
     zygote_reverb_dsp library; this class adapts host callbacks, parameters, tempo, state and
-    meters to it. Latency: 0 samples. */
+    meters to it. Buses: main input (mono or stereo), stereo output, optional sidechain input
+    (mono or stereo, off by default) that can key the reverb ducking. Latency: 0 samples. */
 class ZygoteReverbProcessor final : public juce::AudioProcessor
 {
 public:
@@ -79,6 +85,8 @@ public:
 
     /** Background builder of the convolution node's IR data. */
     ConvolutionManager& getConvolutionManager() noexcept { return *convolution; }
+    /** Background analysis of the tail of the current setting (EQ panel, TAIL page). */
+    TailAnalyzer& getTailAnalyzer() noexcept { return tailAnalyzer; }
 
 protected:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
@@ -95,9 +103,11 @@ private:
     juce::AudioParameterBool* bypassParameter = nullptr;
     std::unique_ptr<presets::PresetManager> presetManager;
     std::unique_ptr<ConvolutionManager> convolution; // after the engine: destroyed first
+    TailAnalyzer tailAnalyzer;                       // worker joined on destruction
 
     // Soft bypass (20 ms crossfade) with a pre-allocated dry copy.
     juce::AudioBuffer<float> dryCopy;
+    juce::AudioBuffer<float> sidechainCopy; // read before the mono-input copy can overwrite it
     double bypassMix = 0.0, bypassStep = 0.0;
     bool engineIdle = false;
 
