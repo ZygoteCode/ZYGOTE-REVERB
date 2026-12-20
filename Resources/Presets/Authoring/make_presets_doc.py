@@ -1,0 +1,103 @@
+"""Generates docs/PRESETS.md from the factory JSON files and measures every preset through the real
+engine (zygote_reverb_render): T30 and EDT of the plug-in output for a unit impulse with the dry
+path removed, plus the routing-stability verdict reported by the engine.
+
+Run:  .venv\\Scripts\\python.exe Resources\\Presets\\Authoring\\make_presets_doc.py
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+from scipy.io import wavfile
+
+from presetlib import ROOT, SPECS
+
+sys.path.insert(0, str(ROOT / "Research" / "Python"))
+from zr import metrics  # noqa: E402
+
+RENDER = ROOT / "build" / "release" / "Tools" / "zygote_reverb_render.exe"
+FACTORY = ROOT / "Resources" / "Presets" / "Factory"
+STATUS = {0: "no cycle", 1: "cycle, guaranteed", 2: "cycle, not guaranteed"}
+
+
+def numeric(params: dict) -> list[str]:
+    args = []
+    for k, v in params.items():
+        s = SPECS[k]
+        if s["kind"] == "choice":
+            v = s["choices"].index(v)
+        elif s["kind"] == "bool":
+            v = 1 if v else 0
+        args.append(f"{k}={v}")
+    return args
+
+
+def measure(params: dict) -> tuple[float, float, int]:
+    p = dict(params)
+    p["dry"] = -60.0
+    p["freeze"] = False  # frozen presets are measured on the tail they hold, not as infinite
+    p["dlyFreeze"] = False
+    p["ppFreeze"] = False
+    seconds = min(1.6 * float(p["decay"]) + 2.0, 50.0)
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "ir.wav"
+        out = subprocess.run([str(RENDER), str(wav), "--seconds", f"{seconds:.2f}"] + numeric(p), check=True,
+                             capture_output=True, text=True).stdout
+        info = json.loads(out)
+        _, data = wavfile.read(wav)
+    mono = data[:, 0].astype(np.float64) + data[:, 1].astype(np.float64)
+    if np.max(np.abs(mono)) < 1e-9:
+        return float("nan"), float("nan"), info["stability"]
+    r = metrics.iso3382(mono, 48000)
+    return r["T30"], r["EDT"], info["stability"]
+
+
+def main() -> None:
+    presets = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(FACTORY.rglob("*.json"))]
+    by_cat: dict[str, list] = defaultdict(list)
+    for p in presets:
+        by_cat[p["category"]].append(p)
+    lines = ["# ZYGOTE REVERB — Libreria di preset", "",
+             "Generato da `Resources/Presets/Authoring/make_presets_doc.py`. Ogni preset è un file JSON versionato",
+             "(`schema: zygote-reverb-preset`, `schemaVersion: 1`) con nome, categoria, descrizione, caso d'uso",
+             "(*intendedSource*), risultato previsto (*intendedResult*), limiti (*limitations*), autore, versione e",
+             "**tutti** i parametri (algoritmo, decadimento, EQ, tempi e sincronizzazione, stereo, grafo di routing",
+             "completo con le 56 mandate e gli interruttori dei nodi). I valori mancanti in un file prendono il default;",
+             "le scelte sono salvate per nome. Bypass, Cycle Guard e protezione d'uscita non fanno parte dei preset.", "",
+             "## Validazione", "",
+             "- Lo script di authoring valida ogni valore contro tipi, range e scelte della specifica dei parametri.",
+             "- Il test d'integrazione carica ogni preset nel plug-in reale e lo rende (burst di rumore a −12 dBFS e",
+             "  coda): uscita finita, sotto il tetto di protezione, e routing aciclico o stabile garantito dal bound",
+             "  del piccolo guadagno — tranne *Chaotic Feedback*, che lo dichiara nei suoi limiti.",
+             "- Le colonne T30/EDT sotto sono misurate su questa build (impulso, solo wet, freeze disattivato per la",
+             "  misura). Per i preset di delay, chorus e flanger senza coda riverberante le misure non sono",
+             "  significative e sono omesse.", "",
+             f"**{len(presets)} preset** in {len(by_cat)} categorie. Obiettivo della specifica: 250 preset originali;",
+             "le voci che richiedono elaborazioni non ancora implementate (reverse, shimmer con pitch shift, granulare,",
+             "trasformazioni spettrali) arriveranno con quelle funzioni, non come imitazioni.", ""]
+    for cat in by_cat:
+        lines += [f"## {cat} ({len(by_cat[cat])})", "", "| Preset | Descrizione | Uso | Algoritmo | T60 impostato | T30 misurato | EDT | Routing |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for p in sorted(by_cat[cat], key=lambda x: x["name"]):
+            prm = p["parameters"]
+            reverb_on = prm.get("onLate") or prm.get("onEarly")
+            t30, edt, status = measure(prm)
+            t30s = f"{t30:.2f} s" if reverb_on and np.isfinite(t30) else "—"
+            edts = f"{edt:.2f} s" if reverb_on and np.isfinite(edt) else "—"
+            alg = prm["algorithm"] if reverb_on else "—"
+            dec = f"{prm['decay']:.2f} s" if reverb_on else "—"
+            lines.append(f"| **{p['name']}** | {p['description']} | {p['intendedSource']} | {alg} | {dec} | {t30s} | {edts} | {STATUS[status]} |")
+            print(f"{cat:24s} {p['name']:28s} T30 {t30s:>8s} {STATUS[status]}", flush=True)
+        lines.append("")
+    (ROOT / "docs" / "PRESETS.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print("wrote docs/PRESETS.md")
+
+
+if __name__ == "__main__":
+    main()

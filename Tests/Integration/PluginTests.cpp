@@ -1,0 +1,192 @@
+// Plug-in integration: parameters, state, bypass, bus layouts and the factory preset library,
+// all through the real ZygoteReverbProcessor and PresetManager (JUCE side).
+#include "Plugin/PluginProcessor.h"
+#include "Presets/PresetManager.h"
+
+#include "DSP/Engine/ParameterSpecs.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <set>
+
+using zygote::reverb::plugin::ZygoteReverbProcessor;
+
+namespace
+{
+struct TempPresetRoot
+{
+    juce::File dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("zygote_reverb_test_presets").getNonexistentSibling();
+    TempPresetRoot() { zygote::presets::PresetManager::setRootDirectoryOverride (dir); }
+    ~TempPresetRoot()
+    {
+        zygote::presets::PresetManager::setRootDirectoryOverride ({});
+        dir.deleteRecursively();
+    }
+};
+
+void setPlain (ZygoteReverbProcessor& p, const juce::String& id, float plain)
+{
+    auto* param = p.getValueTreeState().getParameter (id);
+    REQUIRE (param != nullptr);
+    param->setValueNotifyingHost (param->convertTo0to1 (plain));
+}
+
+float getPlain (ZygoteReverbProcessor& p, const juce::String& id)
+{
+    auto* param = p.getValueTreeState().getParameter (id);
+    return param->convertFrom0to1 (param->getValue());
+}
+
+/** Renders `seconds` of a noise burst followed by silence; returns the output peak. */
+float renderBurst (ZygoteReverbProcessor& p, double seconds, bool& finite)
+{
+    const double fs = 48000.0;
+    const int block = 480;
+    juce::AudioBuffer<float> buffer (2, block);
+    juce::MidiBuffer midi;
+    juce::Random rng (11);
+    float peak = 0.0f;
+    finite = true;
+    for (int b = 0; b < (int) (seconds * fs / block); ++b)
+    {
+        for (int i = 0; i < block; ++i)
+        {
+            const bool burst = b < 20; // 0.2 s at -12 dBFS
+            buffer.setSample (0, i, burst ? 0.25f * (rng.nextFloat() * 2.0f - 1.0f) : 0.0f);
+            buffer.setSample (1, i, burst ? 0.25f * (rng.nextFloat() * 2.0f - 1.0f) : 0.0f);
+        }
+        p.processBlock (buffer, midi);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < block; ++i)
+            {
+                const float v = buffer.getSample (c, i);
+                finite = finite && std::isfinite (v);
+                peak = std::max (peak, std::abs (v));
+            }
+    }
+    return peak;
+}
+} // namespace
+
+TEST_CASE ("Plug-in exposes every parameter of the specification with stable IDs", "[plugin]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    const auto& specs = zygote::reverb::params::specs();
+    REQUIRE ((int) p.getParameters().size() == (int) specs.size());
+    for (const auto& s : specs)
+        REQUIRE (p.getValueTreeState().getParameter (juce::String (s.id)) != nullptr);
+    REQUIRE (p.getBypassParameter() != nullptr);
+    REQUIRE (p.getLatencySamples() == 0);
+}
+
+TEST_CASE ("Plug-in state survives a save/restore round trip", "[plugin][state]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor a;
+    setPlain (a, "decay", 4.2f);
+    setPlain (a, "algorithm", 3.0f);
+    setPlain (a, "snd_late_dly", 37.0f);
+    setPlain (a, "onDelay", 1.0f);
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+
+    ZygoteReverbProcessor b;
+    b.setStateInformation (state.getData(), (int) state.getSize());
+    REQUIRE (std::abs (getPlain (b, "decay") - 4.2f) < 0.01f);
+    REQUIRE ((int) std::lround (getPlain (b, "algorithm")) == 3);
+    REQUIRE (std::abs (getPlain (b, "snd_late_dly") - 37.0f) < 0.05f);
+    REQUIRE (getPlain (b, "onDelay") > 0.5f);
+}
+
+TEST_CASE ("Plug-in processes mono and stereo inputs and bypasses exactly", "[plugin]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    juce::AudioProcessor::BusesLayout mono;
+    mono.inputBuses.add (juce::AudioChannelSet::mono());
+    mono.outputBuses.add (juce::AudioChannelSet::stereo());
+    REQUIRE (p.checkBusesLayoutSupported (mono));
+    juce::AudioProcessor::BusesLayout surround;
+    surround.inputBuses.add (juce::AudioChannelSet::create5point1());
+    surround.outputBuses.add (juce::AudioChannelSet::create5point1());
+    REQUIRE_FALSE (p.checkBusesLayoutSupported (surround));
+
+    p.setPlayConfigDetails (2, 2, 48000.0, 480);
+    p.prepareToPlay (48000.0, 480);
+    setPlain (p, "bypass", 1.0f);
+    juce::AudioBuffer<float> buffer (2, 480);
+    juce::MidiBuffer midi;
+    juce::Random rng (2);
+    for (int b = 0; b < 10; ++b) // past the 20 ms crossfade
+    {
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 480; ++i)
+                buffer.setSample (c, i, rng.nextFloat() - 0.5f);
+        p.processBlock (buffer, midi);
+    }
+    juce::AudioBuffer<float> reference (buffer);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 480; ++i)
+            buffer.setSample (c, i, reference.getSample (c, i));
+    p.processBlock (buffer, midi);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 480; ++i)
+            REQUIRE (buffer.getSample (c, i) == reference.getSample (c, i));
+}
+
+TEST_CASE ("Factory library: valid, uniquely named presets in every category", "[presets]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    TempPresetRoot root;
+    ZygoteReverbProcessor p;
+    auto& manager = p.getPresetManager();
+    const auto& presets = manager.getPresets();
+    int factory = 0;
+    std::set<juce::String> keys, categories;
+    for (const auto& info : presets)
+        if (info.factory)
+        {
+            ++factory;
+            REQUIRE (keys.insert (info.category + "/" + info.name).second);
+            categories.insert (info.category);
+            REQUIRE (info.description.isNotEmpty());
+            REQUIRE (info.intendedSource.isNotEmpty());
+            REQUIRE (info.intendedResult.isNotEmpty());
+            REQUIRE (info.limitations.isNotEmpty());
+        }
+    REQUIRE (factory >= 180);
+    REQUIRE (categories.size() == 15);
+}
+
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing", "[presets][regression]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    TempPresetRoot root;
+    ZygoteReverbProcessor p;
+    p.setPlayConfigDetails (2, 2, 48000.0, 480);
+    p.prepareToPlay (48000.0, 480);
+    auto& manager = p.getPresetManager();
+    const auto& presets = manager.getPresets();
+    // The only factory preset allowed to rely on the Cycle Guard (it says so in its limitations).
+    const std::set<juce::String> declaredUnstable { "Chaotic Feedback" };
+    int checked = 0;
+    for (int i = 0; i < (int) presets.size(); ++i)
+    {
+        if (! presets[(std::size_t) i].factory)
+            continue;
+        const auto name = presets[(std::size_t) i].name;
+        INFO ("preset: " << name);
+        REQUIRE (manager.load (i));
+        p.reset();
+        bool finite = true;
+        const float peak = renderBurst (p, 2.0, finite);
+        REQUIRE (finite);
+        REQUIRE (peak < 3.99f); // the output protection ceiling is never reached
+        const int status = p.getMeters().stabilityStatus.load();
+        if (declaredUnstable.count (name) == 0)
+            REQUIRE (status != 2); // acyclic or guaranteed stable by the small-gain bound
+        ++checked;
+    }
+    REQUIRE (checked >= 180);
+}
