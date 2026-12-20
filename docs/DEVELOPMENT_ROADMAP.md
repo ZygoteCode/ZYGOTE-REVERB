@@ -28,3 +28,21 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
   funzioni intelligenti, libreria completa di 250 preset.
 
 Ogni rilascio è una release GitHub normale (non pre-release) con changelog in inglese e VST3.
+
+## Indicazioni della ricerca per le prossime versioni
+
+Dalla sintesi in [RESEARCH.md](RESEARCH.md), in ordine di priorità:
+
+1. **Densità per struttura invece che per modulazione** (ringing e modulazione udibile hanno la stessa
+   radice): diffusione velvet-noise in ingresso/uscita, FDN con scattering (matrici di feedback con
+   ritardi), variazione nel tempo con rotazioni di Givens lossless (nessun effetto Doppler); la modulazione
+   dei ritardi resta uno strato separato, dichiarato in cents.
+2. **Decay EQ accurato**: filtro a due stadi (prefiltro a shelf + EQ grafico entro ±12 dB) per linea e
+   correzione tonale di Jot, per raggiungere il JND del 5 % su T60 in tutte le bande.
+3. **Convoluzione e ibrido** (v0.2): motore a partizioni non uniformi con true stereo e scambio atomico
+   dei percorsi, ibrido con corrispondenza EDR, morphing dichiarato come "IR progettata".
+4. **Delay**: legge di cambio del tempo selezionabile (tape/jump/hold), opzione Lagrange-3.
+5. **Spazialità delle prime riflessioni** nelle sale grandi (IACC early alto misurato in VALIDATION.md).
+6. **Esperimenti consigliati prima delle scelte successive**: soglie 3-AFC sull'udibilità della
+   modulazione nella coda; verifica d'ascolto stereo dell'attacco della coda basato sul tempo di mixing;
+   benchmark delle partizioni non uniformi sulle CPU bersaglio.
