@@ -5,6 +5,8 @@ add_library(zygote_reverb_dsp STATIC
     Core/DspInfo.cpp
     Core/Fft.cpp
     Reverb/FDN/FeedbackDelayNetwork.cpp
+    Reverb/EarlyReflections/ImageSourceModel.cpp
+    Reverb/EarlyReflections/EarlyReflections.cpp
 )
 
 target_include_directories(zygote_reverb_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
