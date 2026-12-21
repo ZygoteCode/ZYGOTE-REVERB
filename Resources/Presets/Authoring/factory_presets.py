@@ -6,15 +6,20 @@ plug-in defaults (read from docs/PARAMETERS.md). The C++ test suite loads and re
 Research/Python/validate_presets.py measures them through the real engine.
 
 Names come from the specification's library outline (section 14). Entries that would need
-processing the engine does not have yet (reverse delay, pitch-shifted shimmer, granular and
-spectral transformation) are deliberately left out instead of being imitated. Convolution presets
-(v0.2) use only the plug-in's built-in synthetic IRs (velvet-noise recipes, docs/CONVOLUTION_ENGINE.md):
-no recorded or third-party impulse response is referenced or bundled.
+processing the engine does not have yet (granular and spectral transformation) are deliberately left
+out instead of being imitated. Convolution presets (v0.2) use only the plug-in's built-in generated
+IRs (velvet-noise recipes and the spring tank, docs/CONVOLUTION_ENGINE.md): no recorded or
+third-party impulse response is referenced or bundled.
 
 v0.3 adds presets built on the EQ system and the intelligent controls (decay EQ, feedback EQ,
 graphic EQ, modulation EQ, ducking with input or sidechain key, transient guard, vocal clarity,
 adaptive damping, frozen modulation); every earlier preset is re-serialised with the new parameters at
-their neutral defaults, so it sounds exactly as before (library version 1.1.0).
+their neutral defaults (library version 1.1.0).
+
+v0.4 moves the whole library to the new sound engine and adds presets for its new functions (spring
+tank, shimmer, reverse delay, delay-time modes, decay slopes, freeze modes, IR morph). The earlier
+presets were balanced with the classic engine: level_trims.json holds the measured difference in wet
+level (measure_levels.py) and is added here, so they keep their balance (library version 1.2.0).
 
 Run:  .venv\\Scripts\\python.exe Resources\\Presets\\Authoring\\factory_presets.py
 """
@@ -26,10 +31,11 @@ import shutil
 from pathlib import Path
 
 from presetlib import (CONV_ONLY, EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, band, chorus, clarity, conv, damping, decay_eq, defaults,
-                       delay, diffuser, duck, eq, flanger, geq, guard, modeq, out, pingpong, routes, space, validate)
+                       delay, diffuser, duck, eq, flanger, frozen, geq, guard, modeq, morph, out, pingpong, routes, shimmer, slopes,
+                       space, spring, validate)
 
 OUT = ROOT / "Resources" / "Presets" / "Factory"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 LIBRARY: list[dict] = []
 
 
@@ -756,7 +762,129 @@ P("Bus Room Late Duck", M, "Mix-bus room whose late field ducks on loud passages
 P("Resonant Decay Bell", X, "Hall with a parametric decay band at 700 Hz that rings three times longer than the rest.", "Sound design, drones, experimental mixes.",
   "A tail that sings one note as it fades (the tail analysis finds it).", "Deliberately resonant: not for natural spaces.",
   space("hall", 70, 2.5), REVERB, decay_eq(b1=(700, 6, 3.0)), out(wet=-10))
+
+FIRST_NEW = len(LIBRARY)  # the presets above were balanced with the classic engine
+# --- v0.4 -------------------------------------------------------------------------------------------
+SP = "Spring"
+P("Spring Tank Classic", SP, "Three medium springs side by side, as in a guitar amplifier's tank.", "Electric guitar, organ, vocals.",
+  "Springy, slightly metallic tail with audible chirps on attacks.", "Computed from the physics of a wire, not a model of a specific tank.",
+  spring(2.2, 42, 4200, 3, 40), CONV_ONLY, out(wet=-12, lowcut=100))
+P("Short Spring", SP, "Two short springs with a quick decay.", "Rhythm guitar, snare, clavinet.",
+  "A splash of spring without a long tail.", "Bright attacks chirp clearly.",
+  spring(1.1, 33, 4600, 2, 35), CONV_ONLY, out(wet=-12, lowcut=150))
+P("Long Dark Spring", SP, "Long, loose springs that carry little treble.", "Pads, slow guitar, vocals.",
+  "Deep, murky spring wash.", "Dark by nature: nothing above about 2.6 kHz.",
+  spring(3.8, 62, 2600, 3, 55), CONV_ONLY, out(wet=-11, lowcut=80))
+P("Dripping Spring", SP, "A single, perfectly regular wire: every echo is a separate chirp.", "Percussion, sound design, dub.",
+  "The 'drip' of a spring, laid bare.", "Mono by construction (one wire, no irregularity).",
+  spring(2.6, 55, 4800, 1, 0), CONV_ONLY, out(wet=-10, lowcut=120))
+P("Surf Guitar Spring", SP, "Bright, regular springs, mixed high.", "Clean electric guitar with tremolo picking.",
+  "Wet surf tone where each note splashes.", "Deliberately prominent.",
+  spring(2.8, 38, 5200, 2, 20), CONV_ONLY, out(wet=-7, lowcut=150))
+P("Dub Spring Echo", SP, "Dotted-eighth echo whose repeats fall into a spring tank.", "Dub, reggae, vocal and snare throws.",
+  "Repeats that crumble into metal.", "Long build-up at high feedback: ride the send.",
+  spring(2.4, 48, 3600, 3, 45), delay("1/8D", feedback=55, lowcut=250, highcut=3500, drive=25),
+  routes(("in", "dly", 100), ("dly", "out", 70), ("dly", "conv", 80), ("in", "conv", 25), ("conv", "out", 100)), out(wet=-11))
+P("Spring into Plate", SP, "Spring tank feeding a dense plate.", "Vocals, guitar, keys.",
+  "Spring character on the attack, a smooth plate behind it.", "Two reverbs in series: more diffuse than either.",
+  space("plate", 45, 1.6, high=0.5), spring(1.6, 40, 4400, 2, 40),
+  routes(("in", "conv", 100), ("conv", "out", 60), ("conv", "late", 50), ("late", "out", 80)), out(wet=-12, lowcut=150))
+P("Amp Spring Mono", SP, "One spring in the middle, band-limited like a small combo amplifier.", "DI guitar, harmonica.",
+  "Vintage amplifier reverb in mono.", "No stereo width on purpose.",
+  spring(1.9, 36, 4000, 1, 45, width=0, lowcut=150, highcut=4500), CONV_ONLY, out(wet=-10))
+
+P("Octave Shimmer", A, "Large hall whose tail climbs an octave with every pass.", "Pads, guitar swells, piano.",
+  "A glowing halo above the source.", "Clearly pitched: keep it away from dense harmony.",
+  space("hall", 80, 6.0, pre=30, modulation=35, early=-6), REVERB, shimmer(45, 12, 6500), out(wet=-13, width=130, lowcut=200))
+P("Fifth Shimmer", A, "Cathedral tail that stacks fifths.", "Drones, choirs, cinematic beds.",
+  "Rich, organ-like overtones that keep growing upwards.", "Stacked fifths leave the key after a few passes.",
+  space("cathedral", 75, 7.0, pre=40, early=-6), REVERB, shimmer(40, 7, 5000), out(wet=-13, width=130, lowcut=250))
+P("Descending Shimmer", A, "Dark hall that sinks an octave with every pass.", "Synths, trailers, horror textures.",
+  "A tail that opens downwards.", "Builds low end: mind the low cut.",
+  space("hall", 85, 6.5, low=0.8, early=-6), REVERB, shimmer(50, -12, 3500), out(wet=-13, lowcut=60))
+P("Subtle Shimmer Plate", V, "Vocal plate with a hint of the octave above.", "Pop and worship vocals.",
+  "Extra air that seems to float above the voice.", "Meant to be felt, not heard: raise Shimmer for an obvious effect.",
+  space("plate", 60, 2.6, pre=40, diffusion=85), TAIL_ONLY, shimmer(25, 12, 6000), out(wet=-13, lowcut=250, highcut=12000))
+P("Shimmer in the Gaps", A, "Long octave shimmer that ducks under the source.", "Lead vocals, lead guitar.",
+  "Heaven between the phrases, silence under them.", "Needs pauses to be heard.",
+  space("cathedral", 80, 8.0, pre=60, early=-8), REVERB, shimmer(55, 12, 7000), duck(12, thresh=-30, release=600), out(wet=-11, lowcut=250))
+
+P("Reverse Eighths", D, "Eighth-note chunks played backwards.", "Vocals, guitar, percussion loops.",
+  "Swells that pull into each beat.", "Synced to the host tempo.",
+  delay("1/8", feedback=30, highcut=8000), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-8), dlyReverse=True)
+P("Reverse Quarter Swell", D, "Quarter-note reverse delay, diffused and dark.", "Pads, vocals, slow guitar.",
+  "Soft backwards swells behind the source.", "Diffusion blurs the individual words.",
+  delay("1/4", feedback=45, diffusion=55, lowcut=200, highcut=4500), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-8), dlyReverse=True)
+P("Reverse into Hall", D, "Reversed half-second chunks feeding a hall.", "Transitions, vocal throws, sound design.",
+  "Backwards phrases that melt into space.", "Not synced: set the time to taste.",
+  space("hall", 75, 3.0), delay(sync=False, ms_l=520, feedback=25), routes(("in", "dly", 100), ("dly", "out", 60), ("dly", "late", 70), ("late", "out", 100)),
+  out(wet=-10), dlyReverse=True)
+P("Backwards Tape Loop", D, "Long reverse delay with tape wear in the loop.", "Ambient guitar, drones, experimental pop.",
+  "A slowly decaying loop that always runs backwards.", "High feedback: it takes a while to clear.",
+  delay(sync=False, ms_l=1100, ms_r=1230, feedback=72, highcut=3500, wow=35, flutter=20, drive=25), routes(("in", "dly", 100), ("dly", "out", 100)),
+  out(wet=-8), dlyReverse=True)
+P("Tape Echo Bend", D, "Tape-style echo: turning the time bends the pitch like a machine changing speed.", "Dub, guitar, synth leads.",
+  "Warm repeats, playable time knob.", "The bend is limited to one octave.",
+  delay(sync=False, ms_l=330, feedback=48, highcut=4200, lowcut=140, drive=35, wow=30, flutter=25, time_mode="Tape"),
+  routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-9))
+P("Stepped Time Delay", D, "Sixteenth-note delay that jumps to every new time at once.", "Glitch, automation of the delay time.",
+  "Rhythmic jumps without pitch glides.", "The point is to automate Delay Time or Note.",
+  delay("1/16", feedback=55, time_mode="Jump"), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10))
+P("Patient Time Delay", D, "Delay that waits for the control to rest before it changes its time.", "Live tempo and division changes.",
+  "Clean switches between two repeats while you turn the knob.", "The change comes up to one repeat later.",
+  delay("1/8D", feedback=40, time_mode="Hold"), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10))
+
+P("Coupled Halls", H, "A hall that opens into a larger one: the decay starts fast and goes on slowly.", "Orchestral, choir, solo instruments.",
+  "Clarity while playing, a long quiet tail afterwards.", "The second decay is only heard in pauses.",
+  space("hall", 65, 1.5, pre=25), REVERB, slopes((3.2, -15)), out(wet=-11, lowcut=100))
+P("Church with Side Chapels", C, "Chamber with two further decays behind it.", "Organ, vocal ensembles, strings.",
+  "A decay that keeps slowing down as it fades.", "Three slopes need all 32 lines: more CPU.",
+  space("chamber", 80, 1.1, pre=20, lines=32), REVERB, slopes((2.5, -9), (6.0, -24)), out(wet=-11, lowcut=120))
+P("Room by a Stairwell", R, "Small room with a stairwell ringing behind the door.", "Drums, foley, dialogue.",
+  "Dry and close at first, then a distant ring.", "The ring sits about 20 dB down.",
+  space("room", 35, 0.45), REVERB, slopes((6.0, -20)), out(wet=-11, lowcut=120))
+P("Two-Speed Plate", PL, "Plate with a tight body and a long thin tail.", "Snare, vocals, percussion.",
+  "Punch and sustain from one plate.", "Raise 2 Level for a more obvious second stage.",
+  space("plate", 45, 0.7), TAIL_ONLY, slopes((4.0, -14)), out(wet=-11, lowcut=180))
+P("Clear Voice, Long Tail", V, "Short decay under the words, a long faint one behind them.", "Ballads, spoken word, solo voice.",
+  "Depth that never covers a consonant.", "The long tail is quiet on purpose.",
+  space("hall", 55, 0.9, pre=30, diffusion=80), REVERB, slopes((5.0, -20)), out(wet=-12, lowcut=200, highcut=9500))
+
+P("Infinite Layers", A, "Infinite freeze: every note stays and the next ones are added.", "Building drones from single notes.",
+  "An evolving chord that never ends.", "Engaged from the start: play sparsely; a governor keeps the level.",
+  space("hall", 85, 5.0, modulation=30, early=-10), TAIL_ONLY, frozen("Infinite"), out(wet=-14, lowcut=80))
+P("Near-Infinite Pad", A, "Ninety-second decay for slow washes.", "Ambient pads, bowed strings.",
+  "Almost endless sustain that still clears by itself.", "Harmonies pile up: change chords slowly.",
+  space("cathedral", 80, 9.0, modulation=30, early=-10), TAIL_ONLY, frozen("Near-Infinite"), out(wet=-16, lowcut=120))
+
+P("Plate to Cathedral Morph", HY, "Halfway between a synthetic plate and a synthetic cathedral.", "Vocals, strings, pads.",
+  "A dense space with a decay neither of the two has.", "A designed response, not a real place.",
+  conv("Velvet Plate"), morph("Velvet Cathedral", 50), CONV_ONLY, out(wet=-12))
+P("Spring to Hall Morph", HY, "A spring tank on its way to becoming a hall.", "Guitar, keys.",
+  "Chirpy attack, hall-like tail.", "Move IR Morph to travel between the two.",
+  spring(2.0, 42, 4400, 3, 40), morph("Velvet Hall", 40), CONV_ONLY, out(wet=-12))
+P("Room to Gate Morph", HY, "Room and gated hall blended in level and shape.", "Drums, percussion.",
+  "A tight burst with a soft edge.", "Less abrupt than a true gate.",
+  conv("Velvet Room"), morph("Gated Hall", 55), CONV_ONLY, out(wet=-10))
+P("Grain to Bloom Morph", HY, "From sparse grains to a slow bloom.", "Sound design, ambient textures.",
+  "Grainy onset that swells into a smooth space.", "Late onset: not for rhythmic parts.",
+  conv("Sparse Grain"), morph("Bloom Space", 60), CONV_ONLY, out(wet=-9))
 # fmt: on
+
+TRIMS = Path(__file__).with_name("level_trims.json")
+
+
+def build(trims: dict | None = None) -> list[dict]:
+    """The library with the wet-level trims of the presets that were balanced with the classic engine."""
+    if trims is None:
+        trims = json.loads(TRIMS.read_text(encoding="utf-8")) if TRIMS.exists() else {}
+    out_list = []
+    for i, p in enumerate(LIBRARY):
+        q = {**p, "parameters": dict(p["parameters"])}
+        if i < FIRST_NEW:
+            q["parameters"]["wet"] = max(-60.0, min(6.0, q["parameters"]["wet"] + trims.get(f"{p['category']}/{p['name']}", 0.0)))
+        out_list.append(q)
+    return out_list
 
 
 def slug(text: str) -> str:
@@ -772,7 +900,7 @@ def main() -> None:
         names.add(key)
     if OUT.exists():
         shutil.rmtree(OUT)
-    for p in LIBRARY:
+    for p in build():
         folder = OUT / slug(p["category"])
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{slug(p['category'])}--{slug(p['name'])}.json").write_text(json.dumps(p, indent=2) + "\n", encoding="utf-8")

@@ -17,6 +17,14 @@ transienti, chiarezza vocale, damping adattivo) e *Modulation* (modulation EQ di
 Tutti i nuovi parametri hanno valori predefiniti neutri: un preset o una sessione della v0.2 suona
 identico nella v0.3.
 
+Aggiunti nella v0.4: `engine` (motore sonoro: *Current* o *Classic 0.3*; le sessioni e i preset salvati
+prima della v0.4 si caricano con *Classic 0.3*), `freezeMode`, il gruppo *Shape* (pendenze del decadimento e
+shimmer, vedi [FDN_THEORY.md](FDN_THEORY.md)), `dlyReverse`, e nel gruppo *Convolution* `convSourceB`,
+`convMorph` e i cinque parametri della molla (`spr…`). `dlyTimeMode` ha tre scelte in più (Tape, Jump, Hold)
+e `convSource` una (Spring Tank): i valori salvati in preset e sessioni restano validi, un'automazione
+dell'host scritta su questi due parametri a scelta va invece riscritta, perché l'host la memorizza come
+frazione dell'intervallo.
+
 | ID | Name | Type | Range | Default | Unit | Group |
 |---|---|---|---|---|---|---|
 | `inputGain` | Input | float | -24 .. 24 | 0 | dB | Output |
@@ -64,7 +72,7 @@ identico nella v0.3.
 | `dlyFlutter` | Flutter | float | 0 .. 100 | 0 | % | Delay |
 | `dlyDuck` | Delay Ducking | float | 0 .. 24 | 0 | dB | Delay |
 | `dlyDuckThresh` | Duck Threshold | float | -60 .. 0 | -30 | dB | Delay |
-| `dlyTimeMode` | Time Change | choice | Crossfade / Glide | Crossfade |  | Delay |
+| `dlyTimeMode` | Time Change | choice | Crossfade / Glide / Tape / Jump / Hold | Crossfade |  | Delay |
 | `dlyFreeze` | Delay Freeze | bool | off / on | off |  | Delay |
 | `dlyTap1` | Tap 1/4 | float | 0 .. 100 | 0 | % | Delay |
 | `dlyTap2` | Tap 1/2 | float | 0 .. 100 | 0 | % | Delay |
@@ -105,7 +113,7 @@ identico nella v0.3.
 | `difStages` | Diffuser Stages | int | 2 .. 8 | 6 |  | Diffusion |
 | `difSize` | Diffuser Size | float | 2 .. 60 (skewed) | 18 | ms | Diffusion |
 | `convMode` | Conv Mode | choice | Convolution / Hybrid | Convolution |  | Convolution |
-| `convSource` | IR Source | choice | User IR File / Velvet Room / Velvet Hall / Velvet Cathedral / Velvet Plate / Dark Velvet Chamber / Gated Room / Gated Hall / Reverse Swell / Reverse Long / Nonlinear Burst / Bloom Space / Sparse Grain | Velvet Hall |  | Convolution |
+| `convSource` | IR Source | choice | User IR File / Velvet Room / Velvet Hall / Velvet Cathedral / Velvet Plate / Dark Velvet Chamber / Gated Room / Gated Hall / Reverse Swell / Reverse Long / Nonlinear Burst / Bloom Space / Sparse Grain / Spring Tank | Velvet Hall |  | Convolution |
 | `convOrder` | 4-Channel Order | choice | LL LR RL RR / LL RL LR RR | LL LR RL RR |  | Convolution |
 | `convLevel` | Conv Level | float | -24 .. 12 | 0 | dB | Convolution |
 | `convPreDelay` | Conv Pre-Delay | float | 0 .. 500 (skewed) | 0 | ms | Convolution |
@@ -167,6 +175,24 @@ identico nella v0.3.
 | `adAttack` | Damping Attack | float | 1 .. 200 (skewed) | 20 | ms | Smart |
 | `adRelease` | Damping Release | float | 20 .. 2000 (skewed) | 300 | ms | Smart |
 | `freezeMod` | Freeze Modulation | bool | off / on | off |  | Reverb |
+| `engine` | Sound Engine | choice | Current / Classic 0.3 | Current |  | Reverb |
+| `freezeMode` | Freeze Mode | choice | Freeze / Infinite / Near-Infinite / Kill Input | Freeze |  | Reverb |
+| `slopes` | Decay Slopes | choice | Single / Double / Triple | Single |  | Shape |
+| `slope2Time` | Slope 2 Time | float | 0.05 .. 10 (skewed) | 2.5 | x | Shape |
+| `slope2Level` | Slope 2 Level | float | -60 .. 6 | -15 | dB | Shape |
+| `slope3Time` | Slope 3 Time | float | 0.05 .. 10 (skewed) | 0.35 | x | Shape |
+| `slope3Level` | Slope 3 Level | float | -60 .. 6 | -6 | dB | Shape |
+| `shimAmount` | Shimmer | float | 0 .. 100 | 0 | % | Shape |
+| `shimPitch` | Shimmer Pitch | int | -24 .. 24 | 12 | st | Shape |
+| `shimTone` | Shimmer Tone | float | 1000 .. 16000 (skewed) | 7000 | Hz | Shape |
+| `dlyReverse` | Reverse | bool | off / on | off |  | Delay |
+| `convSourceB` | IR Source B | choice | User IR File / Velvet Room / Velvet Hall / Velvet Cathedral / Velvet Plate / Dark Velvet Chamber / Gated Room / Gated Hall / Reverse Swell / Reverse Long / Nonlinear Burst / Bloom Space / Sparse Grain / Spring Tank | Velvet Plate |  | Convolution |
+| `convMorph` | IR Morph | float | 0 .. 100 | 0 | % | Convolution |
+| `sprDecay` | Spring Decay | float | 0.3 .. 6 (skewed) | 2.2 | s | Convolution |
+| `sprEcho` | Spring Echo Time | float | 15 .. 90 | 42 | ms | Convolution |
+| `sprTone` | Spring Transition | float | 1500 .. 6000 (skewed) | 4200 | Hz | Convolution |
+| `sprCount` | Springs | int | 1 .. 3 | 3 |  | Convolution |
+| `sprWash` | Spring Wash | float | 0 .. 100 | 50 | % | Convolution |
 | `snd_er_late` | Send Early Reflections > Late Tail | float | 0 .. 100 | 30 | % | Routing |
 | `snd_er_dly` | Send Early Reflections > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_pp` | Send Early Reflections > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
@@ -572,4 +598,4 @@ identico nella v0.3.
 | `geqOutS30` | Output GEQ 16 kHz | float | -100 .. 100 | 0 | % | GEQ |
 | `geqOutS31` | Output GEQ 20 kHz | float | -100 .. 100 | 0 | % | GEQ |
 
-552 parameters (148 fixed, 72 routing sends, 264 parametric EQ, 68 graphic EQ).
+570 parameters (166 fixed, 72 routing sends, 264 parametric EQ, 68 graphic EQ).

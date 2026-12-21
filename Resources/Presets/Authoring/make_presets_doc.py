@@ -83,13 +83,19 @@ def main() -> None:
              "- I preset della v0.3 usano il sistema EQ (decay EQ, feedback EQ, EQ grafici e parametrici, modulation",
              "  EQ) e i controlli intelligenti. I preset con ducking da sidechain sono misurati senza chiave: il",
              "  ducking ripiega sull'ingresso, come nel plug-in quando nessun sidechain è collegato.",
+             "- Nella v0.4 tutta la libreria usa il motore *Current*. I 250 preset precedenti erano bilanciati con",
+             "  quello classico: `measure_levels.py` misura la differenza di livello del wet (burst di rumore, i due",
+             "  motori) e la compensa preset per preset (`level_trims.json`, da −4,0 a +3,0 dB, media −0,6 dB).",
+             "- I preset nuovi della v0.4 usano molla, shimmer, delay al contrario, modi di cambio tempo, pendenze del",
+             "  decadimento, modi di freeze e morphing di IR. La colonna T60 riporta il decadimento della prima",
+             "  pendenza; T30/EDT misurano la curva intera.",
              "- Le colonne T30/EDT sotto sono misurate su questa build (impulso, solo wet, freeze disattivato per la",
              "  misura). Per i preset di delay, chorus e flanger senza coda riverberante le misure non sono",
              "  significative e sono omesse. Per le IR non esponenziali (gated, reverse, nonlinear, bloom) T30/EDT",
              "  descrivono la curva di Schroeder misurata, non un decadimento esponenziale.", "",
              f"**{len(presets)} preset** in {len(by_cat)} categorie (obiettivo della specifica: 250 preset originali).",
-             "Le voci che richiedono elaborazioni non ancora implementate (reverse delay, shimmer con pitch shift,",
-             "granulare, trasformazioni spettrali) arriveranno con quelle funzioni, non come imitazioni.", ""]
+             "Le voci che richiedono elaborazioni non ancora implementate (granulare, trasformazioni spettrali)",
+             "arriveranno con quelle funzioni, non come imitazioni.", ""]
     for cat in by_cat:
         lines += [f"## {cat} ({len(by_cat[cat])})", "", "| Preset | Descrizione | Uso | Algoritmo | T60 impostato | T30 misurato | EDT | Routing |",
                   "|---|---|---|---|---|---|---|---|"]
@@ -106,7 +112,7 @@ def main() -> None:
                 parts.append(prm["algorithm"])
             if convolution:
                 parts.append(("Hybrid" if prm["convMode"] == "Hybrid" else "Conv") + " · " + prm["convSource"]
-                             + (" (rev.)" if prm["convReverse"] else ""))
+                             + (f" > {prm['convSourceB']} {prm['convMorph']:.0f} %" if prm.get("convMorph", 0) > 0 else "") + (" (rev.)" if prm["convReverse"] else ""))
             alg = " + ".join(parts) if parts else "—"
             if algorithmic:
                 dec = f"{prm['decay']:.2f} s"

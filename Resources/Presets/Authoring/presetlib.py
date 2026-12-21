@@ -235,3 +235,29 @@ def damping(depth: float, freq: float = 2500.0, q: float = 1.0, sensitivity: flo
 
 def modeq(crossover: float = 300.0, low_depth: float = 100.0) -> dict:
     return {"modXover": crossover, "modLowDepth": low_depth}
+
+
+# --- v0.4: spring tank, IR morph, shimmer, decay slopes, freeze modes, reverse (docs/FDN_THEORY.md,
+# docs/CONVOLUTION_ENGINE.md, docs/MODULATION.md) ----------------------------------------------------
+def spring(decay: float = 2.2, echo: float = 42.0, tone: float = 4200.0, springs: int = 3, wash: float = 50.0, **node) -> dict:
+    return {**conv("Spring Tank", **node), "sprDecay": decay, "sprEcho": echo, "sprTone": tone, "sprCount": springs, "sprWash": wash}
+
+
+def morph(to: str, amount: float) -> dict:
+    return {"convSourceB": to, "convMorph": amount}
+
+
+def shimmer(amount: float, semitones: int = 12, tone: float = 7000.0) -> dict:
+    return {"shimAmount": amount, "shimPitch": semitones, "shimTone": tone}
+
+
+def slopes(second: tuple, third: tuple | None = None) -> dict:
+    """Further decay slopes as (time relative to the decay, level in dB relative to the first)."""
+    p = {"slopes": "Double" if third is None else "Triple", "slope2Time": second[0], "slope2Level": second[1]}
+    if third is not None:
+        p.update({"slope3Time": third[0], "slope3Level": third[1]})
+    return p
+
+
+def frozen(mode: str) -> dict:
+    return {"freeze": True, "freezeMode": mode}
