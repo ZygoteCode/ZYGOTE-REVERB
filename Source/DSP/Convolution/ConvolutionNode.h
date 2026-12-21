@@ -127,7 +127,10 @@ public:
     /** Any thread: true while the node may still read `p` (current, or its kernel still fading). */
     [[nodiscard]] bool isInUse (const PreparedConvolution* p) const noexcept;
 
-    void process (double inL, double inR, double& outL, double& outR) noexcept;
+    /** n <= kMaxBlock samples (in and out may be the same arrays). */
+    void process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept;
+    void process (double inL, double inR, double& outL, double& outR) noexcept { process (&inL, &inR, &outL, &outR, 1); }
+    static constexpr int kMaxBlock = 64;
 
     /** Gain bound gamma of the node for the stability analysis (docs/ROUTING.md). */
     [[nodiscard]] double gainBound() const noexcept;

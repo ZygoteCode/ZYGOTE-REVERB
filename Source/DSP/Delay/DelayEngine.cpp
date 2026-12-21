@@ -1,5 +1,6 @@
 #include "DSP/Delay/DelayEngine.h"
 
+#include "DSP/Core/FastMath.h"
 #include "DSP/Delay/FeedbackEq.h"
 
 namespace zygote::reverb
@@ -7,6 +8,10 @@ namespace zygote::reverb
 namespace
 {
     constexpr double kCrossfadeS = 0.040;
+    constexpr double kJumpS = 0.003;
+    constexpr double kHoldS = 0.150, kHoldFadeS = 0.015; // Hold: rest of the control, then a short fade
+    constexpr double kTapeInertiaS = 0.040;
+    constexpr double kReverseFadeS = 0.030;
     constexpr double kFreezeFadeS = 0.050;
     constexpr double kFreezeGain = 1.0 - 1.0e-6;
     constexpr double kDuckSpanDb = 12.0;
@@ -23,6 +28,7 @@ void DelayEngine::prepare (double sampleRate)
     {
         auto& k = ch[(std::size_t) c];
         k.line.prepare ((int) std::ceil (kMaxTimeS * fs) + 64);
+        k.backwards.prepare (fs, kMaxTimeS);
         k.diffuser.prepare (fs, 0.02);
         int delays[4];
         for (int s = 0; s < 4; ++s)
@@ -36,6 +42,8 @@ void DelayEngine::prepare (double sampleRate)
     flutter.setShape (LfoShape::Sine);
     xfadeStep = 1.0 / (kCrossfadeS * fs);
     freezeStep = 1.0 / (kFreezeFadeS * fs);
+    reverseStep = 1.0 / (kReverseFadeS * fs);
+    aTape = onePoleCoefficient (kTapeInertiaS, fs);
     for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &duckGain })
         s->setTimeConstant (0.020, fs);
     setSettings (settings);
@@ -50,13 +58,23 @@ void DelayEngine::reset() noexcept
         k.lowCut.reset();
         k.highCut.reset();
         k.diffuser.reset();
-        k.fbSample = 0.0;
+        k.speed = 0.0;
     }
     fbEq.reset();
     const double tl = std::clamp (settings.timeLeftS * fs, 1.0, kMaxTimeS * fs);
     const double tr = std::clamp ((settings.mode == DelayMode::Mono ? settings.timeLeftS : settings.timeRightS) * fs, 1.0, kMaxTimeS * fs);
     ch[0].readA = ch[0].readB = ch[0].glideTarget = tl;
     ch[1].readA = ch[1].readB = ch[1].glideTarget = tr;
+    lastTargets[0] = tl;
+    lastTargets[1] = tr;
+    settledFor = sinceRepeat = 0;
+    for (auto& k : ch)
+    {
+        k.backwards.setLength (k.readA);
+        k.backwards.reset();
+    }
+    reverseMix = settings.reverse ? 1.0 : 0.0;
+    reversing = settings.reverse;
     xfade = 1.0;
     freezeMix = settings.freeze ? 1.0 : 0.0;
     feedbackGain.snapToTarget();
@@ -105,14 +123,32 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
     {
         auto& k = ch[(std::size_t) c];
         k.glideTarget = targets[c];
-        if (s.timeChange == TimeChange::Crossfade && xfade >= 1.0 && std::abs (targets[c] - k.readA) > 0.5)
-        {
-            // Both channels start one shared crossfade towards their new read positions.
-            ch[0].readB = targets[0];
-            ch[1].readB = targets[1];
-            xfade = 0.0;
-        }
+        k.backwards.setLength (targets[c]);
     }
+    const bool moved = std::abs (targets[0] - ch[0].readA) > 0.5 || std::abs (targets[1] - ch[1].readA) > 0.5;
+    if (moved && xfade >= 1.0)
+    {
+        if (s.timeChange == TimeChange::Crossfade)
+            startCrossfade (kCrossfadeS);
+        else if (s.timeChange == TimeChange::Jump)
+            startCrossfade (kJumpS);
+        else if (s.timeChange == TimeChange::Hold && (targets[0] != lastTargets[0] || targets[1] != lastTargets[1]))
+            settledFor = 0; // still moving: process() counts the rest and waits for the repeat to end
+    }
+    lastTargets[0] = targets[0];
+    lastTargets[1] = targets[1];
+}
+
+void DelayEngine::startCrossfade (double seconds) noexcept
+{
+    // Both channels share one crossfade towards their new read positions.
+    for (auto& k : ch)
+    {
+        k.readB = k.glideTarget;
+        k.speed = 0.0;
+    }
+    xfadeStep = 1.0 / (seconds * fs);
+    xfade = 0.0;
 }
 
 double DelayEngine::saturate (double x, double drive) noexcept
@@ -129,6 +165,21 @@ double DelayEngine::readChannel (Channel& k, double modulation) noexcept
     if (settings.timeChange == TimeChange::Glide)
     {
         k.readA = k.glideTarget + aGlide * (k.readA - k.glideTarget);
+        return k.line.readHermite (std::clamp (k.readA + modulation, 1.0, maxRead));
+    }
+    if (settings.timeChange == TimeChange::Tape && xfade >= 1.0)
+    {
+        // The head heads for the new place at a speed proportional to the distance, limited to one
+        // octave down (0.5) and up (-1), and reaches that speed with inertia. The two time
+        // constants (160 and 40 ms) make the approach critically damped: no overshoot.
+        const double wanted = std::clamp ((k.glideTarget - k.readA) / (4.0 * kTapeInertiaS * fs), -1.0, 0.5);
+        k.speed = wanted + aTape * (k.speed - wanted);
+        k.readA += k.speed;
+        if (std::abs (k.glideTarget - k.readA) < 1.0e-4 && std::abs (k.speed) < 1.0e-6)
+        {
+            k.readA = k.glideTarget;
+            k.speed = 0.0;
+        }
         return k.line.readHermite (std::clamp (k.readA + modulation, 1.0, maxRead));
     }
     const double a = k.line.readHermite (std::clamp (k.readA + modulation, 1.0, maxRead));
@@ -150,6 +201,18 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     const double rL = readChannel (ch[0], modulation);
     const double rR = readChannel (ch[1], modulation);
 
+    if (settings.timeChange == TimeChange::Hold && xfade >= 1.0)
+    {
+        ++settledFor;
+        if (++sinceRepeat >= (int) ch[0].readA)
+        {
+            sinceRepeat = 0;
+            const bool moved = std::abs (ch[0].glideTarget - ch[0].readA) > 0.5 || std::abs (ch[1].glideTarget - ch[1].readA) > 0.5;
+            if (moved && settledFor >= (int) (kHoldS * fs))
+                startCrossfade (kHoldFadeS);
+        }
+    }
+
     // Multi-tap outputs (read-only taps, they do not feed back).
     double tapsL = 0.0, tapsR = 0.0;
     if (settings.mode == DelayMode::MultiTap)
@@ -161,7 +224,7 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
                 continue;
             const double posA = std::clamp (settings.tapTime[t] * ch[0].readA, 1.0, maxRead);
             double v = 0.5 * (ch[0].line.readHermite (posA) + ch[1].line.readHermite (posA));
-            if (settings.timeChange == TimeChange::Crossfade && xfade < 1.0)
+            if (settings.timeChange != TimeChange::Glide && xfade < 1.0)
             {
                 const double posB = std::clamp (settings.tapTime[t] * ch[0].readB, 1.0, maxRead);
                 const double vb = 0.5 * (ch[0].line.readHermite (posB) + ch[1].line.readHermite (posB));
@@ -203,21 +266,37 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     double xL = inL, xR = inR;
     if (settings.mode == DelayMode::Mono)
         xL = xR = 0.5 * (inL + inR);
-    ch[0].line.push (inGain * xL + fb * ((1.0 - kx) * fbOut[0] + kx * fbOut[1]));
-    ch[1].line.push (inGain * xR + fb * ((1.0 - kx) * fbOut[1] + kx * fbOut[0]));
+    const double w[2] = { inGain * xL + fb * ((1.0 - kx) * fbOut[0] + kx * fbOut[1]),
+                          inGain * xR + fb * ((1.0 - kx) * fbOut[1] + kx * fbOut[0]) };
+    ch[0].line.push (w[0]);
+    ch[1].line.push (w[1]);
+
+    // Reverse: the output plays what goes into the lines backwards, chunk by chunk. The loop itself
+    // keeps running forwards, so every repeat is heard reversed.
+    double heard[2] = { rL, rR };
+    const double reverseTarget = settings.reverse ? 1.0 : 0.0;
+    if (reverseMix != reverseTarget)
+        reverseMix = reverseMix < reverseTarget ? std::min (reverseTarget, reverseMix + reverseStep) : std::max (reverseTarget, reverseMix - reverseStep);
+    if (reverseMix > 0.0)
+        for (int c = 0; c < 2; ++c)
+            heard[c] += reverseMix * (ch[(std::size_t) c].backwards.process (w[c]) - heard[c]);
+    else if (reversing)
+        for (auto& k : ch)
+            k.backwards.reset(); // starts from silence the next time
+    reversing = reverseMix > 0.0;
 
     // Ducking of the output by the input level.
     double duck = 1.0;
     if (settings.duckRangeDb > 0.0)
     {
         const double env = duckDetector.process (std::max (std::abs (inL), std::abs (inR)));
-        duck = dbToAmplitude (-duckingGainReductionDb (amplitudeToDb (env), settings.duckThresholdDb, settings.duckRangeDb,
+        duck = fastDbToAmplitude (-duckingGainReductionDb (fastAmplitudeToDb (env), settings.duckThresholdDb, settings.duckRangeDb,
                                                        kDuckSpanDb, kDuckKneeDb));
     }
     duckGain.setTarget (duck);
     const double d = duckGain.next();
-    outL = d * (rL + tapsL);
-    outR = d * (rR + tapsR);
+    outL = d * (heard[0] + tapsL);
+    outR = d * (heard[1] + tapsR);
 }
 
 } // namespace zygote::reverb

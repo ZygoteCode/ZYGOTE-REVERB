@@ -1,5 +1,6 @@
 #include "DSP/Dynamics/SmartControls.h"
 
+#include "DSP/Core/FastMath.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/Smoothing.h"
 
@@ -12,11 +13,13 @@ namespace
 {
     constexpr double kDuckSpanDb = 12.0, kDuckKneeDb = 6.0;
     constexpr double kDeEssShareDb = -10.0; // high band share above which the feed counts as sibilant
+    constexpr double deEssShare = 0.31; // just below -10 dB as an amplitude ratio
     constexpr double kLowMidThresholdDb = 3.0;
     constexpr int kControlInterval = 16;
     constexpr double kTiny = 1.0e-20;
 
-    double levelDb (double x) noexcept { return 20.0 * std::log10 (std::max (x, 1.0e-6)); }
+    double levelDb (double x) noexcept { return fastAmplitudeToDb (x); }
+    double dampThresholdDb (const SmartSettings& s) noexcept { return 12.0 - 10.0 * clamp01 (s.dampSensitivity); }
     double coefficient (double seconds, double fs) noexcept { return onePoleCoefficient (std::max (seconds, 1.0e-5), fs); }
 } // namespace
 
@@ -92,6 +95,10 @@ void SmartProcessor::setSettings (const SmartSettings& s) noexcept
     aGuardRelease = coefficient (s.guardRecoveryS, fs);
     aDuckAtt = coefficient (s.duckAttackS, fs);
     aDuckRel = coefficient (s.duckReleaseS, fs);
+    // Below these the reductions are zero: the detectors skip the logarithms.
+    duckFloor = 0.999 * dbToAmplitude (s.duckThresholdDb - 0.5 * kDuckKneeDb);
+    lowMid.minimumShare = 0.999 * dbToPower (lowMid.referenceDb + kLowMidThresholdDb);
+    damp.minimumShare = 0.999 * dbToPower (damp.referenceDb + dampThresholdDb (s));
 }
 
 double SmartProcessor::guardGain (double xL, double xR) noexcept
@@ -105,13 +112,14 @@ double SmartProcessor::guardGain (double xL, double xR) noexcept
         return 1.0;
     }
     const double threshold = 12.0 - 9.0 * clamp01 (settings.guardSensitivity);
-    const double diff = (fastEnv > 1.0e-5) ? levelDb (fastEnv) - levelDb (std::max (slowEnv, 1.0e-6)) : 0.0;
-    const double target = settings.guardDb * std::clamp ((diff - threshold) / 6.0, 0.0, 1.0);
+    double target = 0.0;
+    if (fastEnv > 1.0e-5 && fastEnv > 1.4 * slowEnv) // the threshold is at least 3 dB
+        target = settings.guardDb * std::clamp ((levelDb (fastEnv) - levelDb (slowEnv) - threshold) / 6.0, 0.0, 1.0);
     guardGr = (target > guardGr) ? target : target + aGuardRelease * (guardGr - target); // instant attack, set recovery
     if (guardGr < 1.0e-3)
         guardGr = 0.0; // fully recovered: exactly transparent again
     activity.guardDb = std::max (activity.guardDb, (float) guardGr);
-    return dbToAmplitude (-guardGr);
+    return guardGr > 0.0 ? fastDbToAmplitude (-guardGr) : 1.0;
 }
 
 void SmartProcessor::deEss (double& l, double& r) noexcept
@@ -124,11 +132,15 @@ void SmartProcessor::deEss (double& l, double& r) noexcept
     const double full = 0.5 * (std::abs (l) + std::abs (r));
     envHigh = high + ((high > envHigh) ? aDeEssAtt : aDeEssRel) * (envHigh - high);
     envFull = full + ((full > envFull) ? aDeEssAtt : aDeEssRel) * (envFull - full);
-    const double share = 20.0 * std::log10 ((envHigh + kTiny) / (envFull + kTiny));
-    // Below -100 dBFS there is nothing to de-ess (and the share of two vanishing envelopes is meaningless).
-    deEssGr = (envFull > 1.0e-5) ? std::clamp (1.5 * (share - kDeEssShareDb), 0.0, settings.deEssDb) : 0.0;
+    // Below -100 dBFS there is nothing to de-ess (and the share of two vanishing envelopes is
+    // meaningless); below the threshold share the logarithm is not needed.
+    deEssGr = 0.0;
+    if (envFull > 1.0e-5 && envHigh > deEssShare * envFull)
+        deEssGr = std::clamp (1.5 * (2.0 * fastPowerRatioToDb ((envHigh + kTiny) / (envFull + kTiny)) - kDeEssShareDb), 0.0, settings.deEssDb);
+    if (deEssGr <= 0.0)
+        return; // the complementary split adds up to the input
     activity.deEssDb = std::max (activity.deEssDb, (float) deEssGr);
-    const double g = dbToAmplitude (-deEssGr);
+    const double g = fastDbToAmplitude (-deEssGr);
     l += (g - 1.0) * hl; // low + g high (complementary split)
     r += (g - 1.0) * hr;
 }
@@ -150,12 +162,12 @@ double SmartProcessor::duckGain (double dL, double dR) noexcept
         duckHoldLeft -= 1.0;
     else
         duckEnv = x + aDuckRel * (duckEnv - x);
-    const double gr = duckingGainReductionDb (levelDb (duckEnv), settings.duckThresholdDb, settings.duckRangeDb, kDuckSpanDb, kDuckKneeDb);
+    const double gr = duckEnv > duckFloor ? duckingGainReductionDb (levelDb (duckEnv), settings.duckThresholdDb, settings.duckRangeDb, kDuckSpanDb, kDuckKneeDb) : 0.0;
     duckGrSmoothed = gr + aDuckSmooth * (duckGrSmoothed - gr);
     if (duckGrSmoothed < 1.0e-3)
         duckGrSmoothed = 0.0; // released: exactly transparent again
     activity.duckDb = std::max (activity.duckDb, (float) duckGrSmoothed);
-    return dbToAmplitude (-duckGrSmoothed);
+    return duckGrSmoothed > 0.0 ? fastDbToAmplitude (-duckGrSmoothed) : 1.0;
 }
 
 double SmartProcessor::runBand (DynamicBand& b, double mono, double maxDb, double thresholdDb) noexcept
@@ -164,9 +176,9 @@ double SmartProcessor::runBand (DynamicBand& b, double mono, double maxDb, doubl
     b.bandPower = band * band + b.aPower * (b.bandPower - band * band);
     b.totalPower = mono * mono + b.aPower * (b.totalPower - mono * mono);
     double target = 0.0;
-    if (maxDb > 0.0 && b.totalPower > 1.0e-12)
+    if (maxDb > 0.0 && b.totalPower > 1.0e-12 && b.bandPower > b.minimumShare * b.totalPower)
     {
-        const double excess = 10.0 * std::log10 ((b.bandPower + kTiny) / b.totalPower) - b.referenceDb;
+        const double excess = fastPowerRatioToDb ((b.bandPower + kTiny) / b.totalPower) - b.referenceDb;
         target = std::clamp (excess - thresholdDb, 0.0, maxDb);
     }
     b.gr = target + ((target > b.gr) ? b.aAttack : b.aRelease) * (b.gr - target);
@@ -190,7 +202,7 @@ void SmartProcessor::processWet (double& l, double& r) noexcept
         double maxDb, threshold, freq, q;
     };
     const Job jobs[2] = { { &lowMid, settings.lowMidDb, kLowMidThresholdDb, std::clamp (settings.lowMidHz, 60.0, 2000.0), 1.0 },
-                          { &damp, settings.dampDepthDb, 12.0 - 10.0 * clamp01 (settings.dampSensitivity), std::clamp (settings.dampHz, 60.0, 0.45 * fs),
+                          { &damp, settings.dampDepthDb, dampThresholdDb (settings), std::clamp (settings.dampHz, 60.0, 0.45 * fs),
                             std::clamp (settings.dampQ, 0.3, 8.0) } };
     for (const auto& job : jobs)
     {

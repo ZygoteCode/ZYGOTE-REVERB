@@ -1,7 +1,7 @@
 // zygote_reverb_perf - CPU cost of the engine (docs/MEASUREMENTS.md section 5).
 // Prints, per configuration and sample rate, the processing time as a percentage of real time
 // for one core (stereo, 512-sample blocks, 20 s of noise; robust estimate: per-block times, median
-// over the 4096-sample cycles for each position in the cycle, averaged), then the cost of the
+// over the cycles of the longest partition for each position in the cycle, averaged), then the cost of the
 // convolution node per IR length and layout, and the distribution of per-block processing times
 // (mean, 99.9th percentile, maximum) to show whether long IRs cause CPU spikes.
 //
@@ -79,13 +79,13 @@ std::vector<double> blockTimes (const EngineSettings& settings, const PreparedCo
     return times;
 }
 
-/** Robust load: for each position in the 4096-sample cycle, the median block time over all cycles;
+/** Robust load: for each position in the 32768-sample cycle (the longest partition at any rate), the median block time over all cycles;
     returns {mean of those medians, worst of them} in seconds. Insensitive to bursts of other
     processes (a burst must hit the same position in most cycles to move a median). */
 std::pair<double, double> robustBlockTime (const std::vector<double>& t, int block)
 {
-    const int perCycle = std::max (1, 4096 / block);
-    const std::size_t skip = std::min (t.size() / 4, (std::size_t) perCycle * 8); // warm-up
+    const int perCycle = std::max (1, 32768 / block);
+    const std::size_t skip = std::min (t.size() / 4, (std::size_t) perCycle); // warm-up
     double sum = 0.0, worst = 0.0;
     for (int pos = 0; pos < perCycle; ++pos)
     {
@@ -127,7 +127,7 @@ void convolutionTables()
         std::printf ("\n");
     }
 
-    // Raw maxima include operating-system noise; the per-position median (median over all 4096-sample
+    // Raw maxima include operating-system noise; the per-position median (median over all 32768-sample
     // cycles of the block at each position in the cycle) shows the deterministic load pattern.
     std::printf ("\n| Per-block time, 10 s stereo IR, 48 kHz | block | mean | worst cycle position (median) | 99.9 %% | max (incl. OS noise) |\n|---|---|---|---|---|---|\n");
     for (int block : { 32, 64, 512 })

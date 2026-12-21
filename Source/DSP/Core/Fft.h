@@ -5,24 +5,33 @@
 
 namespace zygote::reverb
 {
-/** Radix-2 complex FFT, iterative decimation in time, in place. Twiddle factors and the bit-reversal
-    permutation are tabulated in prepare() (the only allocation); forward/inverse are
-    allocation-free. Convention: forward X[k] = sum x[n] e^{-2 pi i k n / N}; inverse is unscaled
-    (the caller applies 1/N). Sizes 2^1 .. 2^20. */
+/** Radix-2 complex FFT, iterative decimation in time, in place. Twiddle factors (contiguous per
+    stage) and the bit-reversal permutation are tabulated in prepare() (the only allocation);
+    forward/inverse are allocation-free. Convention: forward X[k] = sum x[n] e^{-2 pi i k n / N};
+    inverse is unscaled (the caller applies 1/N). Sizes 2^1 .. 2^20. The single-precision version
+    runs on the vector kernels (Core/VectorKernels.h). */
 template <typename T>
 class ComplexFft
 {
 public:
     void prepare (int log2Size);
-    void forward (std::complex<T>* data) const noexcept { transform (data, false); }
-    void inverse (std::complex<T>* data) const noexcept { transform (data, true); }
+    void forward (std::complex<T>* data) const noexcept;
+    void inverse (std::complex<T>* data) const noexcept;
     [[nodiscard]] int size() const noexcept { return n; }
 
 private:
-    void transform (std::complex<T>* data, bool inverse) const noexcept;
+    template <typename> friend class RealFft;
+    friend class SlicedRealFft;
+
+    /** The stages are done two at a time (radix 4) with a single one at the end for odd powers of
+        two. A pass starting at half-size `half` has units() equal parts; run [begin, end) of them,
+        then go on with next (half). */
+    void pass (std::complex<T>* data, int half, int begin, int end) const noexcept;
+    [[nodiscard]] int units (int half) const noexcept { return 2 * half < n ? n / 4 : n / 2; }
+    [[nodiscard]] int next (int half) const noexcept { return 2 * half < n ? 4 * half : 2 * half; }
 
     int n = 0;
-    std::vector<std::complex<T>> twiddles; // e^{-2 pi i k / n}, k < n / 2
+    std::vector<std::complex<T>> twiddles; // stage with half-size h: e^{-pi i j / h}, j < h, at offset h - 1
     std::vector<int> bitReverse;
 };
 
@@ -47,10 +56,49 @@ public:
     [[nodiscard]] int numBins() const noexcept { return n / 2 + 1; }
 
 private:
+    friend class SlicedRealFft;
+
+    void split (const std::complex<T>* z, std::complex<T>* out, int begin, int end) const noexcept;
+    void merge (const std::complex<T>* in, std::complex<T>* z, int begin, int end) const noexcept;
+
     int n = 0;
     ComplexFft<T> half;
-    std::vector<std::complex<T>> splitTwiddles; // W^k, k = 0 .. N/2
+    std::vector<std::complex<T>> splitTwiddles; // -i W^k / 2, k = 0 .. N/2
     std::vector<std::complex<T>> work;          // N/2 complex scratch
+};
+
+/** One transform of a RealFft<float> done in small steps, for long partitions on the audio thread:
+    begin...() stores the task, every advance() does a bounded amount of work. Same arithmetic, hence
+    the same result as the direct calls. Uses the tables of `plan`, which must outlive it. */
+class SlicedRealFft
+{
+public:
+    void prepare (const RealFft<float>& plan);
+
+    /** The N samples in[(start + i) & mask], i < N, into N/2 + 1 bins. The input must stay in the
+        ring until the first quarter of the work is done. */
+    void beginForward (const float* in, int mask, int start, std::complex<float>* out) noexcept;
+    /** N/2 + 1 bins into the second half of the N real samples (the valid half of overlap-save). */
+    void beginInverse (const std::complex<float>* in, float* secondHalf) noexcept;
+    /** Work units of a whole transform (one unit is about one radix-4 butterfly). */
+    [[nodiscard]] int workUnits() const noexcept;
+    /** Does up to `units` of work. True once the transform is complete (also when idle). */
+    bool advance (int units) noexcept;
+    [[nodiscard]] bool isBusy() const noexcept { return phase != Phase::Idle; }
+
+private:
+    enum class Phase { Idle, Load, Passes, Store };
+
+    const RealFft<float>* plan = nullptr;
+    std::vector<std::complex<float>> work;
+    Phase phase = Phase::Idle;
+    bool inverse = false;
+    const float* ring = nullptr;
+    int ringMask = 0, ringStart = 0;
+    const std::complex<float>* bins = nullptr;
+    std::complex<float>* outBins = nullptr;
+    float* outSamples = nullptr;
+    int position = 0, halfSize = 1;
 };
 
 extern template class ComplexFft<float>;

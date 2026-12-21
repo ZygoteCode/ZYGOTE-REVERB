@@ -1,30 +1,43 @@
 #include "DSP/Convolution/ConvolutionEngine.h"
 
+#include "DSP/Core/VectorKernels.h"
+
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace zygote::reverb
 {
 namespace
 {
     constexpr double kFadeS = 0.050;
+    constexpr int kEverything = std::numeric_limits<int>::max();
+
+    float* asFloats (std::complex<float>* p) noexcept { return reinterpret_cast<float*> (p); }
+    const float* asFloats (const std::complex<float>* p) noexcept { return reinterpret_cast<const float*> (p); }
 } // namespace
 
 void ConvolutionEngine::prepare (double sampleRate)
 {
+    kernels = &vectorKernels();
+    plan = ConvolutionPlan::forRate (sampleRate);
     maxLength = ConvolutionPlan::maxIrSamples (sampleRate);
     for (int s = 0; s < kSegments; ++s)
     {
         auto& sh = shared[(std::size_t) s];
-        sh.block = ConvolutionPlan::kBlock[s];
-        sh.capacity = std::max (1, ConvolutionPlan::maxPartitions (s, maxLength));
+        sh.block = plan.block[(std::size_t) s];
+        sh.ticks = sh.block / kTick;
+        sh.capacity = std::max (1, plan.partitions (s, maxLength));
         sh.fft.prepare ((int) std::lround (std::log2 (2.0 * sh.block)));
-        sh.frame.assign ((std::size_t) (2 * sh.block), 0.0f);
+        if (ConvolutionPlan::kSpread[s])
+            sh.forward.prepare (sh.fft);
         for (auto& f : sh.fdl)
             f.assign ((std::size_t) sh.capacity * (std::size_t) (sh.block + 1), {});
         for (auto& slot : slots)
         {
             auto& seg = slot.seg[(std::size_t) s];
+            if (ConvolutionPlan::kSpread[s])
+                seg.inverse.prepare (sh.fft);
             for (int c = 0; c < 2; ++c)
             {
                 seg.acc[(std::size_t) c].assign ((std::size_t) (sh.block + 1), {});
@@ -33,8 +46,13 @@ void ConvolutionEngine::prepare (double sampleRate)
             }
         }
     }
+    // The input windows are read in slices during the first ticks after a boundary: twice the
+    // longest window keeps their samples in the ring that long.
+    const int size = 4 * plan.block[kSegments - 1];
+    historyMask = size - 1;
     for (auto& h : history)
-        h.assign ((std::size_t) kHistory, 0.0f);
+        h.assign ((std::size_t) size, 0.0f);
+    frame.assign ((std::size_t) (2 * plan.block[0]), 0.0f);
     fadeStep = 1.0 / (kFadeS * sampleRate);
     // Kernels are built for one sample rate: a (re)prepared engine starts without one.
     for (int i = 0; i < 2; ++i)
@@ -53,13 +71,11 @@ void ConvolutionEngine::clearSlot (Slot& slot) noexcept
     {
         for (int c = 0; c < 2; ++c)
         {
-            std::fill (seg.acc[(std::size_t) c].begin(), seg.acc[(std::size_t) c].end(), std::complex<float> {});
             std::fill (seg.current[(std::size_t) c].begin(), seg.current[(std::size_t) c].end(), 0.0f);
             std::fill (seg.pending[(std::size_t) c].begin(), seg.pending[(std::size_t) c].end(), 0.0f);
         }
         seg.jobItem = seg.jobItems = 0;
         seg.jobActive = false;
-        seg.leftDone = false;
         seg.boundaries = 0;
     }
 }
@@ -69,17 +85,17 @@ void ConvolutionEngine::resetState() noexcept
     for (auto& sh : shared)
     {
         sh.fdlHead = 0;
-        sh.counter = 0;
+        sh.tick = 0;
         sh.valid = 0;
         sh.windowEnd = 0;
-        sh.fftPending = 0;
+        sh.fed = false;
     }
     for (auto& h : history)
         std::fill (h.begin(), h.end(), 0.0f);
     historyPos = 0;
-    for (auto& h : head)
-        h.fill (0.0f);
-    headPos = 0;
+    for (auto& l : line)
+        l.fill (0.0f);
+    tickPos = 0;
     for (auto& slot : slots)
         clearSlot (slot);
     inputSeen = false;
@@ -103,7 +119,7 @@ void ConvolutionEngine::reset() noexcept
 
 void ConvolutionEngine::setKernel (const ConvolutionKernel* kernel) noexcept
 {
-    if (kernel == getKernel())
+    if (kernel == getKernel() || (kernel != nullptr && ! (kernel->plan == plan)))
         return;
     const bool idle = slots[(std::size_t) active].kernel == nullptr && incoming < 0;
     if (idle || ! inputSeen)
@@ -146,243 +162,253 @@ bool ConvolutionEngine::isInUse (const ConvolutionKernel* kernel) const noexcept
     return kernel != nullptr && (slotKernel[0].load() == kernel || slotKernel[1].load() == kernel);
 }
 
+int ConvolutionEngine::partitionsOf (const Slot& slot, int s) const noexcept
+{
+    // A kernel longer than this engine's capacity is cut at the capacity (never read past the FDL).
+    return slot.kernel == nullptr ? 0 : std::min (slot.kernel->partitions[(std::size_t) s], shared[(std::size_t) s].capacity);
+}
+
 bool ConvolutionEngine::isWarm (const Slot& slot) const noexcept
 {
-    if (slot.kernel == nullptr)
-        return true; // silence needs no warm-up
     // Segment 0 is valid after its first boundary; spread segments after their second (the job
-    // started at the first one is installed at the second). Unused segments are always valid.
+    // started at the first one is installed at the second). Unused segments, and a null kernel
+    // (silence), need no warm-up.
     for (int s = 0; s < kSegments; ++s)
-    {
-        if (slot.kernel->partitions[(std::size_t) s] == 0)
-            continue;
-        const int needed = ConvolutionPlan::kSpread[s] ? 2 : 1;
-        if (slot.seg[(std::size_t) s].boundaries < needed)
+        if (partitionsOf (slot, s) > 0 && slot.seg[(std::size_t) s].boundaries < (ConvolutionPlan::kSpread[s] ? 2 : 1))
             return false;
-    }
     return true;
 }
 
-void ConvolutionEngine::slotOutput (const Slot& slot, double& outL, double& outR) const noexcept
+void ConvolutionEngine::slotOutput (const Slot& slot, double* outL, double* outR, int n) const noexcept
 {
-    double y[2] = { 0.0, 0.0 };
+    double* const out[2] = { outL, outR };
+    std::fill (outL, outL + n, 0.0);
+    std::fill (outR, outR + n, 0.0);
     if (slot.kernel == nullptr)
-    {
-        outL = outR = 0.0;
         return;
-    }
     for (const auto& path : slot.kernel->paths)
     {
-        const float* x = head[(std::size_t) path.input].data() + headPos;
-        const float* h = path.head.data();
-        double acc = 0.0;
-        for (int m = 0; m < kHead; ++m)
-            acc += (double) h[m] * (double) x[m];
-        y[path.output] += acc;
+        const float* x = line[(std::size_t) path.input].data() + tickPos;
+        double* y = out[path.output];
+        for (int i = 0; i < n; ++i)
+            y[i] += kernels->dotProduct (path.headReversed.data(), x + i, kHead);
     }
     for (int s = 0; s < kSegments; ++s)
     {
-        const int i = shared[(std::size_t) s].counter;
-        y[0] += slot.seg[(std::size_t) s].current[0][(std::size_t) i];
-        y[1] += slot.seg[(std::size_t) s].current[1][(std::size_t) i];
+        if (partitionsOf (slot, s) == 0)
+            continue;
+        const int at = shared[(std::size_t) s].tick * kTick + tickPos;
+        for (int c = 0; c < 2; ++c)
+        {
+            const float* x = slot.seg[(std::size_t) s].current[(std::size_t) c].data() + at;
+            for (int i = 0; i < n; ++i)
+                out[c][i] += x[i];
+        }
     }
-    outL = y[0];
-    outR = y[1];
 }
 
-void ConvolutionEngine::macItem (Slot& slot, int s, int item) noexcept
+void ConvolutionEngine::multiplyAdd (Slot& slot, int s, int partition, int path, int firstBin, int bins) noexcept
 {
     const auto& sh = shared[(std::size_t) s];
-    const int numPaths = (int) slot.kernel->paths.size();
-    const int k = item / numPaths;           // partition
-    if (k >= sh.valid)
-        return;                              // input older than the last reset: zero
-    const auto& path = slot.kernel->paths[(std::size_t) (item % numPaths)];
-    const int B1 = sh.block + 1;
-    const int ring = (sh.fdlHead - k + sh.capacity) % sh.capacity;
-    const float* x = reinterpret_cast<const float*> (sh.fdl[(std::size_t) path.input].data() + (std::size_t) ring * (std::size_t) B1);
-    const float* h = reinterpret_cast<const float*> (path.spectra[(std::size_t) s].data() + (std::size_t) k * (std::size_t) B1);
-    float* a = reinterpret_cast<float*> (slot.seg[(std::size_t) s].acc[(std::size_t) path.output].data());
-    for (int b = 0; b < B1; ++b)
+    if (partition >= sh.valid)
+        return; // input older than the last reset: zero
+    const auto& p = slot.kernel->paths[(std::size_t) path];
+    const auto B1 = (std::size_t) (sh.block + 1);
+    const auto ring = (std::size_t) ((sh.fdlHead - partition + sh.capacity) % sh.capacity);
+    kernels->complexMultiplyAdd (asFloats (slot.seg[(std::size_t) s].acc[(std::size_t) p.output].data() + firstBin),
+                                 asFloats (sh.fdl[(std::size_t) p.input].data() + ring * B1 + firstBin),
+                                 asFloats (p.spectra[(std::size_t) s].data() + (std::size_t) partition * B1 + firstBin), bins);
+}
+
+void ConvolutionEngine::runItems (Slot& slot, int s, int until) noexcept
+{
+    // Items run slice by slice of the spectra, over all partitions and paths in each slice, so the
+    // accumulator slice stays in the first-level cache.
+    auto& seg = slot.seg[(std::size_t) s];
+    const int B1 = shared[(std::size_t) s].block + 1, paths = (int) slot.kernel->paths.size();
+    const int perSlice = partitionsOf (slot, s) * paths;
+    for (; seg.jobItem < until; ++seg.jobItem)
     {
-        const float xr = x[2 * b], xi = x[2 * b + 1], hr = h[2 * b], hi = h[2 * b + 1];
-        a[2 * b] += xr * hr - xi * hi;
-        a[2 * b + 1] += xr * hi + xi * hr;
+        const int slice = seg.jobItem / perSlice, item = seg.jobItem % perSlice;
+        const int first = slice * kBinsPerItem, bins = std::min (kBinsPerItem, B1 - first);
+        if (item == 0)
+            for (auto& a : seg.acc)
+                std::fill (a.begin() + first, a.begin() + first + bins, std::complex<float> {});
+        multiplyAdd (slot, s, item / paths, item % paths, first, bins);
     }
 }
 
-void ConvolutionEngine::finishChannel (Slot& slot, int s, int c, std::array<std::vector<float>, 2>& destination) noexcept
+void ConvolutionEngine::shortSegment() noexcept
 {
-    auto& sh = shared[(std::size_t) s];
-    auto& seg = slot.seg[(std::size_t) s];
-    const int B = sh.block;
-    sh.fft.inverse (seg.acc[(std::size_t) c].data(), sh.frame.data());
-    std::copy (sh.frame.begin() + B, sh.frame.end(), destination[(std::size_t) c].begin()); // valid half (overlap-save)
-    std::fill (seg.acc[(std::size_t) c].begin(), seg.acc[(std::size_t) c].end(), std::complex<float> {});
-}
-
-void ConvolutionEngine::inputFft (int s, int c, int windowEnd) noexcept
-{
-    auto& sh = shared[(std::size_t) s];
+    auto& sh = shared[0];
     const int B = sh.block, B1 = B + 1;
-    const int start = windowEnd - 2 * B + 1; // the last 2B samples up to the boundary sample
-    for (int i = 0; i < 2 * B; ++i)
-        sh.frame[(std::size_t) i] = history[(std::size_t) c][(std::size_t) ((start + i) & (kHistory - 1))];
-    sh.fft.forward (sh.frame.data(), sh.fdl[(std::size_t) c].data() + (std::size_t) sh.fdlHead * (std::size_t) B1);
+    sh.fdlHead = (sh.fdlHead + 1) % sh.capacity;
+    const int start = historyPos - 2 * B + 1; // the last 2B samples
+    for (int c = 0; c < 2; ++c)
+    {
+        for (int i = 0; i < 2 * B; ++i)
+            frame[(std::size_t) i] = history[(std::size_t) c][(std::size_t) ((start + i) & historyMask)];
+        sh.fft.forward (frame.data(), sh.fdl[(std::size_t) c].data() + (std::size_t) sh.fdlHead * (std::size_t) B1);
+    }
+    sh.valid = std::min (sh.valid + 1, sh.capacity);
+    for (auto& slot : slots)
+    {
+        const int partitions = partitionsOf (slot, 0);
+        if (partitions == 0)
+            continue;
+        auto& seg = slot.seg[0];
+        seg.jobItem = 0;
+        runItems (slot, 0, partitions * (int) slot.kernel->paths.size()); // one slice: B + 1 < kBinsPerItem
+        for (int c = 0; c < 2; ++c)
+        {
+            sh.fft.inverse (seg.acc[(std::size_t) c].data(), frame.data());
+            std::copy (frame.begin() + B, frame.end(), seg.current[(std::size_t) c].begin()); // valid half (overlap-save)
+        }
+        ++seg.boundaries;
+    }
 }
 
 void ConvolutionEngine::boundary (int s) noexcept
 {
     auto& sh = shared[(std::size_t) s];
     sh.fdlHead = (sh.fdlHead + 1) % sh.capacity;
-    if (! ConvolutionPlan::kSpread[s])
-    {
-        inputFft (s, 0, historyPos);
-        inputFft (s, 1, historyPos);
-        sh.valid = std::min (sh.valid + 1, sh.capacity);
-    }
-    else
-    {
-        sh.windowEnd = historyPos; // the input FFTs follow at B/32 and 2B/32
-        sh.fftPending = 2;
-    }
-
+    sh.windowEnd = historyPos;
+    sh.fed = true;
     for (auto& slot : slots)
     {
-        if (slot.kernel == nullptr || slot.kernel->partitions[(std::size_t) s] == 0)
+        const int partitions = partitionsOf (slot, s);
+        if (partitions == 0)
             continue;
+        // The block computed during the last period becomes audible; a new job starts.
         auto& seg = slot.seg[(std::size_t) s];
-        // A kernel longer than this engine's capacity is cut at the capacity (never read past the FDL).
-        const int items = std::min (slot.kernel->partitions[(std::size_t) s], sh.capacity) * (int) slot.kernel->paths.size();
-        if (! ConvolutionPlan::kSpread[s])
-        {
-            for (int m = 0; m < items; ++m)
-                macItem (slot, s, m);
-            finishChannel (slot, s, 0, seg.current);
-            finishChannel (slot, s, 1, seg.current);
-        }
-        else
-        {
-            // The block computed during the last period becomes audible; a new job starts.
-            std::swap (seg.current, seg.pending);
-            seg.jobActive = true;
-            seg.leftDone = false;
-            seg.jobItem = 0;
-            seg.jobItems = items;
-        }
+        std::swap (seg.current, seg.pending);
+        seg.jobActive = true;
+        seg.jobItem = 0;
+        seg.jobItems = partitions * (int) slot.kernel->paths.size() * ((sh.block + 1 + kBinsPerItem - 1) / kBinsPerItem);
         ++seg.boundaries;
     }
 }
 
-void ConvolutionEngine::process (double inL, double inR, double& outL, double& outR) noexcept
+void ConvolutionEngine::spreadWork (int s) noexcept
 {
+    auto& sh = shared[(std::size_t) s];
+    if (! sh.fed)
+        return;
+    const int S = sh.slice(), t = sh.tick;
+    const int units = (sh.forward.workUnits() + S - 1) / S;
+    if (t < 2 * S)
+    {
+        // Input FFTs of the window that ended at the boundary: left, then right.
+        const int c = t / S;
+        if (t % S == 0)
+            sh.forward.beginForward (history[(std::size_t) c].data(), historyMask, sh.windowEnd - 2 * sh.block + 1,
+                                     sh.fdl[(std::size_t) c].data() + (std::size_t) sh.fdlHead * (std::size_t) (sh.block + 1));
+        sh.forward.advance (t % S == S - 1 ? kEverything : units);
+        if (t == 2 * S - 1)
+            sh.valid = std::min (sh.valid + 1, sh.capacity);
+        return;
+    }
+    const int macTicks = sh.ticks - 4 * S;
+    for (auto& slot : slots)
+    {
+        auto& seg = slot.seg[(std::size_t) s];
+        if (slot.kernel == nullptr || ! seg.jobActive)
+            continue;
+        if (t < sh.ticks - 2 * S)
+        {
+            runItems (slot, s, (int) ((long long) seg.jobItems * (t - 2 * S + 1) / macTicks));
+            continue;
+        }
+        const int c = (t - (sh.ticks - 2 * S)) / S, step = (t - (sh.ticks - 2 * S)) % S;
+        if (step == 0)
+            seg.inverse.beginInverse (seg.acc[(std::size_t) c].data(), seg.pending[(std::size_t) c].data());
+        seg.inverse.advance (step == S - 1 ? kEverything : units);
+        if (t == sh.ticks - 1)
+            seg.jobActive = false;
+    }
+}
+
+void ConvolutionEngine::tick() noexcept
+{
+    tickPos = 0;
+    for (auto& l : line)
+        std::copy (l.begin() + kTick, l.begin() + kTick + kHead - 1, l.begin());
+    shortSegment();
+    for (int s = 1; s < kSegments; ++s)
+    {
+        auto& sh = shared[(std::size_t) s];
+        if (++sh.tick == sh.ticks)
+        {
+            sh.tick = 0;
+            boundary (s);
+        }
+        spreadWork (s);
+    }
+    if (incoming >= 0 && ! fading && isWarm (slots[(std::size_t) incoming]))
+        fading = true;
+}
+
+void ConvolutionEngine::process (const double* inL, const double* inR, double* outL, double* outR, int numSamples) noexcept
+{
+    const double* const in[2] = { inL, inR };
     if (slots[(std::size_t) active].kernel == nullptr && incoming < 0)
     {
         // Idle: no kernel, no work. A kernel installed later starts from a cleared state.
-        outL = outR = 0.0;
-        inputSeen = inputSeen || inL != 0.0 || inR != 0.0;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            inputSeen = inputSeen || inL[i] != 0.0 || inR[i] != 0.0;
+            outL[i] = outR[i] = 0.0;
+        }
         return;
     }
-
-    // 1. Input histories (circular for the FFT windows, mirrored for the head FIR).
-    historyPos = (historyPos + 1) & (kHistory - 1);
-    history[0][(std::size_t) historyPos] = (float) inL;
-    history[1][(std::size_t) historyPos] = (float) inR;
-    headPos = (headPos + kHead - 1) % kHead;
-    head[0][(std::size_t) headPos] = head[0][(std::size_t) (headPos + kHead)] = (float) inL;
-    head[1][(std::size_t) headPos] = head[1][(std::size_t) (headPos + kHead)] = (float) inR;
-    inputSeen = inputSeen || inL != 0.0 || inR != 0.0;
-
-    // 2. Output of the audible slot(s).
-    outL = outR = 0.0;
-    auto& act = slots[(std::size_t) active];
-    slotOutput (act, outL, outR);
-    if (incoming >= 0 && fading)
+    for (int done = 0; done < numSamples;)
     {
-        double nl = 0.0, nr = 0.0;
-        slotOutput (slots[(std::size_t) incoming], nl, nr);
-        outL += fade * (nl - outL);
-        outR += fade * (nr - outR);
-    }
-    if (startGain < 1.0)
-    {
-        outL *= startGain;
-        outR *= startGain;
-        startGain = std::min (1.0, startGain + fadeStep);
-    }
-
-    // 3. Spread segments: input FFTs, multiply-accumulate items and output IFFTs at separate instants.
-    for (int s = 0; s < kSegments; ++s)
-    {
-        if (! ConvolutionPlan::kSpread[s])
-            continue;
-        auto& sh = shared[(std::size_t) s];
-        const int B = sh.block, position = sh.counter;
-        if (sh.fftPending == 2 && position >= B / 32)
+        const int n = std::min (numSamples - done, kTick - tickPos);
+        for (int c = 0; c < 2; ++c)
         {
-            inputFft (s, 0, sh.windowEnd);
-            sh.fftPending = 1;
-        }
-        else if (sh.fftPending == 1 && position >= 2 * B / 32)
-        {
-            inputFft (s, 1, sh.windowEnd);
-            sh.fftPending = 0;
-            sh.valid = std::min (sh.valid + 1, sh.capacity);
-        }
-        if (sh.fftPending != 0)
-            continue; // the newest partition is not ready yet: no item runs before it
-        const int macStart = 3 * B / 32, macSpan = 26 * B / 32, leftAt = 30 * B / 32, rightAt = 31 * B / 32;
-        for (auto& slot : slots)
-        {
-            auto& seg = slot.seg[(std::size_t) s];
-            if (slot.kernel == nullptr || ! seg.jobActive)
-                continue;
-            const long long M = std::max (1, seg.jobItems);
-            while (seg.jobItem < seg.jobItems && macStart + ((long long) seg.jobItem * macSpan) / M <= position)
-                macItem (slot, s, seg.jobItem++);
-            if (! seg.leftDone && position >= leftAt)
+            const double* x = in[c] + done;
+            float* l = line[(std::size_t) c].data() + (kHead - 1) + tickPos;
+            auto& h = history[(std::size_t) c];
+            for (int i = 0; i < n; ++i)
             {
-                while (seg.jobItem < seg.jobItems)
-                    macItem (slot, s, seg.jobItem++);
-                finishChannel (slot, s, 0, seg.pending);
-                seg.leftDone = true;
-            }
-            else if (seg.leftDone && position >= rightAt)
-            {
-                finishChannel (slot, s, 1, seg.pending);
-                seg.jobActive = false;
+                l[i] = (float) x[i];
+                h[(std::size_t) ((historyPos + 1 + i) & historyMask)] = l[i];
+                inputSeen = inputSeen || x[i] != 0.0;
             }
         }
-    }
-
-    // 4. Block boundaries.
-    for (int s = 0; s < kSegments; ++s)
-    {
-        auto& sh = shared[(std::size_t) s];
-        if (++sh.counter == sh.block)
+        double* const oL = outL + done;
+        double* const oR = outR + done;
+        slotOutput (slots[(std::size_t) active], oL, oR, n);
+        if (incoming >= 0 && fading)
         {
-            sh.counter = 0;
-            boundary (s);
-        }
-    }
-
-    // 5. Kernel switch: warm-up of the incoming slot, then a 50 ms crossfade.
-    if (incoming >= 0)
-    {
-        if (! fading && isWarm (slots[(std::size_t) incoming]))
-            fading = true;
-        if (fading)
-        {
-            fade = std::min (1.0, fade + fadeStep);
+            double nl[kTick], nr[kTick];
+            slotOutput (slots[(std::size_t) incoming], nl, nr, n);
+            for (int i = 0; i < n; ++i)
+            {
+                oL[i] = fade < 1.0 ? oL[i] + fade * (nl[i] - oL[i]) : nl[i];
+                oR[i] = fade < 1.0 ? oR[i] + fade * (nr[i] - oR[i]) : nr[i];
+                fade = std::min (1.0, fade + fadeStep);
+            }
             if (fade >= 1.0)
             {
-                act.kernel = nullptr;
+                slots[(std::size_t) active].kernel = nullptr;
                 slotKernel[active].store (nullptr);
                 active = incoming;
                 incoming = -1;
                 fading = false;
             }
         }
+        for (int i = 0; i < n && startGain < 1.0; ++i)
+        {
+            oL[i] *= startGain;
+            oR[i] *= startGain;
+            startGain = std::min (1.0, startGain + fadeStep);
+        }
+        historyPos = (historyPos + n) & historyMask;
+        tickPos += n;
+        done += n;
+        if (tickPos == kTick)
+            tick();
     }
 }
 

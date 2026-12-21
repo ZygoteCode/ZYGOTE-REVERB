@@ -53,26 +53,103 @@ std::vector<double> randomSignal (int n, unsigned seed)
 
 TEST_CASE ("Partition plan covers every tap exactly once", "[convolution]")
 {
-    for (int length : { 1, 63, 64, 65, 1023, 1024, 1025, 8191, 8192, 8193, 100000, ConvolutionPlan::kMaxIrSamples })
+    const double fs = GENERATE (44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0);
+    const auto plan = ConvolutionPlan::forRate (fs);
+    for (int length : { 1, 63, 64, 65, 1023, 1024, 1025, 8191, 8192, 8193, 16384, 16385, 65536, 65537, 100000, ConvolutionPlan::kMaxIrSamples })
     {
         int covered = std::min (length, ConvolutionPlan::kHeadTaps);
         for (int s = 0; s < ConvolutionPlan::kNumSegments; ++s)
         {
-            const int p = ConvolutionPlan::partitions (s, length);
-            const int begin = ConvolutionPlan::kOffset[s];
-            const int end = (s < ConvolutionPlan::kNumSegments - 1) ? std::min (length, ConvolutionPlan::kEnd[s]) : length;
+            const int p = plan.partitions (s, length), block = plan.block[(std::size_t) s];
+            const int begin = plan.offset[(std::size_t) s], end = std::min (length, plan.end (s));
             if (p > 0)
             {
-                REQUIRE (begin >= ConvolutionPlan::kBlock[s]);                    // zero latency
+                REQUIRE (begin >= block);                    // zero latency
                 if (ConvolutionPlan::kSpread[s])
-                    REQUIRE (begin >= 2 * ConvolutionPlan::kBlock[s]);            // one block of slack to spread work
+                    REQUIRE (begin >= 2 * block);            // one block of slack to spread work
                 covered += end - begin;
-                REQUIRE (p * ConvolutionPlan::kBlock[s] >= end - begin);
+                REQUIRE (p * block >= end - begin);
             }
         }
         REQUIRE (covered == length);
     }
-    REQUIRE (ConvolutionPlan::maxPartitions (2, 480000) == (480000 - 8192 + 4095) / 4096);
+    // A 10 s IR needs a similar number of partitions at every rate.
+    int total = 0;
+    for (int s = 2; s < ConvolutionPlan::kNumSegments; ++s)
+        total += plan.partitions (s, ConvolutionPlan::maxIrSamples (fs));
+    REQUIRE (total <= 72);
+}
+
+TEST_CASE ("Long partitions: exact at high sample rates, for any block size", "[convolution]")
+{
+    // A few impulses through a long kernel: the output is the sum of the shifted kernels.
+    const double fs = GENERATE (48000.0, 96000.0, 192000.0);
+    const int length = 150000;
+    const auto h = randomIr (length, 77u), g = randomIr (length, 78u);
+    auto k = buildConvolutionKernel ({ h, g }, TrueStereoOrder::LL_LR_RL_RR, fs);
+    REQUIRE (k->partitions[3] > 0);
+    ConvolutionEngine e;
+    e.prepare (fs);
+    e.setKernel (k.get());
+    const int at[3] = { 0, 70001, 131072 }, total = 300000;
+    std::vector<double> l ((std::size_t) total, 0.0), r ((std::size_t) total, 0.0);
+    for (int p : at)
+        l[(std::size_t) p] = r[(std::size_t) p] = 1.0;
+    Random rng (5u);
+    for (int i = 0; i < total;)
+    {
+        const int n = std::min (total - i, 1 + rng.nextInt (700));
+        e.process (l.data() + i, r.data() + i, l.data() + i, r.data() + i, n);
+        i += n;
+    }
+    double worst = 0.0;
+    for (int i = 0; i < total; ++i)
+    {
+        double wantL = 0.0, wantR = 0.0;
+        for (int p : at)
+            if (i >= p && i - p < length)
+            {
+                wantL += h[(std::size_t) (i - p)];
+                wantR += g[(std::size_t) (i - p)];
+            }
+        worst = std::max ({ worst, std::abs (l[(std::size_t) i] - wantL), std::abs (r[(std::size_t) i] - wantR) });
+    }
+    REQUIRE (worst < 2.0e-6);
+}
+
+TEST_CASE ("Sliced transforms equal the direct ones", "[convolution][fft]")
+{
+    for (int order : { 4, 7, 11, 14 })
+    {
+        RealFft<float> fft;
+        fft.prepare (order);
+        SlicedRealFft sliced;
+        sliced.prepare (fft);
+        const int n = 1 << order, mask = 4 * n - 1;
+        Random rng ((unsigned) order);
+        std::vector<float> ring ((std::size_t) (4 * n)), frame ((std::size_t) n), back ((std::size_t) n), half ((std::size_t) (n / 2));
+        for (auto& v : ring)
+            v = (float) rng.nextBipolar();
+        const int start = 4 * n - n / 3; // wraps
+        for (int i = 0; i < n; ++i)
+            frame[(std::size_t) i] = ring[(std::size_t) ((start + i) & mask)];
+        std::vector<std::complex<float>> direct ((std::size_t) (n / 2 + 1)), stepped ((std::size_t) (n / 2 + 1));
+        fft.forward (frame.data(), direct.data());
+        sliced.beginForward (ring.data(), mask, start, stepped.data());
+        int steps = 1;
+        while (! sliced.advance (37))
+            ++steps;
+        REQUIRE (steps >= sliced.workUnits() / 40);
+        REQUIRE (stepped == direct);
+        fft.inverse (direct.data(), back.data());
+        sliced.beginInverse (direct.data(), half.data());
+        while (! sliced.advance (101)) {}
+        REQUIRE_FALSE (sliced.isBusy());
+        for (int i = 0; i < n / 2; ++i)
+            REQUIRE (half[(std::size_t) i] == back[(std::size_t) (n / 2 + i)]);
+        for (int i = 0; i < n; ++i)
+            REQUIRE (std::abs (back[(std::size_t) i] - frame[(std::size_t) i]) < 1.0e-5f);
+    }
 }
 
 TEST_CASE ("Convolution equals direct convolution with zero latency (stereo IR)", "[convolution]")
@@ -263,9 +340,9 @@ TEST_CASE ("IRs up to 10 s run in full; longer ones are cut", "[convolution]")
     h[0] = 1.0f;
     h[(std::size_t) maxLength - 1] = 0.5f;
     h[(std::size_t) maxLength + 100] = 0.25f; // beyond 10 s: dropped
-    auto k = buildConvolutionKernel ({ h }, TrueStereoOrder::LL_LR_RL_RR, maxLength);
+    auto k = buildConvolutionKernel ({ h }, TrueStereoOrder::LL_LR_RL_RR, kFs);
     REQUIRE (k->length == maxLength);
-    REQUIRE (k->partitions[2] == ConvolutionPlan::maxPartitions (2, maxLength));
+    REQUIRE (k->partitions[3] == ConvolutionPlan::forRate (kFs).partitions (3, maxLength));
     ConvolutionEngine e;
     e.prepare (kFs);
     REQUIRE (e.maxIrSamples() == maxLength);
@@ -288,14 +365,14 @@ TEST_CASE ("IRs up to 10 s run in full; longer ones are cut", "[convolution]")
 
 TEST_CASE ("A kernel longer than the engine capacity is cut safely", "[convolution]")
 {
-    // Engine prepared at 8 kHz: capacity 80 000 taps; segment 2 covers 8192 + 18 x 4096 = 81 920 taps.
+    // Engine prepared at 8 kHz: capacity 80 000 taps; segment 3 covers 16 384 + 8 x 8192 = 81 920 taps.
     ConvolutionEngine e;
     e.prepare (8000.0);
     const auto h = randomIr (100000, 41u);
     auto k = buildConvolutionKernel ({ h });
     REQUIRE (k->length == 100000);
     e.setKernel (k.get());
-    const int covered = 8192 + ConvolutionPlan::maxPartitions (2, e.maxIrSamples()) * 4096;
+    const int covered = e.getPlan().offset[3] + e.getPlan().partitions (3, e.maxIrSamples()) * e.getPlan().block[3];
     double worst = 0.0, beyond = 0.0;
     for (int i = 0; i < 100000; ++i)
     {

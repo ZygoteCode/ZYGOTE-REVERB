@@ -125,7 +125,9 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     d.flutterRateHz = 7.5;
     d.duckRangeDb = v[dlyDuck];
     d.duckThresholdDb = v[dlyDuckThresh];
-    d.timeChange = (choice (v, dlyTimeMode) == 1) ? TimeChange::Glide : TimeChange::Crossfade;
+    static constexpr TimeChange kChanges[] = { TimeChange::Crossfade, TimeChange::Glide, TimeChange::Tape, TimeChange::Jump, TimeChange::Hold };
+    d.timeChange = kChanges[std::clamp (choice (v, dlyTimeMode), 0, 4)];
+    d.reverse = on (v, dlyReverse);
     d.freeze = on (v, dlyFreeze);
     d.tapLevel = { pct (v, dlyTap1), pct (v, dlyTap2), pct (v, dlyTap3), pct (v, dlyTap4) };
 

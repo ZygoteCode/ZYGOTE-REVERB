@@ -247,6 +247,53 @@ TEST_CASE ("Graphic EQ hits the slider gains at the band centres", "[eq][graphic
     REQUIRE (worstBetween < 1.25);
 }
 
+TEST_CASE ("Graphic EQ keeps working after its stereo mode or size changes while running", "[eq][graphic]")
+{
+    GraphicEq eq;
+    eq.prepare (kFs);
+    GraphicEqSettings s;
+    s.bands = 10;
+    s.sliders.fill (0.5); // +6 dB everywhere
+    eq.setSettings (s);
+    eq.reset();
+    double phase = 0.0;
+    auto levels = [&] (double side) { // last 20 ms of 200 ms: peak of L + R and of L - R
+        double mid = 0.0, diff = 0.0;
+        for (int i = 0; i < 9600; ++i)
+        {
+            const double x = 0.1 * std::sin (phase);
+            phase += kTwoPi * 1000.0 / kFs;
+            double l = x + side * x, r = x - side * x;
+            eq.process (l, r);
+            if (i > 8600)
+            {
+                mid = std::max (mid, std::abs (0.5 * (l + r)));
+                diff = std::max (diff, std::abs (0.5 * (l - r)));
+            }
+        }
+        return std::pair { 20.0 * std::log10 (mid / 0.1), 20.0 * std::log10 (std::max (diff, 1.0e-9) / 0.1) };
+    };
+    REQUIRE_THAT (levels (0.5).first, WithinAbs (6.0, 1.0));
+    s.stereo = EqStereoMode::Side; // v0.3 stayed silent (bypassed) after this change
+    eq.setSettings (s);
+    const auto side = levels (1.0);
+    REQUIRE_THAT (side.first, WithinAbs (0.0, 0.05));
+    REQUIRE_THAT (side.second, WithinAbs (6.0, 1.0));
+    s.stereo = EqStereoMode::Stereo; // there and back within the fade
+    eq.setSettings (s);
+    double l = 0.0, r = 0.0;
+    eq.process (l, r);
+    s.stereo = EqStereoMode::Side;
+    eq.setSettings (s);
+    REQUIRE_THAT (levels (1.0).second, WithinAbs (6.0, 1.0));
+    s.bands = 0;
+    eq.setSettings (s);
+    REQUIRE_THAT (levels (1.0).second, WithinAbs (0.0, 1.0e-6));
+    s.bands = 31;
+    eq.setSettings (s);
+    REQUIRE_THAT (levels (1.0).second, WithinAbs (6.0, 1.2));
+}
+
 TEST_CASE ("Graphic EQ processes the designed response; changes glide without allocation", "[eq][graphic][realtime]")
 {
     GraphicEq eq;

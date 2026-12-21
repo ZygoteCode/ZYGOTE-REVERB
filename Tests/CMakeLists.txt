@@ -6,6 +6,7 @@ include(Catch)
 add_executable(zygote_reverb_tests
     Support/AllocationCounter.cpp
     Unit/FoundationTests.cpp
+    Unit/KernelTests.cpp
     Unit/FdnTests.cpp
     Unit/FdnStructureTests.cpp
     Unit/ReflectionTests.cpp

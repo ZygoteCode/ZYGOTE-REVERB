@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Core/VectorKernels.h"
 #include "DSP/Eq/EqBand.h"
 
 #include <array>
@@ -97,7 +98,9 @@ public:
     void prepare (double sampleRate);
     void reset() noexcept;
     void setSettings (const GraphicEqSettings& s) noexcept;
-    void process (double& l, double& r) noexcept;
+    /** Any number of samples in place. The bells run as one vectorised cascade (SvfCascade). */
+    void process (double* l, double* r, int n) noexcept;
+    void process (double& l, double& r) noexcept { process (&l, &r, 1); }
 
     [[nodiscard]] bool isActive() const noexcept { return mix > 0.0 || mixTarget > 0.0; }
     /** Response of the processed component (designed gains of the current settings). */
@@ -113,14 +116,16 @@ private:
     static int configOf (int bands) noexcept;
     void design() noexcept;
     void applyCoefficients() noexcept;
+    void clearState() noexcept;
+    void run (double* l, double* r, int n) noexcept;
 
     double fs = 48000.0;
     GraphicEqSettings settings;
     std::array<GeqDesigner, 3> designers;
     int config = -1, pendingConfig = -1;
     std::array<double, kSlots> gains {}, gainsTarget {};
-    std::array<SvfCoefficients, kSlots> coeffs {};
-    std::array<std::array<SvfState, 2>, kSlots> state {};
+    SvfCascade cascade {};
+    EqStereoMode stereo = EqStereoMode::Stereo; // the mode being processed (changes at silence)
     double mix = 0.0, mixTarget = 0.0, mixStep = 0.0, aControl = 0.0;
     int counter = 0;
     bool gliding = false;

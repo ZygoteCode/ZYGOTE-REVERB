@@ -58,6 +58,32 @@ public:
         return y;
     }
 
+    /** Same for n samples in place: stage by stage, in pieces not longer than the stage's delay
+        (within one piece no sample depends on another). */
+    void process (double* x, int n) noexcept
+    {
+        constexpr int kPiece = 64;
+        double v[kPiece], delayed[kPiece];
+        for (int k = 0; k < numStages; ++k)
+        {
+            auto& s = stages[(std::size_t) k];
+            for (int done = 0; done < n;)
+            {
+                const int m = std::min ({ n - done, s.delay, kPiece });
+                double* y = x + done;
+                // Delay s.delay of the samples about to be pushed: s.delay - m of the last m ones.
+                s.line.forEachPiece (s.delay - m, m, [&] (const double* d, int i, int count) { std::copy (d, d + count, delayed + i); });
+                for (int i = 0; i < m; ++i)
+                {
+                    v[i] = y[i] + coefficient * delayed[i];
+                    y[i] = delayed[i] - coefficient * v[i];
+                }
+                s.line.push (v, m);
+                done += m;
+            }
+        }
+    }
+
     [[nodiscard]] int getNumStages() const noexcept { return numStages; }
 
 private:

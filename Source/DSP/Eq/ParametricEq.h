@@ -51,7 +51,14 @@ public:
     void reset() noexcept;
     void setSettings (const ParametricEqSettings& s) noexcept;
 
-    void process (double& l, double& r) noexcept;
+    /** Any number of samples in place. Once every band has settled, the active bands run together
+        as one vectorised cascade (SvfCascade). */
+    void process (double* l, double* r, int n) noexcept;
+    void process (double& l, double& r) noexcept
+    {
+        if (active)
+            process (&l, &r, 1);
+    }
 
     /** True while any band is on or fading (otherwise process() is a no-op). */
     [[nodiscard]] bool isActive() const noexcept { return active; }
@@ -75,19 +82,30 @@ private:
         double mix = 0.0, mixTarget = 0.0;
         bool smoothing = false;
         EqBandDesign design;
-        SvfState state[2][2]; // [slot][stage]
+    };
+    struct Run // neighbouring bands processed together, in left/right or in mid/side
+    {
+        int firstStage = 0, stages = 0;
+        bool midSide = false;
+        std::array<int, 2 * kParametricBands> used {}; // the stages that do something, in order
+        int numUsed = 0;
     };
 
     void redesign (Band& b) noexcept;
     void updateControl() noexcept;
-    double filter (Band& b, int slot, double x) noexcept;
+    void clearState (int band) noexcept;
+    void loadBand (int band) noexcept;
+    void settle() noexcept;
 
     double fs = 48000.0;
     ParametricEqSettings settings;
     std::array<Band, kParametricBands> bands {};
     double aControl = 0.0, mixStep = 0.0;
+    SvfCascade cascade {}; // band i: stages 2 i and 2 i + 1; channels left/right or mid/side
+    std::array<Run, kParametricBands> runs {};
+    int numRuns = 0;
     int counter = 0;
-    bool active = false;
+    bool active = false, settled = false;
     double cachedMaxGain = 1.0;
 };
 

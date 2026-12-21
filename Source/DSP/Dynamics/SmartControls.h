@@ -86,7 +86,7 @@ private:
         SvfState detector, cut[2];
         SvfCoefficients detectorCoeffs, cutCoeffs;
         double bandPower = 0.0, totalPower = 0.0, gr = 0.0, appliedGr = -1.0;
-        double referenceDb = -8.5, aAttack = 0.0, aRelease = 0.0, aPower = 0.0;
+        double referenceDb = -8.5, minimumShare = 0.0, aAttack = 0.0, aRelease = 0.0, aPower = 0.0;
         int counter = 0;
     };
     void configureBand (DynamicBand& b, double freqHz, double q, double attackS, double releaseS) noexcept;
@@ -102,7 +102,7 @@ private:
     SvfCoefficients deEssHp;
     double envHigh = 0.0, envFull = 0.0, aDeEssAtt = 0.0, aDeEssRel = 0.0, deEssGr = 0.0;
     // Ducking
-    double duckEnv = 0.0, duckHoldLeft = 0.0, aDuckAtt = 0.0, aDuckRel = 0.0, duckGrSmoothed = 0.0, aDuckSmooth = 0.0;
+    double duckEnv = 0.0, duckHoldLeft = 0.0, aDuckAtt = 0.0, aDuckRel = 0.0, duckFloor = 0.0, duckGrSmoothed = 0.0, aDuckSmooth = 0.0;
     // Wet dynamic bands
     DynamicBand lowMid, damp;
     Activity activity;

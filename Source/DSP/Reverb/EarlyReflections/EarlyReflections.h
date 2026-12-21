@@ -25,6 +25,9 @@ public:
     void setDampingHz (double hz) noexcept;
 
     void process (double inL, double inR, double& outL, double& outR) noexcept;
+    /** Same for n <= kMaxBlock samples: each tap adds a whole piece of the input at once. */
+    void process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept;
+    static constexpr int kMaxBlock = 64;
 
     [[nodiscard]] bool isCrossfading() const noexcept { return fade < 1.0; }
 

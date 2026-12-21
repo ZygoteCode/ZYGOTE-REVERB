@@ -121,9 +121,6 @@ void ParametricEq::reset() noexcept
 {
     for (auto& b : bands)
     {
-        for (auto& slot : b.state)
-            for (auto& st : slot)
-                st.reset();
         // Jump to the targets: a reset instance starts from silence, no fade needed.
         b.logF = std::log (b.target.freqHz);
         b.gain = b.target.gainDb;
@@ -135,8 +132,57 @@ void ParametricEq::reset() noexcept
         b.smoothing = false;
         redesign (b);
     }
+    for (int i = 0; i < kParametricBands; ++i)
+        clearState (i);
     counter = 0;
     active = settings.on;
+    settle();
+}
+
+void ParametricEq::clearState (int band) noexcept
+{
+    for (int st = 2 * band; st < 2 * band + 2; ++st)
+        for (int c = 0; c < 2; ++c)
+            cascade.ic1[st][c] = cascade.ic2[st][c] = 0.0;
+}
+
+void ParametricEq::loadBand (int band) noexcept
+{
+    // Channel 0 is left or mid, channel 1 right or side; identities where the band does nothing.
+    const auto& b = bands[(std::size_t) band];
+    const bool on[2] = { b.stereo != EqStereoMode::Right && b.stereo != EqStereoMode::Side,
+                         b.stereo != EqStereoMode::Left && b.stereo != EqStereoMode::Mid };
+    const bool heard = b.mix > 0.0 || b.mixTarget > 0.0;
+    for (int st = 0; st < 2; ++st)
+        for (int c = 0; c < 2; ++c)
+            setCascadeStage (cascade, 2 * band + st, c, heard && on[c] && st < b.design.stages ? b.design.stage[(std::size_t) st] : SvfCoefficients {});
+}
+
+void ParametricEq::settle() noexcept
+{
+    settled = true;
+    for (const auto& b : bands)
+        settled = settled && ! b.smoothing && b.mix == b.mixTarget && b.type == b.target.type && b.stereo == b.target.stereo;
+    if (! settled)
+        return;
+    numRuns = 0;
+    for (int i = 0; i < kParametricBands; ++i)
+    {
+        loadBand (i);
+        const auto& b = bands[(std::size_t) i];
+        if (b.mix <= 0.0)
+        {
+            clearState (i); // switched on again later, it starts from silence
+            continue;
+        }
+        const bool midSide = b.stereo == EqStereoMode::Mid || b.stereo == EqStereoMode::Side;
+        if (numRuns == 0 || runs[(std::size_t) numRuns - 1].midSide != midSide)
+            runs[(std::size_t) numRuns++] = { 2 * i, 2, midSide };
+        auto& run = runs[(std::size_t) numRuns - 1];
+        run.stages = 2 * i + 2 - run.firstStage;
+        for (int st = 0; st < b.design.stages; ++st)
+            run.used[(std::size_t) run.numUsed++] = 2 * i + st;
+    }
 }
 
 void ParametricEq::redesign (Band& b) noexcept
@@ -163,6 +209,7 @@ void ParametricEq::setSettings (const ParametricEqSettings& s) noexcept
         b.smoothing = true;
     }
     active = true;
+    settled = false;
     cachedMaxGain = maxGainOf (settings, fs);
 }
 
@@ -175,9 +222,7 @@ void ParametricEq::updateControl() noexcept
         {
             b.type = b.target.type;
             b.stereo = b.target.stereo;
-            for (auto& slot : b.state)
-                for (auto& st : slot)
-                    st.reset();
+            clearState ((int) (&b - bands.data()));
             b.mixTarget = (settings.on && b.target.on) ? 1.0 : 0.0;
             b.smoothing = true;
         }
@@ -201,57 +246,89 @@ void ParametricEq::updateControl() noexcept
     active = any;
 }
 
-double ParametricEq::filter (Band& b, int slot, double x) noexcept
+void ParametricEq::process (double* l, double* r, int numSamples) noexcept
 {
-    double y = b.state[slot][0].process (b.design.stage[0], x);
-    if (b.design.stages > 1)
-        y = b.state[slot][1].process (b.design.stage[1], y);
-    return x + b.mix * (y - x);
-}
-
-void ParametricEq::process (double& l, double& r) noexcept
-{
-    if (! active)
-        return;
-    if (++counter >= kControlInterval)
-    {
-        counter = 0;
-        updateControl();
-        if (! active)
-            return;
-    }
-    for (auto& b : bands)
-    {
-        if (b.mix != b.mixTarget)
-            b.mix = (b.mix < b.mixTarget) ? std::min (b.mixTarget, b.mix + mixStep) : std::max (b.mixTarget, b.mix - mixStep);
-        if (b.mix <= 0.0)
-            continue;
-        switch (b.stereo)
+    constexpr int kChunk = 64;
+    auto toMidSide = [] (double* a, double* b, int n) {
+        for (int i = 0; i < n; ++i)
         {
-            case EqStereoMode::Stereo:
-                l = filter (b, 0, l);
-                r = filter (b, 1, r);
-                break;
-            case EqStereoMode::Left:  l = filter (b, 0, l); break;
-            case EqStereoMode::Right: r = filter (b, 1, r); break;
-            case EqStereoMode::Mid:
-            {
-                const double s = 0.5 * (l - r);
-                const double m = filter (b, 0, 0.5 * (l + r));
-                l = m + s;
-                r = m - s;
-                break;
-            }
-            case EqStereoMode::Side:
-            {
-                const double m = 0.5 * (l + r);
-                const double s = filter (b, 0, 0.5 * (l - r));
-                l = m + s;
-                r = m - s;
-                break;
-            }
-            case EqStereoMode::Count: break;
+            const double m = 0.5 * (a[i] + b[i]), sd = 0.5 * (a[i] - b[i]);
+            a[i] = m;
+            b[i] = sd;
         }
+    };
+    auto toLeftRight = [] (double* a, double* b, int n) {
+        for (int i = 0; i < n; ++i)
+        {
+            const double m = a[i], sd = b[i];
+            a[i] = m + sd;
+            b[i] = m - sd;
+        }
+    };
+    const auto& kernels = vectorKernels();
+    for (int done = 0; done < numSamples && active;)
+    {
+        double* const x = l + done;
+        double* const y = r + done;
+        if (settled)
+        {
+            const int n = std::min (numSamples - done, kChunk);
+            for (int k = 0; k < numRuns; ++k)
+            {
+                const auto& run = runs[(std::size_t) k];
+                if (run.midSide)
+                    toMidSide (x, y, n);
+                if (n >= 8)
+                    kernels.svfCascade (cascade, run.firstStage, run.stages, x, y, n);
+                else // too short to overlap the stages: one after the other, only those in use
+                    for (int st = 0; st < run.numUsed; ++st)
+                        for (int i = 0; i < n; ++i)
+                        {
+                            x[i] = processCascadeStage (cascade, run.used[(std::size_t) st], 0, x[i]);
+                            y[i] = processCascadeStage (cascade, run.used[(std::size_t) st], 1, y[i]);
+                        }
+                if (run.midSide)
+                    toLeftRight (x, y, n);
+            }
+            done += n;
+            continue;
+        }
+        if (counter == 0)
+        {
+            updateControl();
+            if (! active)
+                return;
+            settle();
+            if (settled)
+                continue;
+        }
+        const int n = std::min (numSamples - done, kControlInterval - counter);
+        for (int k = 0; k < kParametricBands; ++k)
+        {
+            auto& b = bands[(std::size_t) k];
+            if (b.mix <= 0.0 && b.mixTarget <= 0.0)
+                continue;
+            if (counter == 0)
+                loadBand (k);
+            const bool midSide = b.stereo == EqStereoMode::Mid || b.stereo == EqStereoMode::Side;
+            if (midSide)
+                toMidSide (x, y, n);
+            double dryL[kControlInterval], dryR[kControlInterval];
+            std::copy (x, x + n, dryL);
+            std::copy (y, y + n, dryR);
+            kernels.svfCascade (cascade, 2 * k, 2, x, y, n);
+            for (int i = 0; i < n; ++i)
+            {
+                if (b.mix != b.mixTarget)
+                    b.mix = (b.mix < b.mixTarget) ? std::min (b.mixTarget, b.mix + mixStep) : std::max (b.mixTarget, b.mix - mixStep);
+                x[i] = dryL[i] + b.mix * (x[i] - dryL[i]);
+                y[i] = dryR[i] + b.mix * (y[i] - dryR[i]);
+            }
+            if (midSide)
+                toLeftRight (x, y, n);
+        }
+        counter = (counter + n) % kControlInterval;
+        done += n;
     }
 }
 

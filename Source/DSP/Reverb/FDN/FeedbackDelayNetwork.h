@@ -196,6 +196,9 @@ public:
         }
     }
 
+    /** Same for n samples (in and out may be the same arrays). */
+    void process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept;
+
     /** Largest |H_i(e^jw)| over active lines and a log-spaced grid (20 Hz .. Nyquist). < 1 means the
         recirculation is contractive. Kept per line and updated when a line is designed. */
     [[nodiscard]] double maxLoopGain() const noexcept;
@@ -229,7 +232,7 @@ private:
         int longest = 0; // longest scattering delay in samples (0: plain matrix)
         std::array<int, kMaxLines> delay {}, target {};
         std::array<double, kMaxLines> gain {}, sign {};
-        std::vector<double> ring; // kMaxLines rings of scatterSize samples
+        std::vector<double> ring; // kMaxLines rings of scatterSize samples (+ one mirrored block)
         int write = 0;
     };
     struct GridPoint // squared-magnitude terms of a biquad at one frequency
@@ -313,6 +316,7 @@ private:
 
     ShimmerSettings shimmer;
     std::array<PitchVoice, kMaxLines / 4> voices;
+    bool voicesTuned = false;
     double shimmerNow = 0.0, shimmerStep = 0.0;
 
     double lengthFade = 1.0, lengthFadeStep = 0.0;

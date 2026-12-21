@@ -1,7 +1,10 @@
 #include "DSP/Engine/ZusteEngine.h"
 
 #include "DSP/Core/Denormals.h"
+#include "DSP/Core/VectorKernels.h"
 #include "DSP/Reverb/ReverbSetup.h"
+
+#include <cstring>
 
 namespace zygote::reverb
 {
@@ -168,7 +171,8 @@ void ZusteEngine::updateGainBounds() noexcept
         for (double t : s.delay.tapLevel)
             taps += std::max (t, 0.0);
     // Loop bounds include the feedback EQ (fb x max|EQ HP LP|, see DelayEngine), then the output EQ.
-    g[(std::size_t) Node::Delay] = (1.0 + taps) / std::max (1.0 - delay.loopGainBound(), 1.0 / kFrozenGainBound) * eqDelay.maxGain();
+    const double heard = s.delay.reverse ? ReverseChunks::kGainBound : 1.0;
+    g[(std::size_t) Node::Delay] = (heard + taps) / std::max (1.0 - delay.loopGainBound(), 1.0 / kFrozenGainBound) * eqDelay.maxGain();
     g[(std::size_t) Node::PingPong] = 1.0 / std::max (1.0 - pingPong.loopGainBound(), 1.0 / kFrozenGainBound) * eqPing.maxGain();
     g[(std::size_t) Node::Chorus] = std::sqrt ((double) std::clamp (s.chorus.voices, 1, ChorusEngine::kMaxVoices))
                                     / (1.0 - std::min (std::abs (s.chorus.feedback), 0.7));
@@ -273,78 +277,142 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
         telemetry.stability = analyseStability (s.routing, telemetry.nodeGainBounds);
 }
 
-void ZusteEngine::processNode (int node, double inL, double inR, double& outL, double& outR) noexcept
+void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, double* l, double* r) noexcept
 {
+    // In place on l, r (samples first .. first + n - 1 of the chunk).
     switch (static_cast<Node> (node))
     {
         case Node::EarlyReflections:
-        {
-            preEarly[0].push (inL);
-            preEarly[1].push (inR);
-            const double d = preEarlySamples.value();
-            early.process (preEarly[0].readLinear (d), preEarly[1].readLinear (d), outL, outR);
-            const double g = earlyLevel.value();
-            outL *= g;
-            outR *= g;
-            eqEarly.process (outL, outR);
+            for (int i = 0; i < n; ++i)
+            {
+                preEarly[0].push (l[i]);
+                preEarly[1].push (r[i]);
+                l[i] = preEarly[0].readLinear (c.preEarly[first + i]);
+                r[i] = preEarly[1].readLinear (c.preEarly[first + i]);
+            }
+            early.process (l, r, l, r, n);
+            for (int i = 0; i < n; ++i)
+            {
+                l[i] *= c.earlyLevel[first + i];
+                r[i] *= c.earlyLevel[first + i];
+            }
+            eqEarly.process (l, r, n);
             break;
-        }
         case Node::LateTail:
-        {
-            preLate[0].push (inL);
-            preLate[1].push (inR);
-            const double d = preLateSamples.value();
-            const double a = lateDiffuser[0].process (preLate[0].readLinear (d));
-            const double b = lateDiffuser[1].process (preLate[1].readLinear (d));
-            fdn.process (a, b, outL, outR);
-            const double g = lateLevel.value();
-            outL *= g;
-            outR *= g;
-            eqLate.process (outL, outR);
+            for (int i = 0; i < n; ++i)
+            {
+                preLate[0].push (l[i]);
+                preLate[1].push (r[i]);
+                l[i] = preLate[0].readLinear (c.preLate[first + i]);
+                r[i] = preLate[1].readLinear (c.preLate[first + i]);
+            }
+            lateDiffuser[0].process (l, n);
+            lateDiffuser[1].process (r, n);
+            fdn.process (l, r, l, r, n);
+            for (int i = 0; i < n; ++i)
+            {
+                l[i] *= c.lateLevel[first + i];
+                r[i] *= c.lateLevel[first + i];
+            }
+            eqLate.process (l, r, n);
             break;
-        }
         case Node::Delay:
-            delay.process (inL, inR, outL, outR);
-            eqDelay.process (outL, outR);
+            for (int i = 0; i < n; ++i)
+                delay.process (l[i], r[i], l[i], r[i]);
+            eqDelay.process (l, r, n);
             break;
         case Node::PingPong:
-            pingPong.process (inL, inR, outL, outR);
-            eqPing.process (outL, outR);
+            for (int i = 0; i < n; ++i)
+                pingPong.process (l[i], r[i], l[i], r[i]);
+            eqPing.process (l, r, n);
             break;
-        case Node::Chorus:    chorus.process (inL, inR, outL, outR); break;
-        case Node::Flanger:   flanger.process (inL, inR, outL, outR); break;
+        case Node::Chorus:
+            for (int i = 0; i < n; ++i)
+                chorus.process (l[i], r[i], l[i], r[i]);
+            break;
+        case Node::Flanger:
+            for (int i = 0; i < n; ++i)
+                flanger.process (l[i], r[i], l[i], r[i]);
+            break;
         case Node::Diffusion:
-            outL = diffusionNode[0].process (inL);
-            outR = diffusionNode[1].process (inR);
+            diffusionNode[0].process (l, n);
+            diffusionNode[1].process (r, n);
             break;
-        case Node::Convolution: convNode.process (inL, inR, outL, outR); break;
-        case Node::Count: outL = outR = 0.0; break;
+        case Node::Convolution:
+            convNode.process (l, r, l, r, n);
+            break;
+        case Node::Count:
+            break;
     }
 }
 
-void ZusteEngine::process (float* left, float* right, int numSamples, const float* sidechainL, const float* sidechainR) noexcept
+bool ZusteEngine::graphRunsInBlocks() const noexcept
 {
-    const bool useSidechain = current.smart.duckFromSidechain && sidechainL != nullptr;
-    telemetry.sidechainMissing = current.smart.duckFromSidechain && sidechainL == nullptr && current.smart.duckRangeDb > 0.0;
-    const int duckTarget = current.smart.duckTarget;
-    ScopedFlushDenormals noDenormals;
-    auto& t = telemetry;
-    for (int c = 0; c < 2; ++c)
-        t.inputPeak[c] = t.outputPeak[c] = t.wetPeak[c] = 0.0f;
-    double sLL = 0.0, sRR = 0.0, sLR = 0.0, guardMinGain = 1.0, protectMinGain = 1.0;
-    const bool guardOn = current.cycleGuard;
-    const bool protectOn = current.outputProtection;
-    const auto& inCycle = telemetry.stability.inCycle;
+    // Node by node is exact when nothing in the graph moves during the chunk and no route goes
+    // back: node j then needs only the finished blocks of the nodes before it.
+    if (! sendsSettled)
+        return false;
+    for (int j = 0; j < kNumNodes; ++j)
+    {
+        if (nodeGain[j] != nodeGainTarget[j])
+            return false;
+        for (int i = j; i < kNumNodes; ++i)
+            if (sendNow[i][j] != 0.0)
+                return false;
+    }
+    return true;
+}
 
+void ZusteEngine::runGraphInBlocks (Chunk& c, int n) noexcept
+{
+    const auto& kernels = vectorKernels();
+    std::memset (c.wet, 0, sizeof c.wet);
+    alignas (32) double y[kNumNodes][2][kChunk];
+    for (int j = 0; j < kNumNodes; ++j)
+    {
+        if (nodeGain[j] <= 0.0)
+            continue;
+        const bool reverbNode = isReverbNode (j);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            double* u = y[j][ch];
+            const double send = sendNow[kInputSource][j];
+            for (int i = 0; i < n; ++i)
+                u[i] = send * (reverbNode ? c.guard[i] : 1.0) * c.feed[ch][i];
+            for (int i = 0; i < j; ++i)
+                if (sendNow[i][j] != 0.0 && nodeGain[i] > 0.0)
+                    kernels.addScaled (u, y[i][ch], sendNow[i][j], n);
+        }
+        processNode (j, c, 0, n, y[j][0], y[j][1]);
+        const bool ducked = isDucked (j);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            if (ducked)
+                for (int i = 0; i < n; ++i)
+                    y[j][ch][i] *= c.duck[i];
+            if (sendNow[j][kWetOutput] != 0.0)
+                kernels.addScaled (c.wet[ch], y[j][ch], sendNow[j][kWetOutput], n);
+            yPrev[j][ch] = y[j][ch][n - 1];
+        }
+    }
+    // No back edges: the Cycle Guard only recovers.
+    if (current.cycleGuard)
+    {
+        guardPower *= std::pow (aGuardPower, n);
+        guardGain = 1.0 + std::pow (aGuardRelease, n) * (guardGain - 1.0);
+        guardMinGain = std::min (guardMinGain, guardGain);
+    }
+    else
+    {
+        guardGain = 1.0;
+    }
+}
+
+void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
+{
+    const auto& inCycle = telemetry.stability.inCycle;
     for (int n = 0; n < numSamples; ++n)
     {
-        const double gIn = inputGain.next(), gDry = dryGain.next(), gWet = wetGain.next(), gOut = outputGain.next();
-        const double width = widthSmoothed.next();
-        earlyLevel.next();
-        lateLevel.next();
-        preEarlySamples.next();
-        preLateSamples.next();
-
         if (! sendsSettled)
         {
             bool settled = true;
@@ -365,21 +433,6 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             sendsSettled = settled;
         }
 
-        const double inL = sanitise ((double) left[n]), inR = sanitise ((double) right[n]);
-        const double xL = inL * gIn, xR = inR * gIn;
-        // Input EQ: shapes what enters the graph; the dry path stays untouched.
-        double fL = xL, fR = xR;
-        geqInput.process (fL, fR);
-        eqInput.process (fL, fR);
-        // Intelligent controls on the feed: de-esser (self-keyed), transient guard for the
-        // reverb nodes, ducking gain from the input or the sidechain.
-        smart.deEss (fL, fR);
-        const double gGuard = smart.guardActive() ? smart.guardGain (xL, xR) : 1.0;
-        double gDuck = 1.0;
-        if (smart.duckActive())
-            gDuck = useSidechain ? smart.duckGain (sanitise ((double) sidechainL[n]), sanitise ((double) (sidechainR != nullptr ? sidechainR[n] : sidechainL[n])))
-                                 : smart.duckGain (inL, inR);
-
         double y[kNumNodes][2] {};
         double backPower = 0.0;
         for (int j = 0; j < kNumNodes; ++j)
@@ -395,73 +448,36 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             if (nodeGain[j] <= 0.0)
                 continue;
 
-            const bool reverbNode = j == (int) Node::EarlyReflections || j == (int) Node::LateTail || j == (int) Node::Convolution;
-            const double feed = sendNow[kInputSource][j] * (reverbNode ? gGuard : 1.0);
-            double uL = feed * fL, uR = feed * fR;
-            double bL = 0.0, bR = 0.0;
+            const double feed = sendNow[kInputSource][j] * (isReverbNode (j) ? c.guard[n] : 1.0);
+            double u[2] = { feed * c.feed[0][n], feed * c.feed[1][n] }, back[2] {};
             for (int i = 0; i < kNumNodes; ++i)
             {
                 const double s = sendNow[i][j];
                 if (s == 0.0 || i == j)
                     continue;
-                if (i < j)
-                {
-                    uL += s * y[i][0];
-                    uR += s * y[i][1];
-                }
-                else
-                {
-                    bL += s * yPrev[i][0];
-                    bR += s * yPrev[i][1];
-                }
+                for (int ch = 0; ch < 2; ++ch)
+                    (i < j ? u[ch] : back[ch]) += s * (i < j ? y[i][ch] : yPrev[i][ch]);
             }
-            backPower += bL * bL + bR * bR;
-            uL += guardGain * bL;
-            uR += guardGain * bR;
-
-            double oL = 0.0, oR = 0.0;
-            processNode (j, uL, uR, oL, oR);
-            double g = nodeGain[j];
-            if (gDuck != 1.0 && ((duckTarget == 1 && reverbNode) || (duckTarget == 2 && (j == (int) Node::LateTail || j == (int) Node::Convolution))))
-                g *= gDuck; // ducking of the reverb nodes or of the late field only
-            y[j][0] = g * oL;
-            y[j][1] = g * oR;
+            backPower += back[0] * back[0] + back[1] * back[1];
+            for (int ch = 0; ch < 2; ++ch)
+                u[ch] += guardGain * back[ch];
+            processNode (j, c, n, 1, &u[0], &u[1]);
+            const double g = nodeGain[j] * (isDucked (j) ? c.duck[n] : 1.0);
+            y[j][0] = g * u[0];
+            y[j][1] = g * u[1];
             if (inCycle[(std::size_t) j])
                 backPower = std::max (backPower, y[j][0] * y[j][0] + y[j][1] * y[j][1]);
         }
-
-        double wL = 0.0, wR = 0.0;
+        c.wet[0][n] = c.wet[1][n] = 0.0;
         for (int i = 0; i < kNumNodes; ++i)
-        {
-            wL += sendNow[i][kWetOutput] * y[i][0];
-            wR += sendNow[i][kWetOutput] * y[i][1];
-            yPrev[i][0] = y[i][0];
-            yPrev[i][1] = y[i][1];
-        }
-        if (wetLowCutOn)
-        {
-            wL = wetLowCut[0].process (wL);
-            wR = wetLowCut[1].process (wR);
-        }
-        if (wetHighCutOn)
-        {
-            wL = wetHighCut[0].process (wL);
-            wR = wetHighCut[1].process (wR);
-        }
-        smart.processWet (wL, wR); // self-keyed low-mid tamer and adaptive damping, before the output EQ
-        geqOutput.process (wL, wR);
-        eqOutput.process (wL, wR);
-        if (duckTarget == 0 && gDuck != 1.0)
-        {
-            wL *= gDuck;
-            wR *= gDuck;
-        }
-        const double mid = 0.5 * (wL + wR), side = 0.5 * (wL - wR) * width;
-        wL = gWet * (mid + side);
-        wR = gWet * (mid - side);
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                c.wet[ch][n] += sendNow[i][kWetOutput] * y[i][ch];
+                yPrev[i][ch] = y[i][ch];
+            }
 
         // Cycle Guard: idle below +12 dBFS RMS on the back edges.
-        if (guardOn)
+        if (current.cycleGuard)
         {
             guardPower = backPower + aGuardPower * (guardPower - backPower);
             const double rms = std::sqrt (0.5 * guardPower);
@@ -474,31 +490,122 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
         {
             guardGain = 1.0;
         }
+    }
+}
 
-        double oL = gOut * (gDry * xL + wL), oR = gOut * (gDry * xR + wR);
-        if (protectOn)
+void ZusteEngine::process (float* left, float* right, int numSamples, const float* sidechainL, const float* sidechainR) noexcept
+{
+    const bool useSidechain = current.smart.duckFromSidechain && sidechainL != nullptr;
+    telemetry.sidechainMissing = current.smart.duckFromSidechain && sidechainL == nullptr && current.smart.duckRangeDb > 0.0;
+    ScopedFlushDenormals noDenormals;
+    auto& t = telemetry;
+    for (int c = 0; c < 2; ++c)
+        t.inputPeak[c] = t.outputPeak[c] = t.wetPeak[c] = 0.0f;
+    double sLL = 0.0, sRR = 0.0, sLR = 0.0, protectMinGain = 1.0;
+    guardMinGain = 1.0;
+    const bool protectOn = current.outputProtection;
+    float* const io[2] = { left, right };
+
+    Chunk& c = chunk;
+    for (int offset = 0; offset < numSamples; offset += kChunk)
+    {
+        const int n = std::min (kChunk, numSamples - offset);
+
+        // 1. Input: gain, input EQ (shapes what enters the graph, the dry path stays untouched),
+        //    intelligent controls on the feed (de-esser, transient guard of the reverb nodes) and
+        //    ducking gain from the input or the sidechain.
+        for (int i = 0; i < n; ++i)
         {
-            const double peak = std::max (std::abs (oL), std::abs (oR));
-            const double target = (peak > kProtectThreshold) ? kProtectThreshold / peak : 1.0;
-            protectGain = target + ((target < protectGain) ? aProtectAttack : aProtectRelease) * (protectGain - target);
-            if (protectGain > 1.0 - 1.0e-9)
-                protectGain = 1.0; // idle: exactly transparent
-            oL = std::clamp (oL * protectGain, -kHardCeiling, kHardCeiling);
-            oR = std::clamp (oR * protectGain, -kHardCeiling, kHardCeiling);
-            protectMinGain = std::min (protectMinGain, protectGain);
+            c.inputGain[i] = inputGain.next();
+            c.dryGain[i] = dryGain.next();
+            c.wetGain[i] = wetGain.next();
+            c.outputGain[i] = outputGain.next();
+            c.width[i] = widthSmoothed.next();
+            c.earlyLevel[i] = earlyLevel.next();
+            c.lateLevel[i] = lateLevel.next();
+            c.preEarly[i] = preEarlySamples.next();
+            c.preLate[i] = preLateSamples.next();
         }
-        left[n] = (float) oL;
-        right[n] = (float) oR;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < n; ++i)
+            {
+                c.in[ch][i] = sanitise ((double) io[ch][offset + i]);
+                c.dry[ch][i] = c.in[ch][i] * c.inputGain[i];
+                c.feed[ch][i] = c.dry[ch][i];
+                t.inputPeak[ch] = std::max (t.inputPeak[ch], (float) std::abs (c.in[ch][i]));
+            }
+        geqInput.process (c.feed[0], c.feed[1], n);
+        eqInput.process (c.feed[0], c.feed[1], n);
+        if (smart.deEssActive())
+            for (int i = 0; i < n; ++i)
+                smart.deEss (c.feed[0][i], c.feed[1][i]);
+        for (int i = 0; i < n; ++i)
+            c.guard[i] = smart.guardActive() ? smart.guardGain (c.dry[0][i], c.dry[1][i]) : 1.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const int k = offset + i;
+            c.duck[i] = ! smart.duckActive() ? 1.0
+                        : useSidechain       ? smart.duckGain (sanitise ((double) sidechainL[k]), sanitise ((double) (sidechainR != nullptr ? sidechainR[k] : sidechainL[k])))
+                                             : smart.duckGain (c.in[0][i], c.in[1][i]);
+        }
 
-        t.inputPeak[0] = std::max (t.inputPeak[0], (float) std::abs (inL));
-        t.inputPeak[1] = std::max (t.inputPeak[1], (float) std::abs (inR));
-        t.outputPeak[0] = std::max (t.outputPeak[0], (float) std::abs (oL));
-        t.outputPeak[1] = std::max (t.outputPeak[1], (float) std::abs (oR));
-        t.wetPeak[0] = std::max (t.wetPeak[0], (float) std::abs (wL));
-        t.wetPeak[1] = std::max (t.wetPeak[1], (float) std::abs (wR));
-        sLL += wL * wL;
-        sRR += wR * wR;
-        sLR += wL * wR;
+        // 2. The graph of the eight nodes.
+        if (graphRunsInBlocks())
+            runGraphInBlocks (c, n);
+        else
+            runGraphBySamples (c, n);
+
+        // 3. Wet bus: cuts, self-keyed dynamic cuts, output EQs, ducking, width, level.
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            if (wetLowCutOn)
+                for (int i = 0; i < n; ++i)
+                    c.wet[ch][i] = wetLowCut[ch].process (c.wet[ch][i]);
+            if (wetHighCutOn)
+                for (int i = 0; i < n; ++i)
+                    c.wet[ch][i] = wetHighCut[ch].process (c.wet[ch][i]);
+        }
+        if (smart.wetActive())
+            for (int i = 0; i < n; ++i)
+                smart.processWet (c.wet[0][i], c.wet[1][i]);
+        geqOutput.process (c.wet[0], c.wet[1], n);
+        eqOutput.process (c.wet[0], c.wet[1], n);
+        const bool duckWet = current.smart.duckTarget == 0;
+
+        // 4. Mix with the dry signal, output protection, meters.
+        for (int i = 0; i < n; ++i)
+        {
+            double wL = c.wet[0][i], wR = c.wet[1][i];
+            if (duckWet)
+            {
+                wL *= c.duck[i];
+                wR *= c.duck[i];
+            }
+            const double mid = 0.5 * (wL + wR), side = 0.5 * (wL - wR) * c.width[i];
+            wL = c.wetGain[i] * (mid + side);
+            wR = c.wetGain[i] * (mid - side);
+            double oL = c.outputGain[i] * (c.dryGain[i] * c.dry[0][i] + wL), oR = c.outputGain[i] * (c.dryGain[i] * c.dry[1][i] + wR);
+            if (protectOn)
+            {
+                const double peak = std::max (std::abs (oL), std::abs (oR));
+                const double target = (peak > kProtectThreshold) ? kProtectThreshold / peak : 1.0;
+                protectGain = target + ((target < protectGain) ? aProtectAttack : aProtectRelease) * (protectGain - target);
+                if (protectGain > 1.0 - 1.0e-9)
+                    protectGain = 1.0; // idle: exactly transparent
+                oL = std::clamp (oL * protectGain, -kHardCeiling, kHardCeiling);
+                oR = std::clamp (oR * protectGain, -kHardCeiling, kHardCeiling);
+                protectMinGain = std::min (protectMinGain, protectGain);
+            }
+            left[offset + i] = (float) oL;
+            right[offset + i] = (float) oR;
+            t.outputPeak[0] = std::max (t.outputPeak[0], (float) std::abs (oL));
+            t.outputPeak[1] = std::max (t.outputPeak[1], (float) std::abs (oR));
+            t.wetPeak[0] = std::max (t.wetPeak[0], (float) std::abs (wL));
+            t.wetPeak[1] = std::max (t.wetPeak[1], (float) std::abs (wR));
+            sLL += wL * wL;
+            sRR += wR * wR;
+            sLR += wL * wR;
+        }
     }
     t.wetCorrelation = (sLL > 1.0e-20 && sRR > 1.0e-20) ? (float) (sLR / std::sqrt (sLL * sRR)) : 1.0f;
     t.guardReductionDb = (float) -amplitudeToDb (guardMinGain);

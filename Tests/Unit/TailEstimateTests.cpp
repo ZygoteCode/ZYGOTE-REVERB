@@ -72,7 +72,9 @@ TEST_CASE ("The reported tail length covers the real one", "[engine][tail]")
                                  { decEq01 + 5, 0.5f }, { decEq01 + 6, 0.5f }, { decEq01 + 7, 0.5f }, { decEq01 + 8, 0.5f }, { decEq01 + 9, 0.5f }, { decay, 4.0f } }, 1.7 },
         { "parametric decay band x4", { { decB1On, 1.0f }, { decB1Freq, 700.0f }, { decB1Q, 1.0f }, { decB1Scale, 4.0f }, { decay, 1.0f } }, 1.6 },
         { "second slope", { { slopes, 1.0f }, { slope2Time, 4.0f }, { slope2Level, -12.0f }, { decay, 1.0f } }, 1.6 },
-        { "echoes into the reverb", { { onDelay, 1.0f }, { dlyFeedback, 70.0f }, { dlyTimeL, 300.0f }, { dlyTimeR, 300.0f }, { decay, 1.5f } }, 2.0 },
+        { "echoes into the reverb", { { onDelay, 1.0f }, { dlyFeedback, 70.0f }, { dlyTimeL, 300.0f }, { dlyTimeR, 300.0f }, { decay, 1.5f },
+                                      { sendIndex (kInputSource, (int) Node::Delay), 100.0f }, { sendIndex ((int) Node::Delay, (int) Node::LateTail), 100.0f } }, 2.0 },
+        { "a delay without a route", { { onDelay, 1.0f }, { dlyFeedback, 90.0f } }, 1.5 },
     };
     for (const auto& c : cases)
     {
@@ -104,9 +106,14 @@ TEST_CASE ("Held tails are reported as endless, the other freeze modes are not",
     set (v, onLate, 0.0f);
     set (v, onDelay, 1.0f);
     set (v, dlyFreeze, 1.0f);
+    REQUIRE (std::isfinite (estimateTailSeconds (v.data(), 120.0, 0.0))); // no route: not heard
+    set (v, sendIndex (kInputSource, (int) Node::Delay), 100.0f);
+    set (v, sendIndex ((int) Node::Delay, kWetOutput), 100.0f);
     REQUIRE (std::isinf (estimateTailSeconds (v.data(), 120.0, 0.0)));
     // The convolution node counts with its own length.
     v = defaultValues();
     set (v, onConv, 1.0f);
+    set (v, sendIndex (kInputSource, (int) Node::Convolution), 100.0f);
+    set (v, sendIndex ((int) Node::Convolution, kWetOutput), 100.0f);
     REQUIRE (estimateTailSeconds (v.data(), 120.0, 9.0) > 9.0);
 }

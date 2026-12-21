@@ -23,6 +23,32 @@ namespace
         const double x = f / centre - centre / f;
         return 1.0 / (1.0 + q * q * x * x);
     }
+
+    /** Bit n set: node n is on, receives the input (directly or through other nodes) and reaches the
+        wet output. Nodes without a route add nothing to the tail. */
+    unsigned heardNodes (const float* v) noexcept
+    {
+        using namespace params;
+        const int switches[kNumNodes] = { onEarly, onLate, onDelay, onPingPong, onChorus, onFlanger, onDiffusion, onConv };
+        auto send = [v, &switches] (int from, int to) {
+            const int i = sendIndex (from, to);
+            return i >= 0 && v[i] > 0.0f && (from >= kNumNodes || v[switches[from]] >= 0.5f) && (to >= kNumNodes || v[switches[to]] >= 0.5f);
+        };
+        unsigned fed = 0, heard = 0;
+        for (int pass = 0; pass < kNumNodes; ++pass)
+            for (int n = 0; n < kNumNodes; ++n)
+            {
+                bool in = send (kInputSource, n), out = send (n, kWetOutput);
+                for (int m = 0; m < kNumNodes; ++m)
+                {
+                    in = in || (m != n && ((fed >> m) & 1u) != 0u && send (m, n));
+                    out = out || (m != n && ((heard >> m) & 1u) != 0u && send (n, m));
+                }
+                fed |= in ? 1u << n : 0u;
+                heard |= out ? 1u << n : 0u;
+            }
+        return fed & heard;
+    }
 } // namespace
 
 double longestDecaySeconds (const float* v) noexcept
@@ -75,13 +101,15 @@ double estimateTailSeconds (const float* v, double tempoBpm, double convolutionT
 {
     using namespace params;
     auto on = [v] (int i) { return v[i] >= 0.5f; };
+    const unsigned heard = heardNodes (v);
+    auto active = [heard] (Node n) { return ((heard >> (int) n) & 1u) != 0u; };
     const auto mode = (FreezeMode) std::clamp ((int) std::lround (v[freezeMode]), 0, (int) FreezeMode::Count - 1);
-    const bool lateHeld = on (freeze) && on (onLate) && (mode == FreezeMode::Freeze || mode == FreezeMode::Infinite);
-    if (lateHeld || (on (dlyFreeze) && on (onDelay)) || (on (ppFreeze) && on (onPingPong)))
+    const bool lateHeld = on (freeze) && active (Node::LateTail) && (mode == FreezeMode::Freeze || mode == FreezeMode::Infinite);
+    if (lateHeld || (on (dlyFreeze) && active (Node::Delay)) || (on (ppFreeze) && active (Node::PingPong)))
         return std::numeric_limits<double>::infinity();
 
     double tails[4] {};
-    if (on (onLate))
+    if (active (Node::LateTail))
     {
         tails[0] = longestDecaySeconds (v);
         if (on (freeze) && mode == FreezeMode::NearInfinite)
@@ -96,18 +124,18 @@ double estimateTailSeconds (const float* v, double tempoBpm, double convolutionT
                                    : v[ms] * 1.0e-3;
         return std::min (s, longest);
     };
-    if (on (onDelay))
+    if (active (Node::Delay))
     {
         const double longest = std::max (period (dlySync, dlyTimeL, dlyDivL, DelayEngine::kMaxTimeS),
                                          period (dlySync, dlyTimeR, dlyDivR, DelayEngine::kMaxTimeS));
         tails[1] = echoes (longest, 0.01 * v[dlyFeedback]) + (on (dlyReverse) ? longest : 0.0);
     }
-    if (on (onPingPong))
+    if (active (Node::PingPong))
     {
         const double hop = period (ppSync, ppTime, ppDiv, PingPongEngine::kMaxTimeS);
         tails[2] = echoes (hop, 0.01 * v[ppFeedback]) + hop * std::abs (0.01 * v[ppAsym]);
     }
-    if (on (onConv))
+    if (active (Node::Convolution))
         tails[3] = v[convPreDelay] * 1.0e-3 + convolutionTailS;
 
     double longest = 0.0, sum = 0.0;
@@ -116,7 +144,7 @@ double estimateTailSeconds (const float* v, double tempoBpm, double convolutionT
         longest = std::max (longest, t);
         sum += t;
     }
-    const double reverbDelay = (on (onLate) || on (onEarly)) ? v[preDelay] * 1.0e-3 + 0.15 : 0.0; // and the early reflections
+    const double reverbDelay = (active (Node::LateTail) || active (Node::EarlyReflections)) ? v[preDelay] * 1.0e-3 + 0.15 : 0.0; // and the early reflections
     return std::min (kMaxTailSeconds, reverbDelay + longest + 0.5 * (sum - longest));
 }
 

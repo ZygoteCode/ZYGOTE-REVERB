@@ -52,7 +52,7 @@ void FeedbackDelayNetwork::configure (double sampleRate, double maxDelaySeconds,
 
     scatterSize = nextPowerOfTwo ((int) std::ceil (kMaxScatterS * fs) + kB + 1);
     for (auto& m : mixers)
-        m.ring.assign (withSignal ? (std::size_t) (kMaxLines * scatterSize) : 0, 0.0);
+        m.ring.assign (withSignal ? (std::size_t) (kMaxLines * (scatterSize + kB)) : 0, 0.0);
     mixerFadeStep = 1.0 / (kStructureFadeS * fs);
     lengthFadeStep = 1.0 / (kLengthFadeS * fs);
     freezeStep = 1.0 / (kFreezeFadeS * fs);
@@ -115,6 +115,7 @@ void FeedbackDelayNetwork::configure (double sampleRate, double maxDelaySeconds,
     configureMixer (mixers[(std::size_t) activeMixer]);
     assignLengths();
     updateGainVectors();
+    voicesTuned = false;
     setShimmer (shimmer); // sets the voices for this rate and designs the filters
     reset();
 }
@@ -372,12 +373,13 @@ void FeedbackDelayNetwork::updateHoldGains() noexcept
 
 void FeedbackDelayNetwork::setShimmer (const ShimmerSettings& s) noexcept
 {
-    const bool voicing = s.semitones != shimmer.semitones || s.cutoffHz != shimmer.cutoffHz || ! running;
+    const bool voicing = s.semitones != shimmer.semitones || s.cutoffHz != shimmer.cutoffHz || ! voicesTuned;
     const bool amount = s.amount != shimmer.amount;
     if (! voicing && ! amount)
         return;
     shimmer = s;
     shimmer.amount = clamp01 (s.amount);
+    voicesTuned = true;
     if (voicing)
         for (auto& v : voices)
         {
@@ -629,22 +631,50 @@ void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
     for (int i = 0; i < m.lines; ++i)
     {
         const auto j = (std::size_t) i;
-        double* r = m.ring.data() + (std::ptrdiff_t) i * scatterSize;
+        // The ring holds whole blocks; its first block is mirrored after its end, so every read is
+        // contiguous.
+        double* r = m.ring.data() + (std::ptrdiff_t) i * (scatterSize + kB);
         double* out = z[m.target[j]];
         const double gain = m.gain[j], sign = m.sign[j];
-        for (int s = 0; s < kB; ++s)
-            r[(m.write + s) & mask] = x[i][s];
-        const int start = m.write - m.delay[j];
+        std::memcpy (r + m.write, x[i], sizeof (double) * kB);
+        if (m.write == 0)
+            std::memcpy (r + scatterSize, x[i], sizeof (double) * kB);
+        const double* d = r + ((m.write - m.delay[j]) & mask);
         if (block.holding)
             for (int s = 0; s < kB; ++s) // lossless while frozen: the compensation gain goes to 1
-                out[s] = sign * (gain + block.hold[s] * (1.0 - gain)) * r[(start + s) & mask];
+                out[s] = sign * (gain + block.hold[s] * (1.0 - gain)) * d[s];
         else
             for (int s = 0; s < kB; ++s)
-                out[s] = sign * gain * r[(start + s) & mask];
+                out[s] = sign * gain * d[s];
     }
     m.write = (m.write + kB) & mask;
     transform (z);
     std::memcpy (x, z, sizeof (double) * kB * (std::size_t) m.lines);
+}
+
+void FeedbackDelayNetwork::process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
+{
+    for (int done = 0; done < n;)
+    {
+        if (position == 0)
+            beginBlock();
+        const int m = std::min (n - done, kB - position);
+        for (int i = 0; i < m; ++i)
+        {
+            const double l = inL[done + i], r = inR[done + i];
+            outL[done + i] = outBlock[0][position + i];
+            outR[done + i] = outBlock[1][position + i];
+            inBlock[0][position + i] = l;
+            inBlock[1][position + i] = r;
+        }
+        position += m;
+        done += m;
+        if (position == kB)
+        {
+            endBlock();
+            position = 0;
+        }
+    }
 }
 
 void FeedbackDelayNetwork::endBlock() noexcept

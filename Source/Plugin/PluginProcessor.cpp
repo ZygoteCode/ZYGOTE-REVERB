@@ -55,7 +55,10 @@ void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     engine.prepare (sampleRate, maximumExpectedSamplesPerBlock); // drops IR data built for another rate
     convolution->setSampleRate (sampleRate);                    // ... and the builder makes new data
     reader.read (snapshot);
-    engine.setSettings (params::mapToEngine (snapshot.data(), lastTempo.load(), sampleRate));
+    mappedValues = snapshot;
+    mappedTempo = lastTempo.load();
+    mappedSettings = params::mapToEngine (snapshot.data(), mappedTempo, sampleRate);
+    engine.setSettings (mappedSettings);
     engine.reset();
     dryCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
     sidechainCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
@@ -129,7 +132,13 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         convolution->acknowledge (prepared);
     }
     reader.read (snapshot);
-    engine.setSettings (params::mapToEngine (snapshot.data(), lastTempo.load (std::memory_order_relaxed), getSampleRate()));
+    if (const double tempo = lastTempo.load (std::memory_order_relaxed); tempo != mappedTempo || snapshot != mappedValues)
+    {
+        mappedSettings = params::mapToEngine (snapshot.data(), tempo, getSampleRate());
+        mappedValues = snapshot;
+        mappedTempo = tempo;
+    }
+    engine.setSettings (mappedSettings);
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, sidechainL, sidechainR);
 
     if (fading && n <= dryCopy.getNumSamples())

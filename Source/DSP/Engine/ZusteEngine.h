@@ -129,6 +129,9 @@ struct EngineTelemetry
         +12 dBFS RMS, the back-edge gain is reduced (5 ms attack, 500 ms release);
       - Output protection (the specification's "clipping prevention"): above +6 dBFS peak a fast
         gain reduction (0.5 ms / 150 ms), plus a hard ceiling at +12 dBFS.
+    Processing (v0.4) runs in chunks of up to 64 samples. When the graph has no back edges and no
+    level is moving, each node processes the whole chunk at once (vector kernels); otherwise the
+    chunk runs sample by sample as in the equation above. Both give the same samples.
     Latency: 0 samples. No allocation after prepare(). */
 class ZusteEngine
 {
@@ -156,7 +159,30 @@ public:
     [[nodiscard]] bool isConvolutionInUse (const PreparedConvolution* p) const noexcept { return convNode.isInUse (p); }
 
 private:
-    void processNode (int node, double inL, double inR, double& outL, double& outR) noexcept;
+    static constexpr int kChunk = 64;
+    /** Signals and smoothed controls of up to 64 samples on their way through the engine. */
+    struct Chunk
+    {
+        alignas (32) double in[2][kChunk], dry[2][kChunk], feed[2][kChunk], wet[2][kChunk];
+        double guard[kChunk], duck[kChunk];
+        double inputGain[kChunk], dryGain[kChunk], wetGain[kChunk], outputGain[kChunk], width[kChunk];
+        double earlyLevel[kChunk], lateLevel[kChunk], preEarly[kChunk], preLate[kChunk];
+    };
+
+    void processNode (int node, const Chunk& c, int first, int n, double* l, double* r) noexcept;
+    [[nodiscard]] bool graphRunsInBlocks() const noexcept;
+    void runGraphInBlocks (Chunk& c, int n) noexcept;
+    void runGraphBySamples (Chunk& c, int n) noexcept;
+    [[nodiscard]] static constexpr bool isReverbNode (int j) noexcept
+    {
+        return j == (int) Node::EarlyReflections || j == (int) Node::LateTail || j == (int) Node::Convolution;
+    }
+    /** Ducking of the reverb nodes (target 1) or of the late field only (target 2). */
+    [[nodiscard]] bool isDucked (int j) const noexcept
+    {
+        const int target = current.smart.duckTarget;
+        return (target == 1 && isReverbNode (j)) || (target == 2 && (j == (int) Node::LateTail || j == (int) Node::Convolution));
+    }
     void applyLate (const LateSettings& s, bool force) noexcept;
     void updateGainBounds() noexcept;
     void resetNode (int node) noexcept;
@@ -196,10 +222,12 @@ private:
     bool wetLowCutOn = false, wetHighCutOn = false;
 
     // Cycle Guard and output protection
+    double guardMinGain = 1.0; // of the current process() call
     double guardPower = 0.0, guardGain = 1.0, aGuardPower = 0.0, aGuardAttack = 0.0, aGuardRelease = 0.0;
     double protectGain = 1.0, aProtectAttack = 0.0, aProtectRelease = 0.0;
 
     EngineTelemetry telemetry;
+    Chunk chunk;
 };
 
 } // namespace zygote::reverb

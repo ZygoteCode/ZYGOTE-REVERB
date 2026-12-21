@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace zygote::reverb
 {
@@ -278,10 +279,9 @@ void GraphicEq::prepare (double sampleRate)
 
 void GraphicEq::reset() noexcept
 {
-    for (auto& band : state)
-        for (auto& st : band)
-            st.reset();
+    clearState();
     config = pendingConfig;
+    stereo = settings.stereo;
     gains = gainsTarget;
     applyCoefficients();
     mixTarget = (config >= 0) ? 1.0 : 0.0;
@@ -326,13 +326,27 @@ void GraphicEq::design() noexcept
     cachedMaxGain = (settings.stereo == EqStereoMode::Stereo) ? processed : std::max (1.0, processed);
 }
 
+void GraphicEq::clearState() noexcept
+{
+    std::memset (cascade.ic1, 0, sizeof cascade.ic1);
+    std::memset (cascade.ic2, 0, sizeof cascade.ic2);
+}
+
 void GraphicEq::applyCoefficients() noexcept
 {
     if (config < 0)
         return;
     const auto& d = designers[(std::size_t) config];
-    for (int k = 0; k < d.size(); ++k)
-        coeffs[(std::size_t) k] = svfBell (d.centre (k), d.quality (k), gains[(std::size_t) k], fs);
+    // Channel 0 is left or mid, channel 1 right or side; the one that is not processed gets identities.
+    const bool on[2] = { stereo != EqStereoMode::Right && stereo != EqStereoMode::Side,
+                         stereo != EqStereoMode::Left && stereo != EqStereoMode::Mid };
+    const int stages = (d.size() + 7) & ~7; // whole groups of the kernel
+    for (int k = 0; k < std::min (stages, SvfCascade::kMaxStages); ++k)
+    {
+        const auto c = k < d.size() ? svfBell (d.centre (k), d.quality (k), gains[(std::size_t) k], fs) : SvfCoefficients {};
+        for (int ch = 0; ch < 2; ++ch)
+            setCascadeStage (cascade, k, ch, k < d.size() && on[ch] ? c : SvfCoefficients {});
+    }
 }
 
 void GraphicEq::setSettings (const GraphicEqSettings& s) noexcept
@@ -340,12 +354,11 @@ void GraphicEq::setSettings (const GraphicEqSettings& s) noexcept
     if (s == settings)
         return;
     const int newConfig = configOf (s.bands);
-    const bool stereoChanged = s.stereo != settings.stereo;
     settings = s;
     design();
-    if (newConfig != config || stereoChanged)
+    pendingConfig = newConfig;
+    if (newConfig != config || s.stereo != stereo)
     {
-        pendingConfig = newConfig;
         mixTarget = 0.0; // fade out; switch size or stereo mode at silence; fade back in
     }
     else
@@ -355,78 +368,88 @@ void GraphicEq::setSettings (const GraphicEqSettings& s) noexcept
     }
 }
 
-void GraphicEq::process (double& l, double& r) noexcept
+void GraphicEq::run (double* l, double* r, int n) noexcept
 {
-    if (mix <= 0.0 && mixTarget <= 0.0)
-    {
-        if (pendingConfig != config)
+    const int stages = std::min ((kSizes[config] + 7) & ~7, SvfCascade::kMaxStages);
+    const bool midSide = stereo == EqStereoMode::Mid || stereo == EqStereoMode::Side;
+    if (midSide)
+        for (int i = 0; i < n; ++i)
         {
-            config = pendingConfig;
-            for (auto& band : state)
-                for (auto& st : band)
-                    st.reset();
-            gains = gainsTarget;
-            applyCoefficients();
-            mixTarget = (config >= 0) ? 1.0 : 0.0;
+            const double m = 0.5 * (l[i] + r[i]), s = 0.5 * (l[i] - r[i]);
+            l[i] = m;
+            r[i] = s;
         }
-        if (mixTarget <= 0.0)
-            return;
-    }
-    if (++counter >= kControlInterval)
-    {
-        counter = 0;
-        if (gliding && config >= 0)
+    vectorKernels().svfCascade (cascade, 0, stages, l, r, n);
+    if (midSide)
+        for (int i = 0; i < n; ++i)
         {
-            bool done = true;
+            const double m = l[i], s = r[i];
+            l[i] = m + s;
+            r[i] = m - s;
+        }
+}
+
+void GraphicEq::process (double* l, double* r, int numSamples) noexcept
+{
+    constexpr int kChunk = 64;
+    for (int done = 0; done < numSamples;)
+    {
+        if (mix <= 0.0 && mixTarget <= 0.0)
+        {
+            if (pendingConfig != config || stereo != settings.stereo)
+            {
+                config = pendingConfig;
+                stereo = settings.stereo;
+                clearState();
+                gains = gainsTarget;
+                applyCoefficients();
+                mixTarget = (config >= 0) ? 1.0 : 0.0;
+            }
+            if (mixTarget <= 0.0)
+                return;
+        }
+        if (counter == 0 && gliding && config >= 0)
+        {
+            bool finished = true;
             for (int k = 0; k < kSizes[config]; ++k)
             {
                 double& g = gains[(std::size_t) k];
                 g += aControl * (gainsTarget[(std::size_t) k] - g);
                 if (std::abs (gainsTarget[(std::size_t) k] - g) > 1.0e-4)
-                    done = false;
+                    finished = false;
                 else
                     g = gainsTarget[(std::size_t) k];
             }
-            gliding = ! done;
+            gliding = ! finished;
             applyCoefficients();
         }
-    }
-    if (mix != mixTarget)
-        mix = (mix < mixTarget) ? std::min (mixTarget, mix + mixStep) : std::max (mixTarget, mix - mixStep);
-    if (config < 0)
-        return;
-    const int bands = kSizes[config];
-    auto run = [this, bands] (int slot, double x) {
-        double y = x;
-        for (int k = 0; k < bands; ++k)
-            y = state[(std::size_t) k][(std::size_t) slot].process (coeffs[(std::size_t) k], y);
-        return x + mix * (y - x);
-    };
-    switch (settings.stereo)
-    {
-        case EqStereoMode::Stereo:
-            l = run (0, l);
-            r = run (1, r);
-            break;
-        case EqStereoMode::Left:  l = run (0, l); break;
-        case EqStereoMode::Right: r = run (1, r); break;
-        case EqStereoMode::Mid:
+        // Coefficients change at the control rate only while the gains glide.
+        const int n = std::min (numSamples - done, gliding ? kControlInterval - counter : kChunk);
+        counter = gliding ? (counter + n) % kControlInterval : 0;
+        double* const x = l + done;
+        double* const y = r + done;
+        if (mix >= 1.0 && mixTarget >= 1.0)
         {
-            const double s = 0.5 * (l - r);
-            const double mid = run (0, 0.5 * (l + r));
-            l = mid + s;
-            r = mid - s;
-            break;
+            run (x, y, n);
         }
-        case EqStereoMode::Side:
+        else if (config >= 0)
         {
-            const double mid = 0.5 * (l + r);
-            const double s = run (0, 0.5 * (l - r));
-            l = mid + s;
-            r = mid - s;
-            break;
+            double dryL[kChunk], dryR[kChunk];
+            std::copy (x, x + n, dryL);
+            std::copy (y, y + n, dryR);
+            run (x, y, n);
+            for (int i = 0; i < n; ++i)
+            {
+                mix = (mix < mixTarget) ? std::min (mixTarget, mix + mixStep) : std::max (mixTarget, mix - mixStep);
+                x[i] = dryL[i] + mix * (x[i] - dryL[i]);
+                y[i] = dryR[i] + mix * (y[i] - dryR[i]);
+            }
         }
-        case EqStereoMode::Count: break;
+        else
+        {
+            mix = 0.0;
+        }
+        done += n;
     }
 }
 

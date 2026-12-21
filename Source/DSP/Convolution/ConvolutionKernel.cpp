@@ -12,22 +12,33 @@ int ConvolutionPlan::maxIrSamples (double sampleRate) noexcept
     return std::clamp ((int) std::ceil (kMaxIrSeconds * sampleRate), kHeadTaps, kMaxIrSamples);
 }
 
-int ConvolutionPlan::partitions (int segment, int length) noexcept
+ConvolutionPlan ConvolutionPlan::forRate (double sampleRate) noexcept
 {
-    const int begin = kOffset[segment];
-    const int end = (segment < kNumSegments - 1) ? std::min (length, kEnd[segment]) : length;
-    if (end <= begin)
-        return 0;
-    return (end - begin + kBlock[segment] - 1) / kBlock[segment];
+    ConvolutionPlan p;
+    const int largest = sampleRate <= 50000.0 ? 8192 : (sampleRate <= 100000.0 ? 16384 : kMaxBlock);
+    p.block[3] = largest;
+    p.offset[3] = 2 * largest;
+    return p;
+}
+
+int ConvolutionPlan::partitions (int segment, int length) const noexcept
+{
+    const auto s = (std::size_t) segment;
+    const int last = std::min (length, end (segment));
+    return last <= offset[s] ? 0 : (last - offset[s] + block[s] - 1) / block[s];
 }
 
 std::unique_ptr<ConvolutionKernel> buildConvolutionKernel (const std::vector<std::vector<float>>& channels, TrueStereoOrder order,
-                                                          int maxLength)
+                                                          double sampleRate, int maxLength)
 {
     if (channels.empty() || channels[0].empty())
         return nullptr;
     const int numChannels = (int) channels.size();
     auto kernel = std::make_unique<ConvolutionKernel>();
+    const auto plan = ConvolutionPlan::forRate (sampleRate);
+    kernel->plan = plan;
+    if (maxLength <= 0)
+        maxLength = ConvolutionPlan::maxIrSamples (sampleRate);
 
     // Path table: (input, output, source channel).
     struct Route
@@ -54,11 +65,12 @@ std::unique_ptr<ConvolutionKernel> buildConvolutionKernel (const std::vector<std
     length = std::min (length, std::clamp (maxLength, 1, ConvolutionPlan::kMaxIrSamples));
     kernel->length = length;
     for (int s = 0; s < ConvolutionPlan::kNumSegments; ++s)
-        kernel->partitions[(std::size_t) s] = ConvolutionPlan::partitions (s, length);
+        kernel->partitions[(std::size_t) s] = plan.partitions (s, length);
 
     RealFft<float> ffts[ConvolutionPlan::kNumSegments];
     for (int s = 0; s < ConvolutionPlan::kNumSegments; ++s)
-        ffts[s].prepare ((int) std::lround (std::log2 (2.0 * ConvolutionPlan::kBlock[s])));
+        if (kernel->partitions[(std::size_t) s] > 0)
+            ffts[s].prepare ((int) std::lround (std::log2 (2.0 * plan.block[(std::size_t) s])));
 
     for (const auto& r : routes)
     {
@@ -67,13 +79,13 @@ std::unique_ptr<ConvolutionKernel> buildConvolutionKernel (const std::vector<std
         ConvolutionKernel::Path path;
         path.input = r.input;
         path.output = r.output;
-        path.head.resize (ConvolutionPlan::kHeadTaps);
+        path.headReversed.resize (ConvolutionPlan::kHeadTaps);
         for (int i = 0; i < ConvolutionPlan::kHeadTaps; ++i)
-            path.head[(std::size_t) i] = tap (i);
+            path.headReversed[(std::size_t) (ConvolutionPlan::kHeadTaps - 1 - i)] = tap (i);
 
         for (int s = 0; s < ConvolutionPlan::kNumSegments; ++s)
         {
-            const int B = ConvolutionPlan::kBlock[s], P = kernel->partitions[(std::size_t) s];
+            const int B = plan.block[(std::size_t) s], P = kernel->partitions[(std::size_t) s];
             auto& spectra = path.spectra[(std::size_t) s];
             spectra.assign ((std::size_t) P * (std::size_t) (B + 1), {});
             std::vector<float> frame ((std::size_t) (2 * B));
@@ -81,8 +93,8 @@ std::unique_ptr<ConvolutionKernel> buildConvolutionKernel (const std::vector<std
             {
                 // Partition k: taps [offset + k B, offset + (k+1) B), zero-padded to 2B.
                 std::fill (frame.begin(), frame.end(), 0.0f);
-                const int start = ConvolutionPlan::kOffset[s] + k * B;
-                const int stop = (s < ConvolutionPlan::kNumSegments - 1) ? ConvolutionPlan::kEnd[s] : length;
+                const int start = plan.offset[(std::size_t) s] + k * B;
+                const int stop = std::min (plan.end (s), length);
                 for (int i = 0; i < B && start + i < stop; ++i)
                     frame[(std::size_t) i] = tap (start + i);
                 ffts[s].forward (frame.data(), spectra.data() + (std::size_t) k * (std::size_t) (B + 1));

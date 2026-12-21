@@ -2,6 +2,7 @@
 
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Core/Smoothing.h"
+#include "DSP/Delay/ReverseChunks.h"
 #include "DSP/Dynamics/EnvelopeFollower.h"
 #include "DSP/Eq/ParametricEq.h"
 #include "DSP/Filters/Svf.h"
@@ -19,10 +20,14 @@ enum class DelayMode
     MultiTap, // stereo lines plus up to four rhythmic taps
 };
 
+/** What happens when the delay time changes. */
 enum class TimeChange
 {
-    Glide,     // the read position slews (tape-like pitch bend)
-    Crossfade, // a second read head fades in at the new time (clean, no pitch change)
+    Glide,     // the read position slews exponentially (pitch bend proportional to the change)
+    Crossfade, // a second read head fades in at the new time over 40 ms (clean, no pitch change)
+    Tape,      // the read head has inertia and a speed limit: the pitch bends by an octave at most
+    Jump,      // the read head jumps, with a 3 ms fade
+    Hold,      // the repeats keep their time until the control rests for 150 ms and a repeat ends
 };
 
 struct DelaySettings
@@ -40,6 +45,7 @@ struct DelaySettings
     TimeChange timeChange = TimeChange::Crossfade;
     double glideS = 0.15;
     bool freeze = false;
+    bool reverse = false;        // the repeats play backwards (chunks of the delay time)
     // Ducking of the delay output by the input level.
     double duckRangeDb = 0.0, duckThresholdDb = -30.0, duckAttackS = 0.010, duckReleaseS = 0.250;
     // Multi-tap: tap k at tapTime[k] * timeLeft, level and pan (-1 .. 1).
@@ -53,7 +59,8 @@ struct DelaySettings
         r_c[n]   = read_c(tau_c(n) + wow(n) + flutter(n))            Hermite fractional read
         f_c[n]   = sat( EQ( HP( LP( D_c( r_c ) ) ) ) )               feedback path, D = allpass diffuser
         w_c[n]   = x_c[n] g_in + fb ((1 - k) f_c[n] + k f_{c'}[n])   k = cross-feedback
-        y_c[n]   = r_c[n] (1 - duck(n)) + taps
+        y_c[n]   = r_c[n] (1 - duck(n)) + taps                       with Reverse: B_c(w_c) instead of r_c,
+                                                                      B plays w backwards in chunks (ReverseChunks)
 
     Stability: the one-pole filters and the allpass diffuser have |H| <= 1, the saturation has
     slope <= 1 through the origin, and the 2x2 feedback matrix fb [[1-k, k], [k, 1-k]] has spectral
@@ -84,7 +91,8 @@ private:
         OnePoleTpt lowCut, highCut;
         AllpassDiffuser diffuser;
         double readA = 0.0, readB = 0.0, glideTarget = 0.0;
-        double fbSample = 0.0;
+        double speed = 0.0; // Tape: movement of the read head, samples per sample
+        ReverseChunks backwards;
     };
 
     double readChannel (Channel& c, double modulation) noexcept;
@@ -95,7 +103,13 @@ private:
     std::array<Channel, 2> ch;
     ControlRateLfo wow, flutter;
     EnvelopeFollower duckDetector;
-    double xfade = 1.0, xfadeStep = 0.0, aGlide = 0.0;
+    void startCrossfade (double seconds) noexcept;
+
+    double xfade = 1.0, xfadeStep = 0.0, aGlide = 0.0, aTape = 0.0;
+    double lastTargets[2] {};      // Hold: the newest times and for how long they have not moved
+    int settledFor = 0, sinceRepeat = 0;
+    double reverseMix = 0.0, reverseStep = 0.0;
+    bool reversing = false;
     double freezeMix = 0.0, freezeStep = 0.0;
     OnePoleSmoother feedbackGain, crossGain, duckGain;
     ParametricEq fbEq;

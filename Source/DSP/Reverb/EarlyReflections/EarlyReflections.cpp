@@ -1,5 +1,7 @@
 #include "DSP/Reverb/EarlyReflections/EarlyReflections.h"
 
+#include "DSP/Core/VectorKernels.h"
+
 namespace zygote::reverb
 {
 namespace
@@ -110,6 +112,35 @@ void EarlyReflections::process (double inL, double inR, double& outL, double& ou
     }
     outL = lowpassL[0].process (gL[0]) + lowpassL[1].process (gL[1]) + lowpassL[2].process (gL[2]);
     outR = lowpassR[0].process (gR[0]) + lowpassR[1].process (gR[1]) + lowpassR[2].process (gR[2]);
+}
+
+void EarlyReflections::process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
+{
+    if (fade < 1.0)
+    {
+        for (int i = 0; i < n; ++i)
+            process (inL[i], inR[i], outL[i], outR[i]);
+        return;
+    }
+    double mono[kMaxBlock], groups[2][3][kMaxBlock] {};
+    for (int i = 0; i < n; ++i)
+        mono[i] = 0.5 * (inL[i] + inR[i]);
+    input.push (mono, n);
+    const auto& kernels = vectorKernels();
+    auto addTaps = [&] (int count, const auto& delays, const auto& gains, const auto& orders, double (&into)[3][kMaxBlock]) {
+        for (std::size_t t = 0; t < (std::size_t) count; ++t)
+        {
+            double* y = into[orders[t]];
+            input.forEachPiece (delays[t], n, [&] (const double* x, int i, int m) { kernels.addScaled (y + i, x, gains[t], m); });
+        }
+    };
+    addTaps (current.numL, current.delayL, current.gainL, current.orderL, groups[0]);
+    addTaps (current.numR, current.delayR, current.gainR, current.orderR, groups[1]);
+    for (int i = 0; i < n; ++i)
+    {
+        outL[i] = lowpassL[0].process (groups[0][0][i]) + lowpassL[1].process (groups[0][1][i]) + lowpassL[2].process (groups[0][2][i]);
+        outR[i] = lowpassR[0].process (groups[1][0][i]) + lowpassR[1].process (groups[1][1][i]) + lowpassR[2].process (groups[1][2][i]);
+    }
 }
 
 } // namespace zygote::reverb

@@ -100,6 +100,10 @@ private:
     ZusteEngine engine;
     MeterState meters;
     std::array<float, kMaxParameters> snapshot {};
+    // Audio thread: the settings mapped last and what they were mapped from (mapped only on change).
+    std::array<float, kMaxParameters> mappedValues {};
+    double mappedTempo = 0.0;
+    reverb::EngineSettings mappedSettings;
     juce::AudioParameterBool* bypassParameter = nullptr;
     std::unique_ptr<presets::PresetManager> presetManager;
     std::unique_ptr<ConvolutionManager> convolution; // after the engine: destroyed first

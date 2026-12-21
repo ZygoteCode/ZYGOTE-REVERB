@@ -5,6 +5,7 @@ add_library(zygote_reverb_dsp STATIC
     Core/CpuFeatures.cpp
     Core/DspInfo.cpp
     Core/Fft.cpp
+    Core/VectorKernels.cpp
     Convolution/ConvolutionKernel.cpp
     Convolution/ConvolutionEngine.cpp
     Convolution/IrTools.cpp
@@ -35,7 +36,7 @@ add_library(zygote_reverb_dsp STATIC
 
 # Vector kernels compiled a second time for AVX2; chosen at run time (Core/CpuFeatures).
 if (CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|x64")
-    set(ZYGOTE_AVX2_SOURCES Reverb/FDN/FdnKernelAvx2.cpp)
+    set(ZYGOTE_AVX2_SOURCES Reverb/FDN/FdnKernelAvx2.cpp Core/VectorKernelsAvx2.cpp)
     target_sources(zygote_reverb_dsp PRIVATE ${ZYGOTE_AVX2_SOURCES})
     if (MSVC)
         set_source_files_properties(${ZYGOTE_AVX2_SOURCES} PROPERTIES COMPILE_OPTIONS "/arch:AVX2")

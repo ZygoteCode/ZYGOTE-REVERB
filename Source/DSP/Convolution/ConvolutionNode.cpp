@@ -289,7 +289,7 @@ std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const
 
     if (spec.mode == ConvolutionMode::Convolution)
     {
-        p->kernel = buildConvolutionKernel (processed.channels, spec.order, maxLength);
+        p->kernel = buildConvolutionKernel (processed.channels, spec.order, fs);
         p->kernelGainBound = estimateKernelGainBound (processed.channels, spec.order, maxLength);
         return p;
     }
@@ -312,7 +312,7 @@ std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const
         for (int i = 0; i < splitN; ++i)
             early[c][(std::size_t) i] = (float) (processed.channels[c][(std::size_t) i] * window[(std::size_t) i]);
     }
-    p->kernel = buildConvolutionKernel (early, spec.order, maxLength);
+    p->kernel = buildConvolutionKernel (early, spec.order, fs);
     p->kernelGainBound = estimateKernelGainBound (early, spec.order, maxLength);
     matchTail (*p, y, window, fs, timing);
     return p;
@@ -457,30 +457,41 @@ double ConvolutionNode::gainBound() const noexcept
     return g * dbToAmplitude (settings.levelDb) * std::max (1.0, std::clamp (settings.width, 0.0, 2.0));
 }
 
-void ConvolutionNode::process (double inL, double inR, double& outL, double& outR) noexcept
+void ConvolutionNode::process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
 {
-    preDelay[0].push (inL);
-    preDelay[1].push (inR);
-    const double d = preDelaySamples.next();
-    const double uL = preDelay[0].readLinear (d), uR = preDelay[1].readLinear (d);
-    double yL = 0.0, yR = 0.0;
-    engine.process (uL, uR, yL, yR);
+    double u[2][kMaxBlock], y[2][kMaxBlock];
+    for (int i = 0; i < n; ++i)
+    {
+        preDelay[0].push (inL[i]);
+        preDelay[1].push (inR[i]);
+        const double d = preDelaySamples.next();
+        u[0][i] = preDelay[0].readLinear (d);
+        u[1][i] = preDelay[1].readLinear (d);
+    }
+    engine.process (u[0], u[1], y[0], y[1], n);
 
     if (tailActive)
     {
-        tailDelay[0].push (uL);
-        tailDelay[1].push (uR);
-        const double td = tailDelaySamples.next();
-        const double a = tailDiffuser[0].process (tailDelay[0].readLinear (td));
-        const double b = tailDiffuser[1].process (tailDelay[1].readLinear (td));
-        double tL = 0.0, tR = 0.0;
-        tail.process (a, b, tL, tR);
-        tL = tailHighShelf[0].process (tailLowShelf[0].process (tL));
-        tR = tailHighShelf[1].process (tailLowShelf[1].process (tR));
-        const double g = tailGain.next();
-        yL += g * tL;
-        yR += g * tR;
-        if (tailGainTarget == 0.0 && g < 1.0e-7)
+        for (int i = 0; i < n; ++i)
+        {
+            tailDelay[0].push (u[0][i]);
+            tailDelay[1].push (u[1][i]);
+            const double d = tailDelaySamples.next();
+            u[0][i] = tailDelay[0].readLinear (d);
+            u[1][i] = tailDelay[1].readLinear (d);
+        }
+        for (int c = 0; c < 2; ++c)
+            tailDiffuser[c].process (u[c], n);
+        tail.process (u[0], u[1], u[0], u[1], n);
+        bool fadedOut = false;
+        for (int i = 0; i < n; ++i)
+        {
+            const double g = tailGain.next();
+            for (int c = 0; c < 2; ++c)
+                y[c][i] += g * tailHighShelf[c].process (tailLowShelf[c].process (u[c][i]));
+            fadedOut = tailGainTarget == 0.0 && g < 1.0e-7;
+        }
+        if (fadedOut)
         {
             // Faded out: stop and clear, so a later hybrid IR starts from silence.
             tailActive = false;
@@ -495,21 +506,25 @@ void ConvolutionNode::process (double inL, double inR, double& outL, double& out
         }
     }
 
-    if (lowCutOn)
+    for (int i = 0; i < n; ++i)
     {
-        yL = lowCut[0].process (yL);
-        yR = lowCut[1].process (yR);
+        double yL = y[0][i], yR = y[1][i];
+        if (lowCutOn)
+        {
+            yL = lowCut[0].process (yL);
+            yR = lowCut[1].process (yR);
+        }
+        if (highCutOn)
+        {
+            yL = highCut[0].process (yL);
+            yR = highCut[1].process (yR);
+        }
+        const double w = widthSmoothed.next();
+        const double mid = 0.5 * (yL + yR), side = 0.5 * (yL - yR) * w;
+        const double g = level.next();
+        outL[i] = g * (mid + side);
+        outR[i] = g * (mid - side);
     }
-    if (highCutOn)
-    {
-        yL = highCut[0].process (yL);
-        yR = highCut[1].process (yR);
-    }
-    const double w = widthSmoothed.next();
-    const double mid = 0.5 * (yL + yR), side = 0.5 * (yL - yR) * w;
-    const double g = level.next();
-    outL = g * (mid + side);
-    outR = g * (mid - side);
 }
 
 } // namespace zygote::reverb

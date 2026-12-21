@@ -117,6 +117,132 @@ TEST_CASE ("Delay: time changes crossfade without clicks and freeze sustains", "
     REQUIRE (b >= a * 0.95);
 }
 
+TEST_CASE ("Delay: every time-change mode moves the read head as documented", "[delay][timechange]")
+{
+    // A ramp as input: the output is n - delay(n), so the delay can be read off the output (the
+    // loop reads before it writes: one sample more than the read position).
+    DelayEngine d;
+    d.prepare (kFs);
+    DelaySettings s;
+    s.feedback = 0.0;
+    s.timeLeftS = s.timeRightS = 0.250;
+    auto trajectory = [&] (TimeChange mode, double from, double to, bool dragged) {
+        s.timeChange = mode;
+        s.timeLeftS = s.timeRightS = from;
+        d.setSettings (s);
+        d.reset();
+        const int start = (int) kFs, total = (int) (3.5 * kFs), drag = dragged ? (int) (0.3 * kFs) : 1;
+        std::vector<double> delay;
+        for (int n = 0; n < total; ++n)
+        {
+            if (n % 64 == 0 && n >= start)
+            {
+                s.timeLeftS = s.timeRightS = from + (to - from) * std::min (1.0, (double) (n - start + 64) / drag);
+                d.setSettings (s);
+            }
+            double l = 0.0, r = 0.0;
+            d.process (n, n, l, r);
+            if (n >= start)
+                delay.push_back (n - 1 - l);
+        }
+        return delay;
+    };
+    const double a = 0.250 * kFs, b = 0.400 * kFs;
+    SECTION ("Tape: bounded pitch bend, no overshoot, exact landing")
+    {
+        for (bool up : { true, false })
+        {
+            const auto t = trajectory (TimeChange::Tape, up ? 0.250 : 0.400, up ? 0.400 : 0.250, false);
+            double fastest = -9.0, slowest = 9.0;
+            for (std::size_t i = 1; i < t.size(); ++i)
+            {
+                const double ratio = 1.0 - (t[i] - t[i - 1]); // playback speed
+                fastest = std::max (fastest, ratio);
+                slowest = std::min (slowest, ratio);
+                REQUIRE (t[i] < b + 1.0);
+                REQUIRE (t[i] > a - 1.0);
+            }
+            REQUIRE (fastest < 2.02);
+            REQUIRE (slowest > 0.48);
+            REQUIRE ((up ? slowest < 0.60 : fastest > 1.4)); // and it does bend
+            REQUIRE_THAT (t.back(), WithinAbs (up ? b : a, 0.01));
+        }
+    }
+    SECTION ("Jump: at the new time after 3 ms")
+    {
+        const auto t = trajectory (TimeChange::Jump, 0.250, 0.400, false);
+        REQUIRE_THAT (t[(std::size_t) (0.0045 * kFs)], WithinAbs (b, 0.1));
+    }
+    SECTION ("Hold: nothing moves while the control does, then one clean change")
+    {
+        const auto t = trajectory (TimeChange::Hold, 0.250, 0.400, true);
+        for (std::size_t i = 0; i < (std::size_t) (0.45 * kFs); ++i) // 0.30 s of movement + 0.15 s of rest
+            REQUIRE_THAT (t[i], WithinAbs (a, 0.1));
+        REQUIRE_THAT (t[(std::size_t) (0.75 * kFs)], WithinAbs (b, 0.1)); // at most one repeat later
+    }
+}
+
+TEST_CASE ("Reverse delay plays each chunk backwards at the same level", "[delay][reverse]")
+{
+    ReverseChunks r;
+    r.prepare (kFs, 2.0);
+    const int L = 12000;
+    r.setLength (L);
+    r.reset();
+    Random rng (31u);
+    std::vector<double> x (10 * (std::size_t) L), y (x.size());
+    for (auto& v : x)
+        v = rng.nextBipolar();
+    for (std::size_t i = 0; i < x.size(); ++i)
+        y[i] = r.process (x[i]);
+    const int fade = 1440; // 30 ms
+    for (int chunk = 1; chunk < 9; ++chunk)
+        for (int m = fade + 1; m < L; m += 7)
+            REQUIRE_THAT (y[(std::size_t) ((chunk + 1) * L + m)], WithinAbs (x[(std::size_t) ((chunk + 1) * L - 1 - m)], 1.0e-6));
+    REQUIRE_THAT (energy (y, 2 * L, 9 * L) / energy (x, L, 8 * L), WithinAbs (1.0, 0.03));
+
+    // A new length starts with a new chunk; whatever happens, the output has no steps.
+    r.reset();
+    double previous = 0.0, worst = 0.0;
+    for (int i = 0; i < 200000; ++i)
+    {
+        if (i % 9000 == 0)
+            r.setLength (400 + rng.nextInt (30000));
+        const double v = r.process (std::sin (kTwoPi * 200.0 * i / kFs));
+        worst = std::max (worst, std::abs (v - previous));
+        previous = v;
+    }
+    REQUIRE (worst < 0.12); // two crossfading sines with their gains: at most about 3 x 0.026 plus the fades
+
+    // In the engine: the repeats of a decaying click grow instead, toggling is click-free, nothing allocates.
+    DelayEngine d;
+    d.prepare (kFs);
+    DelaySettings s;
+    s.timeLeftS = s.timeRightS = 0.5;
+    s.feedback = 0.0;
+    s.reverse = true;
+    d.setSettings (s);
+    d.reset();
+    zygote::test::ScopedAllocationCounter counter;
+    double early = 0.0, late = 0.0;
+    for (int i = 0; i < (int) (1.0 * kFs); ++i)
+    {
+        const double in = i < 24000 ? std::exp (-i / 4000.0) * std::sin (kTwoPi * 440.0 * i / kFs) : 0.0;
+        double l = 0.0, rr = 0.0;
+        d.process (in, in, l, rr);
+        if (i >= 24000)
+            (i < 36000 ? early : late) += l * l;
+    }
+    REQUIRE (late > 20.0 * early);
+    s.reverse = false;
+    d.setSettings (s);
+    double l = 0.0, rr = 0.0;
+    for (int i = 0; i < 48000; ++i)
+        d.process (0.0, 0.0, l, rr);
+    REQUIRE (counter.allocations() == 0);
+    REQUIRE (l == 0.0);
+}
+
 TEST_CASE ("Delay: ducking lowers the repeats while the input is loud", "[delay]")
 {
     DelayEngine d;

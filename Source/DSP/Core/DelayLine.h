@@ -41,6 +41,26 @@ public:
         buffer[(std::size_t) write] = (T) x;
     }
 
+    /** Pushes n samples; afterwards delay d of sample i of the block is read (n - 1 - i + d). */
+    template <typename S>
+    void push (const S* x, int n) noexcept
+    {
+        for (int i = 0; i < n; ++i)
+            buffer[(std::size_t) ((write + 1 + i) & mask)] = (T) x[i];
+        write = (write + n) & mask;
+    }
+
+    /** Calls f(x, i, count) for the pieces of the last n samples delayed by d (sample i of the
+        block is x[0] of its piece): at most two pieces, contiguous in memory. */
+    template <typename F>
+    void forEachPiece (int d, int n, F&& f) const noexcept
+    {
+        const int start = (write - n + 1 - d) & mask, first = std::min (n, (int) buffer.size() - start);
+        f (buffer.data() + start, 0, first);
+        if (first < n)
+            f (buffer.data(), first, n - first);
+    }
+
     [[nodiscard]] double read (int d) const noexcept { return (double) buffer[(std::size_t) ((write - d) & mask)]; }
 
     [[nodiscard]] double readLinear (double d) const noexcept

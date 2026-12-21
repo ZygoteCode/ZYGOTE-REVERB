@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Core/VectorKernels.h"
 #include "DSP/Filters/Biquad.h"
 
 #include <array>
@@ -68,6 +69,30 @@ SvfCoefficients svfLowPass (double freqHz, double q, double sampleRate) noexcept
 SvfCoefficients svfNotch (double freqHz, double q, double sampleRate) noexcept;
 SvfCoefficients svfBandPass (double freqHz, double q, double sampleRate) noexcept;
 SvfCoefficients svfTilt (double freqHz, double q, double gainDb, double sampleRate) noexcept;
+
+/** Writes one stage of a two-channel cascade (coefficients only, the state stays). */
+inline void setCascadeStage (SvfCascade& cascade, int stage, int channel, const SvfCoefficients& c) noexcept
+{
+    cascade.a1[stage][channel] = c.a1;
+    cascade.a2[stage][channel] = c.a2;
+    cascade.a3[stage][channel] = c.a3;
+    cascade.m0[stage][channel] = c.m0;
+    cascade.m1[stage][channel] = c.m1;
+    cascade.m2[stage][channel] = c.m2;
+}
+
+/** One sample through one stage and channel of a cascade (same arithmetic as the kernel). */
+inline double processCascadeStage (SvfCascade& c, int s, int channel, double v0) noexcept
+{
+    double& ic1 = c.ic1[s][channel];
+    double& ic2 = c.ic2[s][channel];
+    const double v3 = v0 - ic2;
+    const double v1 = c.a1[s][channel] * ic1 + c.a2[s][channel] * v3;
+    const double v2 = ic2 + c.a2[s][channel] * ic1 + c.a3[s][channel] * v3;
+    ic1 = 2.0 * v1 - ic1;
+    ic2 = 2.0 * v2 - ic2;
+    return c.m0[s][channel] * v0 + c.m1[s][channel] * v1 + c.m2[s][channel] * v2;
+}
 
 /** State of one SVF stage. */
 struct SvfState
