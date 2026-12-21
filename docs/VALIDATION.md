@@ -159,11 +159,16 @@ entro il 7 %** (v0.3: 4–20 % più corto). Con split a 200 ms l'EDT è entro il
 Velvet Plate (v0.3: fino a −19 %); C80 entro 0,5 dB (v0.3: fino a +2 dB). Resta un calo locale di 1–3 dB
 nei 10 ms in cui la coda comincia.
 
-**CPU**: §1 e tabella seguente (solo CONV nel grafo, tempo reale con altri carichi; stessa macchina).
+**CPU**: §1 e tabella seguente (solo CONV nel grafo, minimo di tre giri con altri carichi sulla stessa macchina).
 
 | IR | 44,1 kHz | 48 kHz | 96 kHz | 192 kHz |
 |---|---|---|---|---|
-@@CONV@@
+| stereo 0,5 s | 0,8 % | 0,9 % | 1,8 % | 3,8 % |
+| stereo 2 s | 1,1 % | 1,1 % | 2,9 % | 6,2 % |
+| stereo 5 s | 1,4 % | 1,6 % | 3,3 % | 6,9 % |
+| stereo 10 s | 1,1 % | 1,2 % | 2,7 % | 6,1 % |
+| true stereo 10 s | 1,4 % | 1,6 % | 3,3 % | 7,3 % |
+| Ibrido (80 ms di un'IR di 5 s + coda) | 2,7 % | 3,0 % | 6,1 % | 12,5 % |
 
 Le partizioni di un'IR di 10 s sono 57–71 a ogni frequenza (nella v0.3: 117 a 48 kHz, 467 a 192 kHz).
 
@@ -232,3 +237,31 @@ Alle bande basse la misura stessa ha qualche punto di rumore (pochi modi per ter
 
 **Non misurato**: ascolto. Nessun test d'ascolto formale è stato fatto; i numeri sopra dicono che la coda è
 più densa, meno periodica e più fedele al decadimento richiesto, non quanto piaccia.
+
+## 9. Cambi di parametro a suono in corso
+
+Un tono passa nel nodo mentre **un** controllo salta: ogni parametro da valore predefinito a massimo, da
+massimo a minimo, acceso e spento (1087 salti presenti in entrambe le versioni). Tutto ciò che compare molto
+sopra il tono è un gradino nel segnale, cioè un click: 1 kHz con lettura sopra 6 kHz e 90 Hz con lettura
+sopra 2 kHz (passa-alto di ordine 8), vale il peggiore dei due. Livelli rispetto al picco del segnale.
+
+| Click più forte di | v0.3.0 | v0.4.0 |
+|---|---|---|
+| −20 dB | 26 salti | 0 |
+| −30 dB | 52 | 3 |
+| −40 dB | 77 | 12 |
+
+| Controllo (salto peggiore) | v0.3.0 | v0.4.0 |
+|---|---|---|
+| Chorus Delay / Voices / Spread | −10 / −13 / −14 dB | −48 / −71 / −66 dB |
+| Wow / Flutter | −11 / −17 | −65 / −88 |
+| Diffuser: Amount, Size, Stages | −10 … −14 | sotto −85 |
+| Algorithm / Size / Density | −15 / −20 / −17 | −71 / −73 / −77 |
+| Decay / High Decay | −22 / −23 | −56 / −57 |
+| Modulation | −16 | −80 |
+| Tagli wet e della convoluzione | −14 … −22 | sotto −95 |
+| Duck Range | −23 | −92 |
+
+I tre casi rimasti sopra −30 dB sono salti istantanei di 48 dB di una banda EQ. I due pre-delay sono esclusi:
+scorrono di proposito, con una piega d'intonazione. La regressione è coperta da `SmoothChangeTests`, che
+muove ogni controllo dei nodi.

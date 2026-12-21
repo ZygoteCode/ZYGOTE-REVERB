@@ -113,7 +113,7 @@ namespace
         static void layoutColumns (juce::Rectangle<int> r, std::array<juce::Rectangle<int>, 7>& out)
         {
             const int w = r.getWidth();
-            const int widths[] = { 26, 30, (int) (w * 0.15), (int) (w * 0.24), (int) (w * 0.18), (int) (w * 0.14) };
+            const int widths[] = { 26, 42, (int) (w * 0.15), (int) (w * 0.24), (int) (w * 0.18), (int) (w * 0.14) };
             for (int i = 0; i < 6; ++i)
                 out[(std::size_t) i] = r.removeFromLeft (widths[i]).reduced (3, 1);
             out[6] = r.reduced (3, 1);

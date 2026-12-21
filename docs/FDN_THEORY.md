@@ -72,7 +72,7 @@ dalla dimensione. Vincoli:
 - **livello**: il livello d'uscita non dipende più dal numero di linee (nella v0.3 scendeva di 3 dB a ogni
   raddoppio).
 
-Un cambio di lunghezze (dimensione, linee) sfuma in 20 ms letture e prese d'uscita: niente salti.
+Un cambio di lunghezze (dimensione, linee) sfuma in 20 ms letture e prese d'uscita: niente salti (§6).
 
 ## 5. Diffusione
 
@@ -88,6 +88,21 @@ logaritmica (20 Hz – Nyquist) ed è aggiornato linea per linea; una linea che 
 riportata a 0,9995. Letture, voci di shimmer, scattering e tutte le dissolvenze sono passivi (norma ≤ 1)
 o combinazioni convesse di operatori passivi: la dimostrazione vale anche durante i cambi. Il bound del
 nodo per l'analisi del grafo è `‖c‖ · √K / (1 − max_i |H_i|)` con K prese per linea.
+
+**Cambi a suono in corso** (v0.4). Tutto si muove in 20 ms lungo `t²(3 − 2t)`, senza spigoli:
+
+- *lunghezze e prese*: seconda lettura in dissolvenza; *matrice*: le due matrici in parallelo;
+- *numero di linee*: le linee nuove partono vuote; quelle tolte non ricevono più nulla e suonano finché
+  sono vuote, poi si fermano;
+- *filtri di attenuazione*: i coefficienti vanno in linea retta dai vecchi ai nuovi. Ogni punto intermedio è
+  stabile: gli (a1, a2) stabili di un biquad formano un insieme convesso, e la matrice di stato di uno
+  stadio SVF è lineare nei coefficienti e non espansiva agli estremi;
+- *guadagni di ingresso e uscita* e compensazioni dello scattering: scorrono;
+- *profondità di modulazione*: scorre; gli LFO non ripartono più a ogni cambio di dimensione;
+- *diffusori* prima della rete: letture, coefficiente e stadi in dissolvenza.
+
+Più cambi nella stessa chiamata sono una sola transizione; un cambio durante una dissolvenza ne aspetta la
+fine. Alla fine lo stato è identico a quello di una rete nuova (test, differenza < 10⁻¹²).
 
 ## 7. Interpolatore passivo
 

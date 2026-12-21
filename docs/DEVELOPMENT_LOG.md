@@ -159,7 +159,9 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   stereo (v0.3.0); prese d'uscita che saltavano a un cambio di dimensione (trovato dal test, ora in
   dissolvenza); overflow di intero nelle FFT a pezzi (trovato dal test); pezzi del delay al contrario
   troncati quando il tempo cambia (trovato dal test); morphing che esplodeva dopo la fine dell'IR più corta
-  (trovato dal test); decadimento a 8 kHz della coda ibrida troppo lungo (trovato dalle misure).
+  (trovato dal test); decadimento a 8 kHz della coda ibrida troppo lungo (trovato dalle misure); click di
+  52 salti di parametro su 1087, già nella v0.3.0 (trovati muovendo ogni parametro su un tono, ora 3); stadi
+  del ping-pong che ripetevano audio vecchio (v0.3.0).
 - **Scelte:** *Current* predefinito e *Classic 0.3* per sessioni e preset precedenti; nessun FMA nei kernel,
   così SSE2 e AVX2 danno gli stessi campioni; molla come IR calcolata e non come guida d'onda; morphing
   sugli inviluppi; livelli dei 250 preset compensati preset per preset con la differenza misurata.

@@ -101,3 +101,19 @@ Filtro a pettine con ritardo modulato (0,1–10 ms):
 Differenze rispetto agli effetti vicini: il chorus lavora tra 5 e 30 ms dove si sente lo spostamento di
 pitch; il flanger sotto ~10 ms dove si sentono i notch armonici; un phaser (non implementato) usa
 allpass con notch non armonici.
+
+## 7. Cambi di parametro senza click
+
+Dalla v0.4 nessun controllo di questi nodi fa saltare il segnale (misure in [VALIDATION.md](VALIDATION.md) §9):
+
+- **ritardi di chorus e flanger**: a ogni cambio (ritardo, spread, forma e fase degli LFO, casualità, numero
+  di voci) ogni lettura resta dov'era e la distanza dalla nuova posizione si estingue con costante di 50 ms;
+- **voci e pan del chorus**, modo e *Mod Low Depth* del flanger: dissolvenza (20–30 ms). Nella media di
+  feedback del chorus i pesi delle voci sommano a 1 in ogni istante, quindi il limite di stabilità vale
+  anche durante il cambio;
+- **delay**: profondità di wow e flutter, modo mono, prese e drive sfumano. La diffusione a zero esce del
+  tutto dal percorso (con g = 0 gli allpass ritarderebbero ancora);
+- **ping-pong**: pan e pesi d'ingresso sfumano; l'anello si allunga e si accorcia con una dissolvenza e uno
+  stadio che entra parte vuoto (nella v0.3 ripeteva audio rimasto nella sua linea).
+
+I tempi di delay e ping-pong seguono le leggi del §3.2.

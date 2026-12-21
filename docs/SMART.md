@@ -186,5 +186,7 @@ ma muto, non collegato con ripiego sull'ingresso).
 
 Nessuna allocazione, lock o I/O nel callback (verificato contando le allocazioni con tutti gli stadi
 attivi). Gli stadi spenti non calcolano nulla; dalla v0.4 logaritmi ed esponenziali dei rivelatori sono
-approssimazioni accurate a 10⁻⁹ dB (`FastMath.h`) e si calcolano solo quando possono cambiare il risultato. L'analisi della coda gira solo su un thread di lavoro,
+approssimazioni accurate a 10⁻⁹ dB (`FastMath.h`) e si calcolano solo quando possono cambiare il risultato.
+Portare a zero Duck Range, Transient Guard o De-Ess rilascia la riduzione in 20 ms prima di spegnere lo
+stadio; anche Duck Target sfuma. L'analisi della coda gira solo su un thread di lavoro,
 si rifiuta se è già in corso, e il thread viene atteso alla distruzione del processore.
