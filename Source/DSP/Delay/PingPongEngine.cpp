@@ -42,11 +42,11 @@ void PingPongEngine::prepare (double sampleRate)
     reset();
 }
 
-void PingPongEngine::reset() noexcept
+void PingPongEngine::reset (bool clearMemory) noexcept
 {
     for (auto& s : stages)
     {
-        s.line.reset();
+        s.line.reset (clearMemory);
         s.lowCut.reset();
         s.highCut.reset();
         s.diffuser.reset();

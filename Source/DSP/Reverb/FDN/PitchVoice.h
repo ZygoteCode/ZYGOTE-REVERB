@@ -34,6 +34,14 @@ public:
     {
         line.reset();
         lowpass.reset();
+        age = kSettled;
+    }
+
+    /** Starts from silence without clearing the memory: what was written before is never read. */
+    void restart() noexcept
+    {
+        lowpass.reset();
+        age = 0;
     }
 
     void setPhase (double p) noexcept { phase = p - std::floor (p); }
@@ -68,7 +76,7 @@ public:
     {
         for (int n = 0; n < count; ++n)
         {
-            line.push (lowpass.process (x[n]));
+            push (x[n]);
             double sum = 0.0;
             for (int k = 0; k < heads; ++k)
             {
@@ -76,7 +84,8 @@ public:
                 if (p >= 1.0)
                     p -= 1.0;
                 const double d = 1.0 + grain * (ratio >= 1.0 ? 1.0 - p : p);
-                sum += window (p) * line.readHermite (d);
+                if (d + 2.0 < age)
+                    sum += window (p) * line.readHermite (d);
             }
             phase += increment;
             if (phase >= 1.0)
@@ -89,7 +98,7 @@ public:
     void listen (const double* x, int count) noexcept
     {
         for (int n = 0; n < count; ++n)
-            line.push (lowpass.process (x[n]));
+            push (x[n]);
     }
 
     /** Mean extra delay of the shifted path, and its mean power gain for noise-like signals (dB). */
@@ -102,6 +111,17 @@ private:
         const double s = std::sin (kPi * p);
         return s * s * 2.0 / heads;
     }
+    void push (double x) noexcept
+    {
+        double in = lowpass.process (x);
+        if (age < kSettled)
+        {
+            in *= smoothStep (std::min (1.0, ++age / (0.005 * fs))); // begins softly after restart()
+            if (age > (int) grain + 8)
+                age = kSettled;
+        }
+        line.push (in);
+    }
     void updateFilter() noexcept
     {
         const double limit = 0.42 * fs / std::max (1.0, ratio);
@@ -111,6 +131,7 @@ private:
     DelayLine<double> line;
     FadingBiquad lowpass;
     double fs = 48000.0, grain = 3840.0, ratio = 2.0, increment = 0.0, phase = 0.0, scale = 1.0, cutoff = 8000.0;
-    int heads = 2;
+    static constexpr int kSettled = 1 << 30;
+    int heads = 2, age = kSettled; // samples written since restart()
 };
 } // namespace zygote::reverb

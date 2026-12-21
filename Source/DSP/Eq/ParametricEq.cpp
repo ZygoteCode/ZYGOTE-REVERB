@@ -11,7 +11,6 @@ namespace
 {
     constexpr int kControlInterval = 16;
     constexpr double kSmoothS = 0.020;
-    constexpr int kGridPoints = 160;
 
     using C = std::complex<double>;
 
@@ -64,40 +63,45 @@ StereoResponse bandMatrix (C h, EqStereoMode mode) noexcept
     return m;
 }
 
-StereoResponse ParametricEq::responseOf (const ParametricEqSettings& s, double freqHz, double fs) noexcept
+ParametricEqCurve::ParametricEqCurve (const ParametricEqSettings& s, double sampleRate) noexcept : fs (sampleRate)
+{
+    if (! s.on)
+        return;
+    for (const auto& b : s.bands)
+    {
+        if (! b.on)
+            continue;
+        auto& band = bands[(std::size_t) count++];
+        band.design = designEqBand (b.type, b.freqHz, b.q, b.gainDb, fs, s.matching);
+        band.stereo = b.stereo;
+        for (int st = 0; st < band.design.stages; ++st)
+        {
+            const auto& c = band.design.stage[(std::size_t) st]; // poles at tan(pi f / fs) = g with Q = 1 / k
+            band.resonance[st] = std::log (std::max (std::atan (c.g) * fs / kPi, 10.0));
+            band.width[st] = 0.3 * std::min (c.k, 1.0);
+        }
+    }
+}
+
+StereoResponse ParametricEqCurve::at (double t) const noexcept
 {
     StereoResponse m = identity();
-    if (! s.on)
-        return m;
-    const double w = kTwoPi * std::clamp (freqHz, 1.0, 0.4999 * fs) / fs;
-    for (const auto& b : s.bands)
-        if (b.on)
-            m = multiply (bandMatrix (designEqBand (b.type, b.freqHz, b.q, b.gainDb, fs, s.matching).response (w), b.stereo), m);
+    for (int i = 0; i < count; ++i)
+        m = multiply (bandMatrix (bands[(std::size_t) i].design.responseAtTan (t), bands[(std::size_t) i].stereo), m);
     return m;
+}
+
+StereoResponse ParametricEq::responseOf (const ParametricEqSettings& s, double freqHz, double fs) noexcept
+{
+    return ParametricEqCurve (s, fs).at (std::tan (kPi * std::clamp (freqHz, 1.0, 0.4999 * fs) / fs));
 }
 
 double ParametricEq::maxGainOf (const ParametricEqSettings& s, double fs) noexcept
 {
     if (! s.on)
         return 1.0;
-    std::array<EqBandDesign, kParametricBands> designs {};
-    for (std::size_t i = 0; i < s.bands.size(); ++i)
-        if (s.bands[i].on)
-            designs[i] = designEqBand (s.bands[i].type, s.bands[i].freqHz, s.bands[i].q, s.bands[i].gainDb, fs, s.matching);
-    double worst = 1.0;
-    const double lo = std::log (10.0), hi = std::log (0.4999 * fs);
-    for (int p = 0; p < kGridPoints; ++p)
-    {
-        const double f = std::exp (lo + (hi - lo) * p / (kGridPoints - 1));
-        const double w = kTwoPi * f / fs;
-        StereoResponse m = identity();
-        for (std::size_t i = 0; i < s.bands.size(); ++i)
-            if (s.bands[i].on)
-                m = multiply (bandMatrix (designs[i].response (w), s.bands[i].stereo), m);
-        worst = std::max (worst, largestSingularValue (m));
-    }
-    // Resonant peaks narrower than the grid spacing: a small margin keeps the bound conservative.
-    return worst * dbToAmplitude (0.5);
+    // The small margin keeps the bound conservative.
+    return std::max (1.0, ParametricEqCurve (s, fs).peak ([] (double) { return 1.0; })) * dbToAmplitude (0.5);
 }
 
 void ParametricEq::prepare (double sampleRate) noexcept
@@ -244,6 +248,9 @@ void ParametricEq::updateControl() noexcept
         any = any || b.mix > 0.0 || b.mixTarget > 0.0 || b.smoothing;
     }
     active = any;
+    if (! active)
+        for (int i = 0; i < kParametricBands; ++i)
+            clearState (i); // switched on again later, it starts from silence
 }
 
 void ParametricEq::process (double* l, double* r, int numSamples) noexcept

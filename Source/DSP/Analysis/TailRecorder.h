@@ -29,15 +29,26 @@ public:
         state.store (State::Waiting);
     }
 
-    void setEnabled (bool shouldRecord) noexcept { enabled.store (shouldRecord, std::memory_order_relaxed); }
+    /** From the reader's thread. Switching on discards a recording that was finished before. */
+    void setEnabled (bool shouldRecord) noexcept
+    {
+        if (shouldRecord && ! enabled.load (std::memory_order_relaxed))
+        {
+            auto finished = State::Ready;
+            state.compare_exchange_strong (finished, State::Waiting, std::memory_order_acq_rel);
+        }
+        enabled.store (shouldRecord, std::memory_order_release);
+    }
 
     /** Audio thread, after each block: the peak of the block's input and the output. */
     void process (float inputPeak, const float* left, const float* right, int n) noexcept
     {
         const auto s = state.load (std::memory_order_acquire);
-        if (! enabled.load (std::memory_order_relaxed) || s == State::Ready || data[0].empty())
+        if (! enabled.load (std::memory_order_acquire) || s == State::Ready || data[0].empty())
         {
             silence = 0.0;
+            if (s == State::Recording)
+                state.store (State::Waiting, std::memory_order_relaxed); // switched off meanwhile
             return;
         }
         if (inputPeak > kSilence)

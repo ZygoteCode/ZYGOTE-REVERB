@@ -10,6 +10,7 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -42,6 +43,18 @@ public:
     // ---- audio thread ----------------------------------------------------------------------
     [[nodiscard]] const PreparedConvolution* takePending() noexcept { return pending.exchange (nullptr, std::memory_order_acq_rel); }
     void acknowledge (const PreparedConvolution* installed) noexcept;
+    /** While the audio thread is stopped (prepareToPlay): calls install (newest object) if it was built
+        for `fs`. A re-prepared engine has dropped its IR and nothing new would be built for it. */
+    template <typename Install>
+    void installLatest (double fs, Install&& install)
+    {
+        const std::lock_guard<std::mutex> lock (ownedMutex); // the worker frees nothing meanwhile
+        const auto p = getLatest();
+        if (p == nullptr || std::abs (p->sampleRate - fs) > 0.5)
+            return;
+        install (p.get());
+        acknowledge (p.get());
+    }
 
     // ---- any thread ------------------------------------------------------------------------
     void setSampleRate (double sampleRate);
@@ -112,6 +125,7 @@ private:
     std::atomic<bool> idle { true };
 
     // Worker thread only (and the destructor, after the thread has stopped).
+    std::mutex ownedMutex; // publishing and freeing against installLatest()
     std::vector<std::shared_ptr<const PreparedConvolution>> owned;
     std::uint64_t serialCounter = 0;
     Key builtKey, wantedKey;

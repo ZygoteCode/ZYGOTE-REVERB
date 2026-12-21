@@ -4,6 +4,7 @@
 #include "DSP/Convolution/ConvolutionKernel.h"
 #include "DSP/Convolution/IrTools.h"
 #include "DSP/Core/DelayLine.h"
+#include "DSP/Core/SlicedClear.h"
 #include "DSP/Core/Smoothing.h"
 #include "DSP/Eq/EqBand.h"
 #include "DSP/Eq/GraphicEq.h"
@@ -13,6 +14,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -62,6 +64,15 @@ struct HybridTailMatch
     double delayS = 0.0;              // input delay of the tail (its first output lands at split - fade)
     double splitS = 0.0, fadeS = 0.0;
     double matchErrorDb[3] {};        // residual energy error at 125 Hz / 1 kHz / 8 kHz (reported)
+
+    /** Longest decay time over frequency (the octave factors included), seconds. */
+    [[nodiscard]] double longestDecay() const noexcept
+    {
+        double scale = 1.0;
+        for (double s : decay.graphicScale)
+            scale = std::max (scale, s);
+        return scale * std::max ({ decay.t60Low, decay.t60Mid, decay.t60High });
+    }
 };
 
 /** Everything the audio thread needs for one IR. Immutable once built; built off the audio thread;
@@ -81,8 +92,10 @@ struct PreparedConvolution
 };
 
 /** Builds the node data for `ir` at `sampleRate` (resampling, processing, analysis, kernel, hybrid
-    tail matching, gain bound). Returns nullptr for an empty IR. Not real-time. */
-std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const ConvolutionBuildSpec& spec, double sampleRate);
+    tail matching, gain bound). Returns nullptr for an empty IR, or soon after `cancelled` returns true
+    (a hybrid match at 192 kHz takes seconds). Not real-time. */
+std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const ConvolutionBuildSpec& spec, double sampleRate,
+                                                         const std::function<bool()>& cancelled = {});
 
 /** Estimated H-infinity norm (largest gain over frequency) of a kernel given by its IR channels:
     stereo / mono kernels: max_w max(|H_LL|, |H_RR|); true stereo: max_w ||H(w)||_F (an upper bound
@@ -131,7 +144,15 @@ public:
     static constexpr double kMaxPreDelayS = 0.5;
 
     void prepare (double sampleRate);
-    void reset() noexcept;
+    void reset (bool clearMemory = true) noexcept;
+    template <typename F>
+    void forEachBuffer (F&& f) noexcept // the large memories (see DelayLine)
+    {
+        engine.forEachBuffer (f);
+        for (auto& d : preDelay)
+            d.forEachBuffer (f);
+        forEachTailBuffer (f);
+    }
     void setSettings (const ConvolutionSettings& s) noexcept;
 
     /** Installs new node data (nullptr removes the IR). Audio thread only. */
@@ -151,6 +172,16 @@ public:
 
 private:
     void applyTail() noexcept;
+    void resetTail (bool clearMemory) noexcept;
+    template <typename F>
+    void forEachTailBuffer (F&& f) noexcept
+    {
+        tail.forEachBuffer (f);
+        for (auto& d : tailDelay)
+            d.forEachBuffer (f);
+        for (auto& d : tailDiffuser)
+            d.forEachBuffer (f);
+    }
 
     double fs = 48000.0;
     ConvolutionSettings settings;
@@ -170,6 +201,9 @@ private:
     bool tailClassic = true;
     double tailGainTarget = 0.0, tailShelfMax = 1.0;
     bool tailActive = false;
+    bool tailDirty = false;         // faded out, being cleared: it can start again when it is clean
+    std::size_t tailCleared = 0;    // bytes
+    double boundBefore = 0.0;       // gain bound of the kernel that is being replaced
 
     void setCuts() noexcept;
     FadingBiquad lowCut[2], highCut[2];

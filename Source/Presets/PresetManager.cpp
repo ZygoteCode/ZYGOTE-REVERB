@@ -260,10 +260,14 @@ juce::String PresetManager::captureCurrent (const juce::String& name, const juce
     root->setProperty ("author", "User");
     root->setProperty ("version", "1.0.0");
     root->setProperty ("parameters", juce::var (parameters));
-    if (getIrFile)
-        if (auto* source = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter ("convSource")); source != nullptr && source->getIndex() == 0)
-            if (const auto file = getIrFile(); file.isNotEmpty())
-                root->setProperty ("irFile", file);
+    auto usesFile = [this] (const char* id) { // choice 0 of both IR sources is the user's file
+        const auto* source = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter (id));
+        return source != nullptr && source->getIndex() == 0;
+    };
+    const auto* morph = state.getRawParameterValue ("convMorph");
+    if (getIrFile && (usesFile ("convSource") || (usesFile ("convSourceB") && morph != nullptr && morph->load() > 0.0f)))
+        if (const auto file = getIrFile(); file.isNotEmpty())
+            root->setProperty ("irFile", file);
     return juce::JSON::toString (juce::var (root), false);
 }
 

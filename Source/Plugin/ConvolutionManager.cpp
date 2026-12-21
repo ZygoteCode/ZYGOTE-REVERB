@@ -94,10 +94,7 @@ double ConvolutionManager::getTailSeconds (double hybridDecayScale) const
     if (! info.hasIr)
         return 0.0;
     if (info.mode == ConvolutionMode::Hybrid)
-    {
-        const auto& d = info.tail.decay;
-        return info.tail.splitS + std::max ({ d.t60Low, d.t60Mid, d.t60High }) * std::clamp (hybridDecayScale, 0.1, 10.0);
-    }
+        return info.tail.splitS + info.tail.longestDecay() * std::clamp (hybridDecayScale, 0.1, 10.0);
     return info.lengthS;
 }
 
@@ -255,7 +252,9 @@ void ConvolutionManager::build (const Key& key)
     if (problem.isEmpty())
     {
         setStatus (true, false, "Preparing " + name + "...");
-        p = prepareConvolution (ir, key.spec, fs);
+        p = prepareConvolution (ir, key.spec, fs, [this] { return threadShouldExit(); });
+        if (threadShouldExit())
+            return; // the plug-in is closing: do not keep the host waiting
         if (p == nullptr)
             problem = "The IR is empty after trimming (check IR Start / IR Length).";
     }
@@ -313,6 +312,7 @@ std::shared_ptr<const PreparedConvolution> ConvolutionManager::getLatest() const
 void ConvolutionManager::publish (std::unique_ptr<PreparedConvolution> p)
 {
     const auto* raw = p.get();
+    const std::lock_guard<std::mutex> ownedLock (ownedMutex);
     owned.push_back (std::move (p));
     {
         const std::lock_guard<std::mutex> lock (infoMutex);
@@ -320,13 +320,17 @@ void ConvolutionManager::publish (std::unique_ptr<PreparedConvolution> p)
     }
     if (const auto* previous = pending.exchange (raw, std::memory_order_acq_rel); previous != nullptr)
     {
-        // Never taken by the audio thread: safe to free now.
-        owned.erase (std::remove_if (owned.begin(), owned.end(), [previous] (const auto& o) { return o.get() == previous; }), owned.end());
+        // Never taken by the audio thread: safe to free now, unless prepareToPlay() installed it.
+        const auto installed = installedSerial.load (std::memory_order_acquire);
+        owned.erase (std::remove_if (owned.begin(), owned.end(),
+                                     [&] (const auto& o) { return o.get() == previous && o->serial > installed && ! inUse (o.get()); }),
+                     owned.end());
     }
 }
 
 void ConvolutionManager::collectGarbage()
 {
+    const std::lock_guard<std::mutex> ownedLock (ownedMutex);
     const auto installed = installedSerial.load (std::memory_order_acquire);
     const auto* waiting = pending.load (std::memory_order_acquire);
     owned.erase (std::remove_if (owned.begin(), owned.end(),
@@ -447,12 +451,8 @@ IrData ConvolutionManager::renderCapture (const std::array<float, kMaxParameters
 
     double convTail = 0.0;
     if (conv != nullptr)
-    {
-        const auto& d = conv->tail.decay;
-        convTail = conv->mode == ConvolutionMode::Hybrid
-                       ? conv->tail.splitS + std::max ({ d.t60Low, d.t60Mid, d.t60High }) * std::clamp (settings.conv.tailDecayScale, 0.1, 10.0)
-                       : conv->irLengthS;
-    }
+        convTail = conv->mode == ConvolutionMode::Hybrid ? conv->tail.splitS + conv->tail.longestDecay() * std::clamp (settings.conv.tailDecayScale, 0.1, 10.0)
+                                                         : conv->irLengthS;
     const double tail = estimateTailSeconds (v.data(), tempo, convTail);
     const int length = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((tail + 0.3) * fs));
     IrData ir;

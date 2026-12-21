@@ -193,6 +193,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
 ZygoteReverbEditor::~ZygoteReverbEditor()
 {
     stopTimer();
+    processor.getTailRecorder().setEnabled (false); // nobody reads the recordings any more
     setLookAndFeel (nullptr);
 }
 

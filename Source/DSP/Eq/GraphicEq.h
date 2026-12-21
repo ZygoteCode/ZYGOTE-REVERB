@@ -3,6 +3,7 @@
 #include "DSP/Core/VectorKernels.h"
 #include "DSP/Eq/EqBand.h"
 
+#include <algorithm>
 #include <array>
 #include <complex>
 #include <vector>
@@ -117,6 +118,7 @@ private:
     void design() noexcept;
     void applyCoefficients() noexcept;
     void clearState() noexcept;
+    [[nodiscard]] double nextMix (double m) const noexcept { return m < mixTarget ? std::min (mixTarget, m + mixStep) : std::max (mixTarget, m - mixStep); }
     void run (double* l, double* r, int n) noexcept;
 
     double fs = 48000.0;

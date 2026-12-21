@@ -32,11 +32,17 @@ public:
         settle();
     }
 
-    void reset() noexcept
+    void reset (bool clearMemory = true) noexcept
     {
         for (auto& l : lines)
-            l.reset();
+            l.reset (clearMemory);
         settle();
+    }
+    template <typename F>
+    void forEachBuffer (F&& f) noexcept // see DelayLine
+    {
+        for (auto& l : lines)
+            l.forEachBuffer (f);
     }
 
     /** Delays in samples (>= 1), count clamped to kMaxStages, allpass coefficient g in [0, 0.85]

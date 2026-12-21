@@ -118,6 +118,7 @@ void ConvolutionPanel::setParameter (const char* id, float plainValue)
 void ConvolutionPanel::useUserFile()
 {
     setParameter ("convSource", 0.0f);
+    setParameter ("convMorph", 0.0f); // hear the file itself, not a morph that may hide it
     if (auto* on = state.getRawParameterValue ("onConv"); on != nullptr && on->load() < 0.5f)
     {
         setParameter ("onConv", 1.0f);

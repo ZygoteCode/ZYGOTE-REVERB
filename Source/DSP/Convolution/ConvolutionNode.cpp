@@ -248,7 +248,7 @@ namespace
 
     /** Hybrid hand-over and matching since v0.4 (docs/CONVOLUTION_ENGINE.md section 8). Returns the
         window of the IR's early part (from its first sample until it closes). */
-    std::vector<double> matchTailInOctaves (PreparedConvolution& p, const StereoSignal& y, double fs, double splitS)
+    std::vector<double> matchTailInOctaves (PreparedConvolution& p, const StereoSignal& y, double fs, double splitS, const std::function<bool()>& cancelled)
     {
         constexpr int B = HybridTailMatch::kBands;
         auto& m = p.tail;
@@ -296,14 +296,22 @@ namespace
             fdn.reset();
             for (auto& d : dif)
                 d.reset();
-            for (int i = 0; i < n; ++i)
+            constexpr int kBlock = 256;
+            for (int i = 0; i < n; i += kBlock)
             {
-                const double x = (i == 0) ? 1.0 : 0.0;
-                double oL = 0.0, oR = 0.0;
-                fdn.process (dif[0].process (x), dif[1].process (x), oL, oR);
-                r.l[(std::size_t) i] = (float) oL;
-                r.r[(std::size_t) i] = (float) oR;
-                both[(std::size_t) i] = 0.5f * (r.l[(std::size_t) i] + r.r[(std::size_t) i]);
+                if ((i & 0xFFFF) == 0 && cancelled && cancelled())
+                    return {};
+                double u[2][kBlock] {};
+                u[0][0] = u[1][0] = (i == 0) ? 1.0 : 0.0;
+                dif[0].process (u[0], kBlock);
+                dif[1].process (u[1], kBlock);
+                fdn.process (u[0], u[1], u[0], u[1], kBlock);
+                for (int k = i; k < std::min (n, i + kBlock); ++k)
+                {
+                    r.l[(std::size_t) k] = (float) u[0][k - i];
+                    r.r[(std::size_t) k] = (float) u[1][k - i];
+                    both[(std::size_t) k] = 0.5f * (r.l[(std::size_t) k] + r.r[(std::size_t) k]);
+                }
             }
             if (pass == 2)
                 break;
@@ -538,7 +546,7 @@ void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser 
         setup::configureDiffuser (diffusers[c], c, kDiffuserStages, classic ? kDiffuserSizeMs : 0.4 * kDiffuserSizeMs, kDiffuserCoefficient, fs);
 }
 
-std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const ConvolutionBuildSpec& spec, double fs)
+std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const ConvolutionBuildSpec& spec, double fs, const std::function<bool()>& cancelled)
 {
     if (ir.channels.empty() || ir.length() == 0 || ! (fs > 0.0))
         return nullptr;
@@ -595,8 +603,10 @@ std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const
     }
     else
     {
-        window = matchTailInOctaves (*p, y, fs, splitS);
+        window = matchTailInOctaves (*p, y, fs, splitS, cancelled);
     }
+    if (cancelled && cancelled())
+        return nullptr;
     const int kept = std::min (processed.length(), (int) window.size());
     std::vector<std::vector<float>> early (processed.channels.size());
     for (std::size_t c = 0; c < early.size(); ++c)
@@ -647,21 +657,31 @@ void ConvolutionNode::prepare (double sampleRate)
     reset();
 }
 
-void ConvolutionNode::reset() noexcept
+void ConvolutionNode::resetTail (bool clearMemory) noexcept
 {
-    engine.reset();
     for (int c = 0; c < 2; ++c)
     {
-        preDelay[c].reset();
-        tailDelay[c].reset();
-        tailDiffuser[c].reset();
+        tailDelay[c].reset (clearMemory);
+        tailDiffuser[c].reset (clearMemory);
         tailLowShelf[c].reset();
         tailHighShelf[c].reset();
+    }
+    tail.reset (clearMemory);
+    tailEq.reset();
+    tailDirty = false;
+    tailCleared = 0;
+}
+
+void ConvolutionNode::reset (bool clearMemory) noexcept
+{
+    engine.reset (clearMemory);
+    for (int c = 0; c < 2; ++c)
+    {
+        preDelay[c].reset (clearMemory);
         lowCut[c].reset();
         highCut[c].reset();
     }
-    tail.reset();
-    tailEq.reset();
+    resetTail (clearMemory);
     for (OnePoleSmoother* s : { &preDelaySamples, &tailDelaySamples, &level, &widthSmoothed, &tailGain })
         s->snapToTarget();
     tailActive = tailGainTarget > 0.0;
@@ -723,7 +743,7 @@ void ConvolutionNode::applyTail() noexcept
         }
         tailGainTarget = m.gain * dbToAmplitude (settings.tailLevelDb);
         tailDelaySamples.setTarget (m.delayS * fs);
-        if (! tailActive)
+        if (! tailActive && ! tailDirty) // (process() comes back here once the tail is clean)
         {
             tailDelaySamples.snapToTarget();
             tailGain.snap (0.0);
@@ -743,6 +763,7 @@ void ConvolutionNode::setPrepared (const PreparedConvolution* p) noexcept
         return;
     if (p != nullptr && std::abs (p->sampleRate - fs) > 0.5)
         return; // built for another sample rate: ignored (the owner rebuilds for this one)
+    boundBefore = std::max (engine.isSwitching() ? boundBefore : 0.0, prepared != nullptr ? prepared->kernelGainBound : 0.0);
     prepared = p;
     preparedAtomic.store (p);
     engine.setKernel (p != nullptr ? p->kernel.get() : nullptr);
@@ -757,6 +778,8 @@ bool ConvolutionNode::isInUse (const PreparedConvolution* p) const noexcept
 double ConvolutionNode::gainBound() const noexcept
 {
     double g = (prepared != nullptr) ? prepared->kernelGainBound : 0.0;
+    if (engine.isSwitching())
+        g = std::max (g, boundBefore); // the old kernel still plays
     if (tailActive || tailGainTarget > 0.0)
         g += std::max (tailGainTarget, tailGain.value()) * tailShelfMax * tail.outputNorm() / std::max (1.0 - tail.maxLoopGain(), 1.0e-6);
     // Butterworth cuts have |H| <= 1; the M/S width matrix has singular values 1 and w.
@@ -765,6 +788,15 @@ double ConvolutionNode::gainBound() const noexcept
 
 void ConvolutionNode::process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
 {
+    if (tailDirty)
+    {
+        std::size_t budget = kClearBytesPerSample * (std::size_t) n;
+        if (clearSlice (tailCleared, budget, [this] (auto&& f) { forEachTailBuffer (f); }))
+        {
+            resetTail (false);
+            applyTail(); // a hybrid IR may be waiting for it
+        }
+    }
     double u[2][kMaxBlock], y[2][kMaxBlock];
     for (int i = 0; i < n; ++i)
     {
@@ -805,17 +837,10 @@ void ConvolutionNode::process (const double* inL, const double* inR, double* out
         }
         if (fadedOut)
         {
-            // Faded out: stop and clear, so a later hybrid IR starts from silence.
+            // Faded out: stop and clear in slices, so a later hybrid IR starts from silence.
             tailActive = false;
-            tail.reset();
-            tailEq.reset();
-            for (int c = 0; c < 2; ++c)
-            {
-                tailDelay[c].reset();
-                tailDiffuser[c].reset();
-                tailLowShelf[c].reset();
-                tailHighShelf[c].reset();
-            }
+            tailDirty = true;
+            tailCleared = 0;
         }
     }
 

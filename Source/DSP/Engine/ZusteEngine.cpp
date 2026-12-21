@@ -63,29 +63,83 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     reset();
 }
 
-void ZusteEngine::resetNode (int node) noexcept
+void ZusteEngine::resetNode (int node, bool clearMemory) noexcept
 {
+    dirty[node] = false;
+    cleared[node] = 0;
     switch (static_cast<Node> (node))
     {
-        case Node::EarlyReflections: early.reset(); preEarly[0].reset(); preEarly[1].reset(); eqEarly.reset(); break;
+        case Node::EarlyReflections:
+            early.reset();
+            eqEarly.reset();
+            for (auto& d : preEarly)
+                d.reset (clearMemory);
+            break;
         case Node::LateTail:
-            fdn.reset();
+            fdn.reset (clearMemory);
             eqLate.reset();
             for (int c = 0; c < 2; ++c)
             {
-                lateDiffuser[c].reset();
-                preLate[c].reset();
+                lateDiffuser[c].reset (clearMemory);
+                preLate[c].reset (clearMemory);
             }
             break;
-        case Node::Delay:     delay.reset(); eqDelay.reset(); break;
-        case Node::PingPong:  pingPong.reset(); eqPing.reset(); break;
+        case Node::Delay:     delay.reset (clearMemory); eqDelay.reset(); break;
+        case Node::PingPong:  pingPong.reset (clearMemory); eqPing.reset(); break;
         case Node::Chorus:    chorus.reset(); break;
         case Node::Flanger:   flanger.reset(); break;
-        case Node::Diffusion: diffusionNode[0].reset(); diffusionNode[1].reset(); break;
-        case Node::Convolution: convNode.reset(); break;
+        case Node::Diffusion: diffusionNode[0].reset (clearMemory); diffusionNode[1].reset (clearMemory); break;
+        case Node::Convolution: convNode.reset (clearMemory); break;
         case Node::Count:     break;
     }
     yPrev[node][0] = yPrev[node][1] = 0.0;
+}
+
+template <typename F>
+void ZusteEngine::forEachBuffer (int node, F&& f) noexcept
+{
+    switch (static_cast<Node> (node))
+    {
+        case Node::EarlyReflections: preEarly[0].forEachBuffer (f); preEarly[1].forEachBuffer (f); break;
+        case Node::LateTail:
+            fdn.forEachBuffer (f);
+            for (int c = 0; c < 2; ++c)
+            {
+                lateDiffuser[c].forEachBuffer (f);
+                preLate[c].forEachBuffer (f);
+            }
+            break;
+        case Node::Delay:       delay.forEachBuffer (f); break;
+        case Node::PingPong:    pingPong.forEachBuffer (f); break;
+        case Node::Diffusion:   diffusionNode[0].forEachBuffer (f); diffusionNode[1].forEachBuffer (f); break;
+        case Node::Convolution: convNode.forEachBuffer (f); break;
+        case Node::Chorus:
+        case Node::Flanger:
+        case Node::Count:       break; // small: cleared by reset()
+    }
+}
+
+void ZusteEngine::cleanNodes (int numSamples) noexcept
+{
+    std::size_t budget = kClearBytesPerSample * (std::size_t) numSamples;
+    for (int j = 0; j < kNumNodes && budget > 0; ++j)
+        if (dirty[j] && clearSlice (cleared[j], budget, [this, j] (auto&& f) { forEachBuffer (j, f); }))
+            resetNode (j, false);
+}
+
+void ZusteEngine::beginReset() noexcept
+{
+    for (int n = 0; n < kNumNodes; ++n)
+    {
+        if (nodeGain[n] > 0.0)
+        {
+            dirty[n] = true;
+            cleared[n] = 0;
+        }
+        nodeGain[n] = 0.0; // fades in when it is clean
+        yPrev[n][0] = yPrev[n][1] = 0.0;
+    }
+    resetControls();
 }
 
 void ZusteEngine::reset() noexcept
@@ -95,6 +149,11 @@ void ZusteEngine::reset() noexcept
         resetNode (n);
         nodeGain[n] = nodeGainTarget[n];
     }
+    resetControls();
+}
+
+void ZusteEngine::resetControls() noexcept
+{
     for (int i = 0; i <= kNumNodes; ++i)
         for (int j = 0; j <= kNumNodes; ++j)
             sendNow[i][j] = sendTarget[i][j];
@@ -435,13 +494,19 @@ void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
         double backPower = 0.0;
         for (int j = 0; j < kNumNodes; ++j)
         {
-            if (nodeGain[j] < nodeGainTarget[j])
-                nodeGain[j] = std::min (nodeGainTarget[j], nodeGain[j] + nodeStep);
-            else if (nodeGain[j] > nodeGainTarget[j])
+            const double target = dirty[j] ? 0.0 : nodeGainTarget[j];
+            if (nodeGain[j] < target)
+                nodeGain[j] = std::min (target, nodeGain[j] + nodeStep);
+            else if (nodeGain[j] > target)
             {
-                nodeGain[j] = std::max (nodeGainTarget[j], nodeGain[j] - nodeStep);
+                nodeGain[j] = std::max (target, nodeGain[j] - nodeStep);
                 if (nodeGain[j] <= 0.0)
-                    resetNode (j); // fully faded out: next activation starts from silence
+                {
+                    // Fully faded out: it is cleared in slices and starts from silence the next time.
+                    dirty[j] = true;
+                    cleared[j] = 0;
+                    yPrev[j][0] = yPrev[j][1] = 0.0;
+                }
             }
             if (nodeGain[j] <= 0.0)
                 continue;
@@ -508,6 +573,7 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
     for (int offset = 0; offset < numSamples; offset += kChunk)
     {
         const int n = std::min (kChunk, numSamples - offset);
+        cleanNodes (n);
 
         // 1. Input: gain, input EQ (shapes what enters the graph, the dry path stays untouched),
         //    intelligent controls on the feed (de-esser, transient guard of the reverb nodes) and

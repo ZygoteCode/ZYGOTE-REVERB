@@ -1,5 +1,6 @@
 #include "DSP/Analysis/TailEstimate.h"
 
+#include "DSP/Delay/FeedbackEq.h"
 #include "DSP/Engine/ParameterMapping.h"
 
 #include <cmath>
@@ -124,16 +125,27 @@ double estimateTailSeconds (const float* v, double tempoBpm, double convolutionT
                                    : v[ms] * 1.0e-3;
         return std::min (s, longest);
     };
+    // Loop gain at the frequency that rings longest: the feedback EQ may boost it, up to 0.98.
+    auto loopGain = [&] (int feedback, int lowCut, int highCut) {
+        const double fb = 0.01 * v[feedback];
+        const auto eq = params::feedbackEqSettings (v);
+        if (! eq.on || fb <= 0.0)
+            return fb;
+        const double peak = feedbackLoopPeak (eq, v[lowCut], v[highCut], 48000.0);
+        return std::max (fb, std::min (0.98, fb * peak));
+    };
     if (active (Node::Delay))
     {
-        const double longest = std::max (period (dlySync, dlyTimeL, dlyDivL, DelayEngine::kMaxTimeS),
-                                         period (dlySync, dlyTimeR, dlyDivR, DelayEngine::kMaxTimeS));
-        tails[1] = echoes (longest, 0.01 * v[dlyFeedback]) + (on (dlyReverse) ? longest : 0.0);
+        const double left = period (dlySync, dlyTimeL, dlyDivL, DelayEngine::kMaxTimeS);
+        const double longest = std::max (left, period (dlySync, dlyTimeR, dlyDivR, DelayEngine::kMaxTimeS));
+        tails[1] = echoes (longest, loopGain (dlyFeedback, dlyLowCut, dlyHighCut)) + (on (dlyReverse) ? longest : 0.0);
+        if ((int) std::lround (v[dlyMode]) == 2 && v[dlyTap4] > 0.0f)
+            tails[1] += 0.5 * left; // the tap at 3/2 of the time comes after the repeat
     }
     if (active (Node::PingPong))
     {
         const double hop = period (ppSync, ppTime, ppDiv, PingPongEngine::kMaxTimeS);
-        tails[2] = echoes (hop, 0.01 * v[ppFeedback]) + hop * std::abs (0.01 * v[ppAsym]);
+        tails[2] = echoes (hop, loopGain (ppFeedback, ppLowCut, ppHighCut)) + hop * std::abs (0.01 * v[ppAsym]);
     }
     if (active (Node::Convolution))
         tails[3] = v[convPreDelay] * 1.0e-3 + convolutionTailS;

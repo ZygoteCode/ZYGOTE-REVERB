@@ -52,11 +52,11 @@ void DelayEngine::prepare (double sampleRate)
     reset();
 }
 
-void DelayEngine::reset() noexcept
+void DelayEngine::reset (bool clearMemory) noexcept
 {
     for (auto& k : ch)
     {
-        k.line.reset();
+        k.line.reset (clearMemory);
         k.lowCut.reset();
         k.highCut.reset();
         k.diffuser.reset();

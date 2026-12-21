@@ -45,8 +45,9 @@ namespace
     struct Section
     {
         double b0, b1, b2, a1, a2;
+        bool usable = true; // false: the bilinear design is the better or the only stable one
 
-        [[nodiscard]] Section inverted() const noexcept { return { 1.0 / b0, a1 / b0, a2 / b0, b1 / b0, b2 / b0 }; }
+        [[nodiscard]] Section inverted() const noexcept { return { 1.0 / b0, a1 / b0, a2 / b0, b1 / b0, b2 / b0, usable }; }
 
         /** The same transfer function as a TPT state-variable stage. */
         [[nodiscard]] SvfCoefficients toSvf (double trim = 1.0) const noexcept
@@ -75,11 +76,14 @@ namespace
         }
     };
 
-    /** Minimum-phase numerator with the magnitude B0 phi0 + B1 phi1 + B2 phi2. */
+    /** Minimum-phase numerator with the magnitude B0 phi0 + B1 phi1 + B2 phi2. Its zeros lie inside
+        the unit circle only where that magnitude is positive at every frequency. Shelves of high Q
+        close to Nyquist can miss that, and a cut would turn those zeros into poles. */
     void minimumPhase (double B0, double B1, double B2, Section& s) noexcept
     {
         const double r0 = std::sqrt (std::max (B0, 0.0)), r1 = std::sqrt (std::max (B1, 0.0));
         const double W = 0.5 * (r0 + r1);
+        s.usable = B0 > 0.0 && B1 > 0.0 && W * W + B2 > 0.0 && std::isfinite (B1) && std::isfinite (B2);
         s.b0 = 0.5 * (W + std::sqrt (std::max (W * W + B2, 0.0)));
         s.b1 = 0.5 * (r0 - r1);
         s.b2 = s.b0 > 0.0 ? -B2 / (4.0 * s.b0) : 0.0;
@@ -142,10 +146,17 @@ namespace
         const double lo = std::max (20.0, f0 / 8.0), hi = std::min (0.5 * fs, 22000.0);
         const double ratio = std::pow (hi / lo, 1.0 / (kFit - 1));
         double f = lo, m11 = 0.0, m12 = 0.0, m22 = 0.0, y1 = 0.0, y2 = 0.0;
+        struct Point
+        {
+            Phi x { 0.0 };
+            double wanted = 0.0;
+        } points[kFit + 3];
         for (int i = 0; i < kFit; ++i, f *= ratio)
         {
             const Phi x (kTwoPi * f / fs);
-            const double weight = 1.0 / std::max (p.powerAt ((f / f0) * (f / f0)) * denominator (x), 1.0e-60);
+            const double wanted = p.powerAt ((f / f0) * (f / f0));
+            points[i] = { x, wanted };
+            const double weight = 1.0 / std::max (wanted * denominator (x), 1.0e-60);
             const double u = x.p1 * weight, v = x.p2 * weight, y = 1.0 - B0 * x.p0 * weight;
             m11 += u * u;
             m12 += u * v;
@@ -154,8 +165,48 @@ namespace
             y2 += v * y;
         }
         const double det = m11 * m22 - m12 * m12;
-        minimumPhase (B0, (y1 * m22 - y2 * m12) / det, (y2 * m11 - y1 * m12) / det, s);
+        const double B1 = (y1 * m22 - y2 * m12) / det, B2 = (y2 * m11 - y1 * m12) / det;
+        minimumPhase (B0, B1, B2, s);
+        if (shape != Shape::LowShelf && shape != Shape::HighShelf)
+        {
+            s.usable = true; // never inverted: a zero on or beyond the unit circle does no harm
+            return s;
+        }
+        if (s.usable && q > 1.0)
+        {
+            // Twelve points do not always catch a narrow resonance: keep whichever design stays closer to
+            // the prototype. The bilinear one is the prototype itself at the warped frequency.
+            int count = kFit;
+            for (const double r : { 1.0 / sqrtA, 1.0, sqrtA })
+                if (f0 * r < hi)
+                    points[count++] = { Phi (w0 * r), p.powerAt (r * r) };
+            double worstFit = 1.0, worstBilinear = 1.0;
+            for (int i = 0; i < count; ++i)
+            {
+                const auto& x = points[i].x;
+                const double fit = (B0 * x.p0 + B1 * x.p1 + B2 * x.p2) / denominator (x) / points[i].wanted;
+                const double warped = p.powerAt (x.p1 * centre.p0 / (x.p0 * centre.p1)) / points[i].wanted;
+                worstFit = std::max ({ worstFit, fit, 1.0 / fit });
+                worstBilinear = std::max ({ worstBilinear, warped, 1.0 / warped });
+            }
+            s.usable = worstFit <= worstBilinear;
+        }
         return s;
+    }
+
+    SvfCoefficients bilinear (Shape shape, double f, double q, double gainDb, double fs) noexcept
+    {
+        switch (shape)
+        {
+            case Shape::Bell:      return svfBell (f, q, gainDb, fs);
+            case Shape::LowShelf:  return svfLowShelf (f, q, gainDb, fs);
+            case Shape::HighShelf: return svfHighShelf (f, q, gainDb, fs);
+            case Shape::LowPass:   return svfLowPass (f, q, fs);
+            case Shape::HighPass:  return svfHighPass (f, q, fs);
+            case Shape::BandPass:  return svfBandPass (f, q, fs);
+            case Shape::Notch:     return svfNotch (f, q, fs);
+        }
+        return {};
     }
 
     SvfCoefficients matched (Shape shape, double freqHz, double q, double gainDb, double fs, double trim = 1.0) noexcept
@@ -165,6 +216,14 @@ namespace
         if (gains && gainDb == 0.0)
             return {}; // exactly transparent
         const auto s = matchedSection (shape, f, clampQ (q), gains ? std::pow (10.0, std::abs (gainDb) / 20.0) : 1.0, fs);
+        if (! s.usable)
+        {
+            auto c = bilinear (shape, f, q, gainDb, fs);
+            c.m0 *= trim;
+            c.m1 *= trim;
+            c.m2 *= trim;
+            return c;
+        }
         return (gains && gainDb < 0.0 ? s.inverted() : s).toSvf (trim);
     }
 } // namespace
@@ -303,10 +362,10 @@ EqBandDesign designEqBand (EqBandType type, double f, double q, double gainDb, d
 BiquadCoefficients designCut (CutType type, double freqHz, double fs, EqMatching matching) noexcept
 {
     constexpr double q = 0.70710678118654752440;
-    if (matching == EqMatching::Bilinear)
-        return designBiquad (type == CutType::LowCut ? FilterType::HighPass : FilterType::LowPass, freqHz, q, 0.0, fs);
-    const auto s = matchedSection (type == CutType::LowCut ? Shape::HighPass : Shape::LowPass, std::clamp (freqHz, 10.0, 0.45 * fs), q, 1.0, fs);
-    return { s.b0, s.b1, s.b2, s.a1, s.a2 };
+    if (matching == EqMatching::Matched)
+        if (const auto s = matchedSection (type == CutType::LowCut ? Shape::HighPass : Shape::LowPass, std::clamp (freqHz, 10.0, 0.45 * fs), q, 1.0, fs); s.usable)
+            return { s.b0, s.b1, s.b2, s.a1, s.a2 };
+    return designBiquad (type == CutType::LowCut ? FilterType::HighPass : FilterType::LowPass, freqHz, q, 0.0, fs);
 }
 
 } // namespace zygote::reverb

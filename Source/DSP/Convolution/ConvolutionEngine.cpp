@@ -65,11 +65,11 @@ void ConvolutionEngine::prepare (double sampleRate)
     reset();
 }
 
-void ConvolutionEngine::clearSlot (Slot& slot) noexcept
+void ConvolutionEngine::clearSlot (Slot& slot, bool clearMemory) noexcept
 {
     for (auto& seg : slot.seg)
     {
-        for (int c = 0; c < 2; ++c)
+        for (int c = 0; c < 2 && clearMemory; ++c)
         {
             std::fill (seg.current[(std::size_t) c].begin(), seg.current[(std::size_t) c].end(), 0.0f);
             std::fill (seg.pending[(std::size_t) c].begin(), seg.pending[(std::size_t) c].end(), 0.0f);
@@ -80,7 +80,7 @@ void ConvolutionEngine::clearSlot (Slot& slot) noexcept
     }
 }
 
-void ConvolutionEngine::resetState() noexcept
+void ConvolutionEngine::resetState (bool clearMemory) noexcept
 {
     for (auto& sh : shared)
     {
@@ -90,18 +90,19 @@ void ConvolutionEngine::resetState() noexcept
         sh.windowEnd = 0;
         sh.fed = false;
     }
-    for (auto& h : history)
-        std::fill (h.begin(), h.end(), 0.0f);
+    if (clearMemory)
+        for (auto& h : history)
+            std::fill (h.begin(), h.end(), 0.0f);
     historyPos = 0;
     for (auto& l : line)
         l.fill (0.0f);
     tickPos = 0;
     for (auto& slot : slots)
-        clearSlot (slot);
+        clearSlot (slot, clearMemory);
     inputSeen = false;
 }
 
-void ConvolutionEngine::reset() noexcept
+void ConvolutionEngine::reset (bool clearMemory) noexcept
 {
     if (incoming >= 0)
     {
@@ -111,7 +112,7 @@ void ConvolutionEngine::reset() noexcept
         active = incoming;
         incoming = -1;
     }
-    resetState();
+    resetState (clearMemory);
     fading = false;
     fade = 1.0;
     startGain = 1.0;

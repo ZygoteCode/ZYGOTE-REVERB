@@ -118,11 +118,12 @@ struct EqBandDesign
     std::array<SvfCoefficients, 2> stage {};
     int stages = 1;
 
-    [[nodiscard]] std::complex<double> response (double w) const noexcept
+    [[nodiscard]] std::complex<double> response (double w) const noexcept { return responseAtTan (std::tan (0.5 * w)); }
+    [[nodiscard]] std::complex<double> responseAtTan (double t) const noexcept // t = tan(w/2)
     {
-        std::complex<double> h = stage[0].response (w);
+        std::complex<double> h = stage[0].responseAtTan (t);
         if (stages > 1)
-            h *= stage[1].response (w);
+            h *= stage[1].responseAtTan (t);
         return h;
     }
 };
@@ -135,7 +136,9 @@ struct EqBandDesign
                 Nyquist (M. Vicanek, "Matched Second Order Digital Filters", 2016): bells are exact
                 at DC and at the centre, high-passes keep their double zero at DC, the others are a
                 least-squares fit of the magnitude. Worst error up to 20 kHz at 44.1 kHz: about
-                1 dB, typically 0.5 dB. Cuts are the exact inverse of boosts, as before. */
+                1 dB, typically 0.5 dB. Cuts are the exact inverse of boosts, as before. Shelves of
+                Q > 1 use whichever of the two designs is closer to the prototype (close to Nyquist
+                a resonant shelf may have no stable fit). */
 enum class EqMatching : int
 {
     Bilinear = 0,

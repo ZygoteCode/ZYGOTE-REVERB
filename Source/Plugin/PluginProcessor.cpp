@@ -11,6 +11,7 @@ namespace zygote::reverb::plugin
 namespace
 {
     constexpr double kBypassFadeS = 0.020;
+    constexpr int kOfflineIrWaitMs = 30000;
     constexpr const char* kStateVersionProperty = "stateVersion";
     constexpr const char* kIrFileProperty = "convIrFile";
 } // namespace
@@ -59,6 +60,10 @@ void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     mappedTempo = lastTempo.load();
     mappedSettings = params::mapToEngine (snapshot.data(), mappedTempo, sampleRate);
     engine.setSettings (mappedSettings);
+    // Rendering offline can wait for the IR of this rate; playing starts without it if need be.
+    if (isNonRealtime())
+        convolution->waitUntilIdle (kOfflineIrWaitMs);
+    convolution->installLatest (sampleRate, [this] (const PreparedConvolution* p) { engine.setConvolution (p); });
     engine.reset();
     dryCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
     sidechainCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
@@ -118,9 +123,10 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     {
         if (! engineIdle)
         {
-            engine.reset(); // a later un-bypass starts from silence, not from a stale tail
+            engine.beginReset(); // a later un-bypass starts from silence, not from a stale tail
             engineIdle = true;
         }
+        engine.continueReset (n);
         for (int c = 0; c < 2; ++c)
             MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
         return;
@@ -132,11 +138,12 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         for (int c = 0; c < 2; ++c)
             dryCopy.copyFrom (c, 0, buffer, c, 0, n);
 
-    if (const auto* prepared = convolution->takePending())
-    {
-        engine.setConvolution (prepared); // lock-free hand-off; the builder frees old data later
-        convolution->acknowledge (prepared);
-    }
+    if (! engine.isConvolutionCrossfading())
+        if (const auto* prepared = convolution->takePending())
+        {
+            engine.setConvolution (prepared); // lock-free hand-off; the builder frees old data later
+            convolution->acknowledge (prepared);
+        }
     reader.read (snapshot);
     if (const double tempo = lastTempo.load (std::memory_order_relaxed); tempo != mappedTempo || snapshot != mappedValues)
     {

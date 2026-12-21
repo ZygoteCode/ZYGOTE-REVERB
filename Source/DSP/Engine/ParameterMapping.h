@@ -21,6 +21,9 @@ std::vector<float> defaultValues();
     order). The owner rebuilds the node data off the audio thread when this changes. */
 ConvolutionBuildSpec convolutionBuildSpec (const float* values) noexcept;
 
+/** EQ inside the delay and ping-pong feedback loops. */
+ParametricEqSettings feedbackEqSettings (const float* values) noexcept;
+
 /** Sources, morph position and spring settings of the convolution node's IR. */
 IrRecipe irRecipe (const float* values) noexcept;
 

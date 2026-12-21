@@ -292,6 +292,75 @@ TEST_CASE ("Convolution node: built-in IR built off the audio thread and convolv
     REQUIRE (p.getTailLengthSeconds() >= info.lengthS);
 }
 
+TEST_CASE ("The IR survives a new prepareToPlay; offline rendering has it from the first block", "[plugin][convolution]")
+{
+    ZygoteReverbProcessor p;
+    p.setPlayConfigDetails (2, 2, 48000.0, 480);
+    p.prepareToPlay (48000.0, 480);
+    for (const char* id : { "onEarly", "onLate" })
+        setPlain (p, id, 0.0f);
+    for (const char* id : { "snd_in_conv", "snd_conv_out" })
+        setPlain (p, id, 100.0f);
+    setPlain (p, "onConv", 1.0f);
+    setPlain (p, "convSource", 1.0f);
+    setPlain (p, "dry", -60.0f);
+    setPlain (p, "wet", 0.0f);
+    REQUIRE (p.getConvolutionManager().waitUntilIdle (30000));
+    juce::AudioBuffer<float> buffer (2, 480);
+    juce::MidiBuffer midi;
+    auto response = [&] { // energy of the first 0.2 s after an impulse
+        double e = 0.0;
+        for (int b = 0; b < 20; ++b)
+        {
+            buffer.clear();
+            if (b == 0)
+                buffer.setSample (0, 0, 0.5f), buffer.setSample (1, 0, 0.5f);
+            p.processBlock (buffer, midi);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < 480; ++i)
+                    e += (double) buffer.getSample (c, i) * buffer.getSample (c, i);
+        }
+        return e;
+    };
+    const double first = response();
+    REQUIRE (first > 1.0e-3);
+    // Hosts prepare again on every activation (buffer size, export): same rate, the IR must play on.
+    for (int again = 0; again < 3; ++again)
+    {
+        p.prepareToPlay (48000.0, 480);
+        const double e = response();
+        REQUIRE (std::abs (e - first) < 0.05 * first);
+        if (again == 1) // a new IR while the engine holds the re-installed one: the old one is freed later
+        {
+            setPlain (p, "convSource", 2.0f);
+            REQUIRE (p.getConvolutionManager().waitUntilIdle (30000));
+            setPlain (p, "convSource", 1.0f);
+            REQUIRE (p.getConvolutionManager().waitUntilIdle (30000));
+        }
+    }
+    p.setNonRealtime (true);
+    p.setPlayConfigDetails (2, 2, 96000.0, 480);
+    p.prepareToPlay (96000.0, 480);
+    REQUIRE (response() > 0.2 * first);
+}
+
+TEST_CASE ("A user preset keeps the IR file of either source", "[plugin][convolution][presets]")
+{
+    ZygoteReverbProcessor p;
+    p.getConvolutionManager().setUserIrFile ("C:/somewhere/my room.wav");
+    auto& presets = p.getPresetManager();
+    auto saved = [&] { return presets.captureCurrent ("x", "User", "").contains ("my room.wav"); };
+    setPlain (p, "convSource", 2.0f);
+    REQUIRE_FALSE (saved());
+    setPlain (p, "convSourceB", 0.0f);
+    REQUIRE_FALSE (saved()); // source B without morph is not heard
+    setPlain (p, "convMorph", 40.0f);
+    REQUIRE (saved());
+    setPlain (p, "convSourceB", 3.0f);
+    setPlain (p, "convSource", 0.0f);
+    REQUIRE (saved());
+}
+
 TEST_CASE ("IR files: WAV round trip, user IR in the state, resampling, capture", "[plugin][convolution]")
 {
     using zygote::reverb::plugin::ConvolutionManager;

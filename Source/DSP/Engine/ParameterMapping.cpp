@@ -248,6 +248,8 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     return e;
 }
 
+ParametricEqSettings feedbackEqSettings (const float* v) noexcept { return mapEq (v, (int) EqSlot::Feedback); }
+
 ConvolutionBuildSpec convolutionBuildSpec (const float* v) noexcept
 {
     ConvolutionBuildSpec b;

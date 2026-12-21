@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Core/MathUtils.h"
 #include "DSP/Eq/EqBand.h"
 
 #include <array>
@@ -38,6 +39,68 @@ double largestSingularValue (const StereoResponse& h) noexcept;
 
 /** Matrix of one band of response h processing `mode` (identity elsewhere). */
 StereoResponse bandMatrix (std::complex<double> h, EqStereoMode mode) noexcept;
+
+/** The response of a set of bands: designed once, evaluated at many frequencies. */
+class ParametricEqCurve
+{
+public:
+    ParametricEqCurve (const ParametricEqSettings& s, double sampleRate) noexcept;
+
+    /** Response at normalised frequency t = tan(pi f / fs). */
+    [[nodiscard]] StereoResponse at (double t) const noexcept;
+
+    /** Largest value over frequency of weight(t) times the largest singular value of the curve: a
+        logarithmic grid, then a climb from its best point and from the poles of every band, whose peaks
+        can be much narrower than the grid. */
+    template <typename Weight>
+    [[nodiscard]] double peak (Weight&& weight) const noexcept
+    {
+        constexpr int kPoints = 160;
+        const double lo = std::log (10.0), step = (std::log (0.4999 * fs) - lo) / (kPoints - 1), hi = lo + step * (kPoints - 1);
+        auto valueAt = [&] (double x) {
+            const double t = std::tan (kPi * std::exp (std::clamp (x, lo, hi)) / fs);
+            return weight (t) * (count > 0 ? largestSingularValue (at (t)) : 1.0);
+        };
+        double worst = 0.0, best = lo;
+        for (int p = 0; p < kPoints; ++p)
+            if (const double v = valueAt (lo + step * p); v > worst)
+            {
+                worst = v;
+                best = lo + step * p;
+            }
+        auto climb = [&] (double x, double h) {
+            double v = valueAt (x);
+            for (int i = 0; i < 40 && h > 1.0e-4; ++i)
+            {
+                const double below = valueAt (x - h), above = valueAt (x + h);
+                if (below <= v && above <= v)
+                {
+                    h *= 0.3;
+                    continue;
+                }
+                x += above > below ? h : -h;
+                v = std::max (below, above);
+            }
+            worst = std::max (worst, v);
+        };
+        climb (best, 0.5 * step);
+        for (int i = 0; i < count; ++i)
+            for (int st = 0; st < bands[(std::size_t) i].design.stages; ++st)
+                climb (bands[(std::size_t) i].resonance[st], bands[(std::size_t) i].width[st]);
+        return worst;
+    }
+
+private:
+    struct Band
+    {
+        EqBandDesign design;
+        EqStereoMode stereo = EqStereoMode::Stereo;
+        double resonance[2] {}, width[2] {}; // of each stage: logarithm of the pole frequency, scale of its peak
+    };
+    std::array<Band, kParametricBands> bands {};
+    int count = 0;
+    double fs = 48000.0;
+};
 
 /** Parametric EQ with 8 independent bands (type, frequency, gain, Q, stereo mode, enable).
     Frequency, gain and Q are smoothed (20 ms, coefficients recomputed every 16 samples on the TPT

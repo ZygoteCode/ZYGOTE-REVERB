@@ -424,7 +424,15 @@ void GraphicEq::process (double* l, double* r, int numSamples) noexcept
             applyCoefficients();
         }
         // Coefficients change at the control rate only while the gains glide.
-        const int n = std::min (numSamples - done, gliding ? kControlInterval - counter : kChunk);
+        // A fade ends at the end of a piece, so what follows does not depend on the block size.
+        int n = std::min (numSamples - done, gliding ? kControlInterval - counter : kChunk);
+        if (mix != mixTarget)
+        {
+            int left = 0;
+            for (double m = mix; left < n && m != mixTarget; ++left)
+                m = nextMix (m);
+            n = left;
+        }
         counter = gliding ? (counter + n) % kControlInterval : 0;
         double* const x = l + done;
         double* const y = r + done;
@@ -440,7 +448,7 @@ void GraphicEq::process (double* l, double* r, int numSamples) noexcept
             run (x, y, n);
             for (int i = 0; i < n; ++i)
             {
-                mix = (mix < mixTarget) ? std::min (mixTarget, mix + mixStep) : std::max (mixTarget, mix - mixStep);
+                mix = nextMix (mix);
                 x[i] = dryL[i] + mix * (x[i] - dryL[i]);
                 y[i] = dryR[i] + mix * (y[i] - dryR[i]);
             }

@@ -74,7 +74,13 @@ public:
     static constexpr double kMaxTimeS = 6.0;
 
     void prepare (double sampleRate);
-    void reset() noexcept;
+    void reset (bool clearMemory = true) noexcept;
+    template <typename F>
+    void forEachBuffer (F&& f) noexcept // the large memories (see DelayLine)
+    {
+        for (auto& c : ch)
+            c.line.forEachBuffer (f);
+    }
     void setSettings (const DelaySettings& s) noexcept;
 
     void process (double inL, double inR, double& outL, double& outR) noexcept;

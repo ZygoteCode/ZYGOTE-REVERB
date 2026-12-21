@@ -44,7 +44,20 @@ public:
     void prepare (double sampleRate);
     /** Clears the signal state. A kernel switch in progress completes at once (the newest kernel
         stays installed). */
-    void reset() noexcept;
+    void reset (bool clearMemory = true) noexcept;
+    /** f(pointer, bytes) for the memory reset() clears, so that it can be done in slices before
+        reset (false). */
+    template <typename F>
+    void forEachBuffer (F&& f) noexcept
+    {
+        for (auto& h : history)
+            f ((void*) h.data(), h.size() * sizeof (float));
+        for (auto& slot : slots)
+            for (auto& seg : slot.seg)
+                for (auto* pair : { &seg.current, &seg.pending })
+                    for (auto& v : *pair)
+                        f ((void*) v.data(), v.size() * sizeof (float));
+    }
 
     /** Installs a kernel (nullptr removes it, fading to silence). Before any input has arrived
         since reset() the kernel is installed at once (exact output from the first sample);
@@ -55,6 +68,8 @@ public:
     /** Any thread: true while either slot still references `kernel`. */
     [[nodiscard]] bool isInUse (const ConvolutionKernel* kernel) const noexcept;
     [[nodiscard]] bool isSwitching() const noexcept { return incoming >= 0; }
+    /** True during the audible part of a switch: a kernel installed now would cut it off. */
+    [[nodiscard]] bool isCrossfading() const noexcept { return incoming >= 0 && fading; }
     /** Longest IR this engine runs in full (10 s at the prepared rate); longer kernels are cut. */
     [[nodiscard]] int maxIrSamples() const noexcept { return maxLength; }
     [[nodiscard]] const ConvolutionPlan& getPlan() const noexcept { return plan; }
@@ -99,8 +114,8 @@ private:
         std::array<SlotSegment, kSegments> seg;
     };
 
-    void clearSlot (Slot& slot) noexcept;
-    void resetState() noexcept;
+    void clearSlot (Slot& slot, bool clearMemory = true) noexcept;
+    void resetState (bool clearMemory = true) noexcept;
     [[nodiscard]] bool isWarm (const Slot& slot) const noexcept;
     void slotOutput (const Slot& slot, double* outL, double* outR, int n) const noexcept;
     [[nodiscard]] int partitionsOf (const Slot& slot, int s) const noexcept;

@@ -156,7 +156,16 @@ public:
     void prepare (double sampleRate, double maxDelaySeconds);
     /** Without signal memory: only the design and the queries work (decay displays), not process(). */
     void prepareForDesign (double sampleRate, double maxDelaySeconds);
-    void reset() noexcept;
+    void reset (bool clearMemory = true) noexcept;
+    /** f(pointer, bytes) for the memory a reset has to clear (the delay lines in use since the last
+        one), so that it can be done in slices before reset (false). */
+    template <typename F>
+    void forEachBuffer (F&& f) noexcept
+    {
+        f ((void*) ring.data(), (std::size_t) linesUsed * (std::size_t) (ringSize + FdnBlock::kGuard) * sizeof (double));
+        for (auto& m : mixers)
+            f ((void*) m.ring.data(), m.ring.size() * sizeof (double));
+    }
 
     /** 4, 8, 16 or 32 lines (a power of two, for the Hadamard matrix): the first one >= n. While
         running, the matrix and the gains crossfade, new lines start empty and dropped lines ring
@@ -206,8 +215,10 @@ public:
     /** Same for n samples (in and out may be the same arrays). */
     void process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept;
 
-    /** Largest |H_i(e^jw)| over active lines and a log-spaced grid (20 Hz .. Nyquist). < 1 means the
-        recirculation is contractive. Kept per line and updated when a line is designed. */
+    /** Largest gain of one pass: |H_i(e^jw)| over active lines and frequency (a log-spaced grid from
+        20 Hz to Nyquist, refined at the parametric decay bands), times the largest compensation gain
+        of the scattering. < 1 means the recirculation is contractive. Kept per line and updated when
+        a line is designed. */
     [[nodiscard]] double maxLoopGain() const noexcept;
     /** Norm of the output stage (1 with one tap per line and one slope; tap signs and slope levels
         can only add up to this), for the gain bound of the node. */
@@ -248,6 +259,7 @@ private:
         std::array<double, kMaxLines> gain {}, wantedGain {}, sign {};
         bool fresh = true;      // not used yet: its gains may still jump
         bool gliding = false;   // gain[] on the way to wantedGain[]
+        std::array<double, FdnStructure::kMaxSlopes> peakGain { 1.0, 1.0, 1.0 }; // largest wantedGain of each group
         std::vector<double> ring; // kMaxLines rings of scatterSize samples (+ one mirrored block)
         int write = 0;
     };
@@ -306,7 +318,7 @@ private:
     Filters designed;            // block.gain, .low, .high and .stage follow it within 20 ms
     bool filtersFading = false;
     std::vector<double> ring; // delay-line buffers, kMaxLines x (size + guard)
-    int ringSize = 0;
+    int ringSize = 0, linesUsed = kMaxLines; // lines written since the last reset
     const FdnKernels* kernels = nullptr;
 
     FdnStructure structure;
@@ -346,6 +358,7 @@ private:
     std::array<PitchVoice, kMaxLines / 4> voices;
     bool voicesTuned = false;
     std::array<double, kMaxLines / 4> voiceAmount {};
+    std::array<bool, kMaxLines / 4> voiceIdle {}; // not even listening: must restart before it is heard
     double shimmerStep = 0.0;
 
     double lengthFade = 1.0, lengthFadeStep = 0.0;

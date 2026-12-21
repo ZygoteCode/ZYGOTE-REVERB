@@ -68,10 +68,12 @@ void FeedbackDelayNetwork::setDecay (const DecaySpec& spec) noexcept
         for (int k = 0; k < mixer.size[gi]; ++k)
             mean += (double) mixer.delay[(std::size_t) (mixer.first[gi] + k)] / mixer.size[gi];
         const double t60 = std::max (spec.t60Mid * slopeRatio (g), 0.01);
+        mixer.peakGain[gi] = 1.0;
         for (int k = 0; k < mixer.size[gi]; ++k)
         {
             const auto i = (std::size_t) (mixer.first[gi] + k);
             mixer.wantedGain[i] = std::pow (10.0, -3.0 * (mixer.delay[i] - mean) / (fs * t60));
+            mixer.peakGain[gi] = std::max (mixer.peakGain[gi], mixer.wantedGain[i]);
         }
     }
     if (running && ! mixer.fresh)
@@ -188,6 +190,10 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
         power[p] = lowPower.at (grid[p].p0, grid[p].p1, grid[p].p2) * highPower.at (grid[p].p0, grid[p].p1, grid[p].p2);
 
     int count = 0;
+    struct Bell
+    {
+        double warped, q, power; // power: squared linear gain at the centre
+    } bells[FdnBlock::kMaxStages];
     if (decay.hasDecayEq())
     {
         constexpr int G = DecaySpec::kGraphicBands;
@@ -203,6 +209,7 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
             c.m0 = 1.0;
             c.m1 = k * (A * A - 1.0);
             c.m2 = 0.0;
+            bells[count] = { warped, q, A * A };
             setStage (count++, i, c);
             const double a2 = A * A, inverse = 1.0 / a2, iw = 1.0 / warped, iq = 1.0 / q;
             for (std::size_t p = 0; p < points; ++p)
@@ -241,9 +248,48 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
         }
     }
     double worst = 0.0;
+    std::size_t peak = 0;
     for (std::size_t p = 0; p < points; ++p)
-        worst = std::max (worst, power[p]);
-    worst = std::sqrt (worst);
+        if (power[p] > worst)
+        {
+            worst = power[p];
+            peak = p;
+        }
+    if (count > 0)
+    {
+        // The parametric bands can be much narrower than the grid: climb from its best point and from
+        // their centres to the true maximum.
+        auto powerAt = [&] (double t) {
+            const double p1 = t * t / (1.0 + t * t), p0 = 1.0 - p1, p2 = 4.0 * p0 * p1;
+            double value = lowPower.at (p0, p1, p2) * highPower.at (p0, p1, p2);
+            for (int e = 0; e < count; ++e)
+            {
+                const double x = t / bells[e].warped, u = 1.0 - x * x, w = x / bells[e].q;
+                value *= (u * u + w * w * bells[e].power) / (u * u + w * w / bells[e].power);
+            }
+            return value;
+        };
+        auto climb = [&] (double t, double ratio) {
+            double value = powerAt (t);
+            for (int step = 0; step < 40 && ratio > 1.0001; ++step)
+            {
+                const double below = powerAt (t / ratio), above = powerAt (t * ratio);
+                if (below <= value && above <= value)
+                {
+                    ratio = std::pow (ratio, 0.3);
+                    continue;
+                }
+                t = above > below ? t * ratio : t / ratio;
+                value = std::max (below, above);
+            }
+            worst = std::max (worst, value);
+        };
+        climb (gridTan[peak], 1.02);
+        for (int e = 0; e < count; ++e)
+            if (bells[e].power > 1.0 && bells[e].q > 2.0)
+                climb (bells[e].warped, 1.0 + 0.3 / (bells[e].q * std::sqrt (bells[e].power)));
+    }
+    worst = std::sqrt (worst) * mixers[(std::size_t) activeMixer].peakGain[(std::size_t) l.slope];
     // Contractivity guard: a very long decay (or a decay EQ boost) must never reach unit loop gain.
     if (gain * worst > kLoopLimit)
         gain = kLoopLimit / worst;

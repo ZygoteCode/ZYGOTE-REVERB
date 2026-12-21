@@ -138,6 +138,12 @@ class ZusteEngine
 public:
     void prepare (double sampleRate, int maxBlockSize);
     void reset() noexcept;
+    /** reset() for the audio thread: everything is silent at once, but the large delay memories are
+        cleared a slice at a time by the following calls of process() or, while those pause (bypass),
+        of continueReset(). A node sounds again as soon as it is clean (at most a quarter of a second
+        at 48 kHz). Nodes that are switched off are cleared the same way. */
+    void beginReset() noexcept;
+    void continueReset (int numSamples) noexcept { cleanNodes (numSamples); }
 
     /** Call from the audio thread before process(); cheap when nothing changed. */
     void setSettings (const EngineSettings& s) noexcept;
@@ -155,6 +161,8 @@ public:
         only when isConvolutionInUse() is false (docs/CONVOLUTION_ENGINE.md section 10). */
     void setConvolution (const PreparedConvolution* p) noexcept;
     [[nodiscard]] const PreparedConvolution* getConvolution() const noexcept { return convNode.getPrepared(); }
+    /** True while one IR crossfades into another: wait with the next one, or the fade is cut off. */
+    [[nodiscard]] bool isConvolutionCrossfading() const noexcept { return convNode.getEngine().isCrossfading(); }
     /** Any thread. */
     [[nodiscard]] bool isConvolutionInUse (const PreparedConvolution* p) const noexcept { return convNode.isInUse (p); }
 
@@ -192,7 +200,11 @@ private:
     }
     void applyLate (const LateSettings& s, bool force) noexcept;
     void updateGainBounds() noexcept;
-    void resetNode (int node) noexcept;
+    void resetNode (int node, bool clearMemory = true) noexcept;
+    void resetControls() noexcept;
+    void cleanNodes (int numSamples) noexcept;
+    template <typename F>
+    void forEachBuffer (int node, F&& f) noexcept;
 
     double fs = 48000.0;
     bool prepared = false;
@@ -219,6 +231,8 @@ private:
     double sendNow[kNumNodes + 1][kNumNodes + 1] {};
     double sendTarget[kNumNodes + 1][kNumNodes + 1] {};
     double nodeGain[kNumNodes] {}, nodeGainTarget[kNumNodes] {};
+    bool dirty[kNumNodes] {};           // faded out, being cleared: silent until clean
+    std::size_t cleared[kNumNodes] {};  // bytes
     double yPrev[kNumNodes][2] {};
     double aSend = 0.0, nodeStep = 0.0;
     bool sendsSettled = true; // all sendNow == sendTarget: the per-sample smoothing loop is skipped

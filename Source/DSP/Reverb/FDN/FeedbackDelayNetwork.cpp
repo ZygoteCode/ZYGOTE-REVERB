@@ -120,9 +120,11 @@ void FeedbackDelayNetwork::configure (double sampleRate, double maxDelaySeconds,
     reset();
 }
 
-void FeedbackDelayNetwork::reset() noexcept
+void FeedbackDelayNetwork::reset (bool clearMemory) noexcept
 {
-    std::fill (ring.begin(), ring.end(), 0.0);
+    if (clearMemory && ! ring.empty()) // (empty: prepareForDesign())
+        forEachBuffer ([] (void* p, std::size_t bytes) { std::memset (p, 0, bytes); });
+    linesUsed = numLines;
     for (auto* s : { &block.low, &block.high })
     {
         std::fill (std::begin (s->s1), std::end (s->s1), 0.0);
@@ -133,11 +135,9 @@ void FeedbackDelayNetwork::reset() noexcept
         std::fill (std::begin (s.ic1), std::end (s.ic1), 0.0);
         std::fill (std::begin (s.ic2), std::end (s.ic2), 0.0);
     }
-    for (auto& m : mixers)
-        std::fill (m.ring.begin(), m.ring.end(), 0.0);
     mixerFade = 1.0;
     for (auto& v : voices)
-        v.reset();
+        clearMemory ? v.reset() : v.restart();
     for (int c = 0; c < 2; ++c)
     {
         std::fill (std::begin (inBlock[c]), std::end (inBlock[c]), 0.0);
@@ -180,7 +180,10 @@ void FeedbackDelayNetwork::reset() noexcept
     governor = 1.0;
     heldPower = 0.0;
     for (int k = 0; k < (int) voices.size(); ++k)
+    {
         voiceAmount[(std::size_t) k] = clamp01 (shimmer.amount * (numLines / 4) - k);
+        voiceIdle[(std::size_t) k] = false; // its memory is empty
+    }
     updateHoldGains();
 }
 
@@ -296,6 +299,9 @@ void FeedbackDelayNetwork::assignLengths() noexcept
     // the even ones, groups 2 and 3 share the odd ones.
     int first[3], size[3];
     const int groups = groupLayout (numLines, structure.slopes, first, size);
+    if (! again) // every line fades from where it is, also those that keep their length
+        for (auto& l : lines)
+            l.previousLength = l.length;
     bool changed = false;
     for (int g = 0; g < groups; ++g)
         for (int k = 0; k < size[g]; ++k)
@@ -304,8 +310,6 @@ void FeedbackDelayNetwork::assignLengths() noexcept
             const int source = groups == 1 ? i : (g == 0 ? 2 * k : (groups == 2 ? 2 * k + 1 : 4 * k + (g == 1 ? 1 : 3)));
             auto& l = lines[(std::size_t) i];
             l.slope = g;
-            if (! again)
-                l.previousLength = l.length;
             l.length = nominal[(std::size_t) source];
             changed = changed || l.length != l.previousLength;
         }
@@ -358,6 +362,7 @@ void FeedbackDelayNetwork::configureMixer (Mixer& m) noexcept
     m.write = 0;
     m.fresh = true;
     m.gliding = false;
+    m.peakGain.fill (1.0);
 }
 
 void FeedbackDelayNetwork::updateGainVectors() noexcept
@@ -550,6 +555,7 @@ void FeedbackDelayNetwork::beginBlock() noexcept
         activeLines = numLines;
     }
     const int n = activeLines;
+    linesUsed = std::max (linesUsed, n);
     b.lines = n;
     b.write = writeIndex;
     for (int i = 0; i < n; ++i)
@@ -656,10 +662,20 @@ void FeedbackDelayNetwork::beginBlock() noexcept
     {
         double& now = voiceAmount[(std::size_t) k];
         const double wanted = clamp01 (shimmer.amount * (numLines / 4) - k);
+        bool& idle = voiceIdle[(std::size_t) k];
+        if (now <= 0.0 && shimmer.amount <= 0.0)
+        {
+            idle = true;
+            continue;
+        }
+        if (idle)
+            voices[(std::size_t) k].restart();
+        idle = false;
         now = now < wanted ? std::min (wanted, now + shimmerStep) : std::max (wanted, now - shimmerStep);
-        if (now > 0.0)
-            voices[(std::size_t) k].process (b.y[4 * k + 1], kB, now);
-        else if (shimmer.amount > 0.0)
+        // A held loop has to be lossless, and the shifted path is not: frozen, the voices only listen.
+        if (const double amount = now * (1.0 - freezeMix); amount > 0.0)
+            voices[(std::size_t) k].process (b.y[4 * k + 1], kB, amount);
+        else
             voices[(std::size_t) k].listen (b.y[4 * k + 1], kB); // ready to fade in
     }
 
@@ -692,6 +708,7 @@ void FeedbackDelayNetwork::fadeOutputGains() noexcept
 
 void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
 {
+    m.fresh = false;
     auto transform = [&] (double (*v)[kBlock]) {
         for (int g = 0; g < m.groups; ++g)
         {
@@ -729,7 +746,6 @@ void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
             m.gliding = m.gliding || m.gain[i] != m.wantedGain[i];
         }
     }
-    m.fresh = false;
     // x <- H P D(z) H x
     transform (x);
     alignas (32) double z[kMaxLines][kBlock];

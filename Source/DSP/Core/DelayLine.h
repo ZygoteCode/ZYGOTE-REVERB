@@ -29,10 +29,19 @@ public:
         maxDelay = maxDelaySamples;
     }
 
-    void reset() noexcept
+    /** `clearMemory` false: the caller has already cleared the buffer (forEachBuffer). */
+    void reset (bool clearMemory = true) noexcept
     {
-        std::fill (buffer.begin(), buffer.end(), T (0));
+        if (clearMemory)
+            std::fill (buffer.begin(), buffer.end(), T (0));
         write = 0;
+    }
+
+    /** f(pointer, bytes) for the memory a reset has to clear, so that it can be done in slices. */
+    template <typename F>
+    void forEachBuffer (F&& f) noexcept
+    {
+        f ((void*) buffer.data(), buffer.size() * sizeof (T));
     }
 
     void push (double x) noexcept
