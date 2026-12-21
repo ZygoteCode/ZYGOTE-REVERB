@@ -83,9 +83,12 @@ forma |B|² = B0 φ0 + B1 φ1 + B2 φ2 (φ1 = sin²(ω/2), φ0 = 1 − φ1, φ2 
 La sezione è poi convertita nella stessa struttura SVF, quindi levigatura e automazione non cambiano.
 
 Shelf e tilt con Q > 1: dodici punti possono mancare una risonanza stretta, e vicino a Nyquist il modulo
-cercato può non avere una sezione a fase minima (un taglio ne farebbe un filtro instabile). Per questi si usa
-il progetto più vicino al prototipo fra matched e bilineare; se il matched non è realizzabile, il bilineare.
-Verifica: 60.000 progetti casuali di ogni tipo (Q 0,1–40, ±30 dB, 44,1–192 kHz) tutti stabili.
+cercato può non avere una sezione a fase minima (un taglio ne farebbe un filtro instabile). Per questi si
+confrontano tre progetti con il prototipo, anche dove si nasconde una risonanza (l'estremo del numeratore), e si
+tiene il più vicino: la corrispondenza qui sopra, gli **zeri matched** (z-trasformata anche per gli zeri) e il
+bilineare, obbligato se una risonanza stretta cade a Nyquist. Errore fino a 20 kHz al 95° percentile per Q 6–30:
+circa 1,1 dB (bilineare 11 dB). Verifica: 60.000 progetti casuali di ogni tipo (Q 0,1–40, ±30 dB, 44,1–192 kHz)
+tutti stabili, nessuna risonanza più di 6 dB sopra quella del prototipo.
 
 | 44,1 kHz, errore massimo fino a 20 kHz (prototipo sopra −30 dB) | f0 4 kHz | 8 kHz | 10 kHz | 16 kHz |
 |---|---|---|---|---|

@@ -2,6 +2,54 @@
 
 All notable changes to ZYGOTE REVERB are documented here. The project follows [Semantic Versioning](https://semver.org/); dates are ISO 8601.
 
+## [0.4.0] - 2026-12-21
+
+A new sound engine, new algorithms, and about half the CPU.
+
+### Sound (engine "Current"; the previous sound stays available as "Classic 0.3")
+- **Denser, less metallic tail without modulation**: delays inside the mixing matrix (scattering) and four output taps per delay line. The strongest repetition in the tail drops from 0.10–0.20 to 0.03–0.05 (normalised autocorrelation); a medium hall reaches full echo density in 17 ms instead of 64 ms.
+- **Tail onset**: large spaces no longer build up slowly. For a set decay of 2 s the early decay time is 1.8–1.9 s in Hall (was 2.1–2.4 s) and 1.8–2.2 s in Cathedral (was 2.6–3.7 s).
+- **Wider early reflections** in large rooms: left/right similarity (IACC) 0.10–0.15 in Hall and Cathedral, was 0.58–0.83.
+- **Decay EQ precision**: within 4 % of the requested decay times on the rendered sound with modulation (was up to 12 %). Modulation no longer shortens the decay of the top octaves (a new passive interpolator; −43 % at 16 kHz before).
+- **EQ filters matched to their analogue prototypes**: at 44.1 kHz bells stay within about 1 dB up to 20 kHz (was up to 8 dB), high cuts within about 1 dB (was up to 27 dB).
+- **Hybrid convolution**: ten-band decay and level matching, and an IR window that closes exactly as fast as the tail builds up. Early decay time within 7 % of the full convolution in nine of ten measured cases (was 2–21 % too short).
+
+### Added
+- **Decay slopes**: up to three decay rates at once, as in coupled rooms. **Draw the decay by hand** in the new SHAPE panel: the drawing is fitted with up to three slopes and the curve shown is what the reverb really does.
+- **Shimmer**: pitch-shifted recirculation (−24 to +24 semitones) inside the late network. It never adds energy, so it cannot run away.
+- **Spring Tank**: an impulse response computed from the physics of a helical wire (decay, echo time, transition frequency, 1–3 springs, wash). Not a model of a specific unit.
+- **Reverse delay**, and five laws for **delay-time changes**: Crossfade, Glide, Tape (inertia, one octave of bend at most), Jump, Hold.
+- **Freeze modes**: Freeze, Infinite (keeps adding the input, with a level governor), Near-Infinite (90 s), Kill Input.
+- **IR Morph** between any two IR sources: levels and decay times in between, one slope — not a crossfade of two spaces.
+- **Continuous tail analysis**: of the setting (again whenever it changes) or of the tails really heard when the input falls silent. The convolution node is now included.
+- **31 factory presets** for the new functions (281 in total, new *Spring* category).
+
+### Changed
+- **CPU**, same machine and signal, alternating runs (44.1 kHz, one core): default hall 4.1 → 2.5 %, every EQ and intelligent control on 14.2 → 5.6 %; at 192 kHz everything on 63 → 24 %, a 10 s stereo IR 44 → 9.5 %. SSE2 and AVX2 code paths give identical samples.
+- Convolution partitions scale with the sample rate; large FFTs are computed in slices, so no block carries a whole one.
+- The 250 earlier presets move to the new engine with individually measured level trims.
+- **Sessions and user presets saved with earlier versions load with the Classic 0.3 engine** and keep their sound. One detail differs in both engines: the network's output rows have fixed signs, which changes the fine structure of the tail, not its level, decay or density.
+- *IR Source* has one more entry and *Time Change* three more. Values stored in sessions and presets stay valid; host automation written on these two selectors must be redrawn.
+
+### Fixed
+- Moving or automating the decay EQ could cost 0.7–1.3 ms in one audio block. The design now advances one delay line at a time.
+- The tail length reported to the host ignored the decay EQ (3.0 s reported for a 9.9 s tail). It now follows the decay EQ, slopes, freeze modes, resonant feedback, the last delay tap and the nodes that are really routed. Capture and tail analysis no longer cut long tails.
+- The DECAY display ignored the decay EQ.
+- Capture and tail analysis rendered with the intelligent controls on: with the transient guard at 12 dB the captured IR was 12 dB too quiet. A frozen setting was captured as silence.
+- **The convolution went silent when the host activated the plug-in again** (a new buffer size, an export) until an IR control was moved. The IR now stays, and offline rendering waits for the IR of its sample rate.
+- **A narrow boost in the feedback EQ could make the delay or ping-pong grow without limit** (for example +24 dB at Q 18): the feedback limit missed peaks narrower than its frequency grid. The same guard is fixed for the decay EQ inside the late network and for the stability report.
+- **Audio dropouts with short buffers when bypassing or switching a node off**: tens of megabytes of delay memory were cleared in one block; now a slice per block.
+- **Clicks when moving controls.** Every parameter was made to jump while a tone was playing: 52 of 1087 jumps clicked louder than −30 dB relative to the signal in v0.3.0 (the worst at −10 dB: chorus delay, diffuser, wow), 3 do now (instant 48 dB jumps of an EQ band). Size, algorithm, density, decay, modulation, chorus, flanger, wow, diffusion, wet cuts and ducking now fade or glide. The first repeat after a bypass no longer clicks either.
+- A ping-pong stage added while playing repeated old audio left in its delay line.
+- Changing the stereo mode of a graphic EQ while playing left it bypassed until a slider moved.
+- A new IR that arrived during an IR crossfade cut the fade off with a jump.
+- A parametric EQ switched off and on again started with old filter state.
+- Parameters missing from an older session now get their defaults instead of whatever the instance was set to before.
+
+### Known limits
+- Hybrid mode has a 1–3 dB dip in the 10 ms where its tail begins.
+- No formal listening tests have been made, and the plug-in has not been tested in every DAW.
+
 ## [0.3.0] - 2026-12-20
 
 EQ system and intelligent controls.

@@ -4,51 +4,59 @@
 
 ZYGOTE REVERB is a VST3 audio plug-in (Windows x64) written in C++20 with JUCE. Algorithmic and convolution reverberation, repetitions, modulation and diffusion are nodes of a single engine; you decide which effect feeds which — serial, parallel, send/return or feedback — and every feedback loop is analysed for stability instead of being hidden behind a limiter.
 
-![ZYGOTE REVERB v0.3](docs/images/zygote_reverb_ui_v0.3.png)
+![ZYGOTE REVERB v0.4](docs/images/zygote_reverb_ui_v0.4.png)
 
-> **Version 0.3.0 — EQ system and intelligent controls.** Everything listed under *Features* is implemented, tested and measured. Features of the specification that are not built yet are listed honestly under *Not yet implemented*.
+> **Version 0.4.0 — new sound engine, new algorithms, about half the CPU.** Everything listed under *Features* is implemented, tested and measured. Features of the specification that are not built yet are listed honestly under *Not yet implemented*. Sessions and presets made with earlier versions keep their sound (*Classic 0.3* engine).
 
 ## Features
 
 ### ZUSTE — Unified Spatial & Temporal Engine
-- **Algorithmic reverb** on a feedback delay network (FDN) with 8, 16 or 32 modulated delay lines, orthogonal Hadamard/Householder feedback matrices and uncorrelated stereo outputs.
+- **Algorithmic reverb** on a feedback delay network (FDN) with 8, 16 or 32 modulated delay lines, orthogonal feedback matrices and uncorrelated stereo outputs. Delays inside the matrix (scattering) and four output taps per line make the tail dense **without relying on modulation** (new in 0.4).
 - **Decay EQ, not an output EQ (ZAEA):** low/mid/high decay times with adjustable crossovers, realised inside the network — every delay line loses exactly `60·m/(fs·T60(f))` dB per pass — so the tail darkens (or brightens) *as it decays*. The DECAY display draws the resulting T60(f) curve from the actual filters.
 - **Six algorithm models:** Room, Chamber, Hall, Cathedral, Plate, Ambience. Each maps a few musical controls to the network structure; the line count rises automatically to respect Schroeder's modal-density rule, and the early-reflection window follows the perceptual mixing time of Lindau et al.
 - **Early reflections from an image-source model** (shoebox room, two virtual microphones): real arrival times and levels per channel, absorption increasing with reflection order, click-free geometry automation.
-- **Diffusion** controlled independently of decay, **modulation** that can be switched off, **freeze** (infinite, strictly stable sustain).
+- **Diffusion** controlled independently of decay, **modulation** that can be switched off.
+- **Decay slopes you can draw** (new in 0.4): up to three decay rates at once, as in coupled rooms. Draw a decay in the SHAPE panel; it is fitted with as few slopes as it needs, and the curve shown is what the network does.
+- **Shimmer** (new in 0.4): pitch-shifted recirculation inside the network, passive by construction — it never adds energy.
+- **Four freeze modes** (new in 0.4): Freeze, Infinite (the input keeps adding, with a level governor), Near-Infinite (90 s), Kill Input.
+- **Two sound engines**: *Current*, and *Classic 0.3* for the sound of earlier versions.
 
-### Convolution and hybrid reverb (CONV node, new in 0.2)
-- **Zero-latency partitioned convolution**: a 64-tap direct-form head plus FFT segments of 64, 512 and 4096 samples. The multiply-accumulate work of the large segments and their FFTs are spread over each block period, so long impulse responses do not cause CPU spikes (worst 64-sample block measured at 8 % of its duration with a 10 s IR).
+![Decay slopes and shimmer](docs/images/ui_shape.png)
+
+### Convolution and hybrid reverb (CONV node)
+- **Zero-latency partitioned convolution**: a 64-tap direct-form head plus FFT segments of 64, 512, 4096 and 8192–32768 samples (the longest scales with the sample rate). The work of the large segments is spread over each block period and their FFTs are computed in slices, so long impulse responses do not cause CPU spikes.
 - **Mono, stereo and true-stereo** impulse responses (4 channels, both common channel orders), up to **10 s at any sample rate**, loaded from WAV / AIFF / FLAC and resampled offline with a band-limited Kaiser-windowed sinc.
 - **Seamless IR changes**: the new IR warms up in a second slot and crossfades in over 50 ms without losing the tail of what is already playing.
 - **IR tools**: onset trim, start, length, fade, reverse, unit-energy normalisation, and an **analysis** shown in the panel — T30, EDT, octave-band T30 (125 Hz / 1 kHz / 8 kHz), echo-density mixing time, L/R correlation.
-- **Hybrid mode**: the IR's early part up to a split time, then an algorithmic FDN tail whose band decays come from the IR's analysis and whose level is matched to the IR's late energy in three bands. Decay and tail level stay adjustable in real time; the tail can be modulated, extended or shortened.
+- **Hybrid mode**: the IR's early part up to a split time, then an algorithmic FDN tail matched to the IR's decay and late energy in ten octave bands. The IR closes exactly as fast as the tail builds up. Decay and tail level stay adjustable in real time.
+- **Spring Tank** (new in 0.4): an impulse response computed from the dispersion of a helical wire — the chirps of a spring — with decay, echo time, transition frequency, 1–3 springs and wash. Not a model of a specific unit.
+- **IR Morph** (new in 0.4): moves between any two IR sources with levels and decay times in between and a single slope, instead of crossfading two spaces.
 - **12 built-in synthetic IRs** generated by the plug-in itself (velvet noise, deterministic): rooms, halls, a cathedral, a plate, a dark chamber, gated, reverse, nonlinear, bloom and a deliberately sparse one. No recorded or third-party IR is bundled.
 - **Capture**: render the current algorithmic reverb into a true-stereo IR file and load it.
 
-### EQ system (new in 0.3)
-- **Parametric EQs at five places** — input, early reflections, late tail, delay / ping-pong, output — with 8 bands each: bell, shelves, 12 and 24 dB/oct cuts with resonance, notch, band pass, tilt; per-band **stereo, mid, side, left or right**; click-free changes. The bands are state-variable filters with exactly the RBJ cookbook response.
+### EQ system
+- **Parametric EQs at five places** — input, early reflections, late tail, delay / ping-pong, output — with 8 bands each: bell, shelves, 12 and 24 dB/oct cuts with resonance, notch, band pass, tilt; per-band **stereo, mid, side, left or right**; click-free changes. The bands are **matched to their analogue prototypes** (new in 0.4): within about 1 dB up to 20 kHz at 44.1 kHz for bells and for shelves without strong resonance, where the usual bilinear filters are up to 8 dB off.
 - **Graphic EQs** (input and output): **10, 15 or 31 ISO bands**, ±6 / ±12 / ±18 dB. The bands are designed together on their interaction matrix, so the curve follows the sliders — within 1.0 dB at the centres and 1.25 dB between them at ±12 dB, from 44.1 to 192 kHz.
-- **Decay EQ inside the network**: ten octave decay-time multipliers and two parametric decay bands, built into every delay line's own attenuation filters — it changes *how long* a band rings, not its level — with a stability guard.
+- **Decay EQ inside the network**: ten octave decay-time multipliers and two parametric decay bands, built into every delay line's own attenuation filters — it changes *how long* a band rings, not its level — with a stability guard. Within 4 % of the requested decay times on the rendered sound; moving it costs no CPU burst.
 - **Feedback EQ** inside the delay and ping-pong loops; the feedback is limited from the loop's peak gain, so a boost can never run away.
 - **Modulation EQ**: keep the chorus and flanger steady below a crossover (phase-coherent split; at 100 % they are exactly as before).
 - **Unified EQ display**: every EQ's response in its node colour with draggable band handles (wheel for Q, double-click to add or remove a band), side/right bands as a dashed second curve, and the decay EQ in its own pane as the T60 multiplier the network actually achieves — a decay curve is never drawn as a frequency response.
 
 ![EQ display and panel](docs/images/ui_eq.png)
 
-### Intelligent controls (new in 0.3)
+### Intelligent controls
 - **Reverb ducking**, broadband, keyed by the input or by a **sidechain input** (mono or stereo); ducks the whole wet bus, the reverb nodes, or only the late field so the early sense of space stays. A missing or silent sidechain is reported.
 - **Transient guard**: drum hits and plosives feed the reverb softer, sustained sounds are untouched — zero latency.
 - **Vocal clarity**: a de-esser on what feeds the reverb and a low-mid tamer on the wet bus, both keyed by the signal they process — no fixed "vocal curve".
 - **Adaptive damping**: a dynamic cut of one region of the tail only while it rings above balance.
 - **Freeze Modulation**: a frozen tail also stops drifting in pitch.
-- **Tail analysis**: renders your current setting off the audio thread and lists the frequencies that ring louder or longer than their neighbourhood (frequency, intensity, decay against the neighbourhood, persistence, confidence). One click turns a finding into a late-EQ cut or a shorter decay at that frequency.
+- **Tail analysis**, on request or **continuous** (new in 0.4): renders your current setting off the audio thread — or records the tail that rings on when the input falls silent — and lists the frequencies that ring louder or longer than their neighbourhood (frequency, intensity, decay against the neighbourhood, persistence, confidence). One click turns a finding into a late-EQ cut or a shorter decay at that frequency.
 - Every control is exactly transparent at zero, none sits inside a feedback loop, and the SMART panel shows live what each one is doing.
 
 ![Smart panel](docs/images/ui_smart.png)
 
 ### Time and modulation effects
-- **Delay:** stereo, mono or multi-tap; host-tempo sync (straight, dotted, triplet); clean crossfade or tape-like glide on time changes; filtered, saturated, diffused feedback with cross-feed; wow and flutter; ducking; freeze.
+- **Delay:** stereo, mono or multi-tap; host-tempo sync (straight, dotted, triplet); **reverse** repeats and five laws for time changes — crossfade, glide, tape, jump, hold (new in 0.4); filtered, saturated, diffused feedback with cross-feed; wow and flutter; ducking; freeze.
 - **Ping-pong:** a ring of 2–4 stages, left/right-first or stereo input, asymmetry, width and a mono-compatibility control (constant-power to linear pan law — no polarity tricks).
 - **Chorus:** 1–8 voices with multi-phase, detuned LFOs plus seeded random movement (reproducible, not periodic).
 - **Flanger:** classic and true through-zero, feedback with polarity, stereo phase.
@@ -62,40 +70,41 @@ ZYGOTE REVERB is a VST3 audio plug-in (Windows x64) written in C++20 with JUCE. 
 - Ten routing presets: Classic Serial, Parallel Space, Reverb Into Delay, Delay Into Reverb, Modulated Reverb, Stereo Feedback, Diffused Delay, Experimental Network, Convolution Space, Convolution Into Tail.
 
 ### Workflow
-- Editor in the ZYGOTE visual language (shared with [ZYGOTE COMP](https://github.com/ZygoteCode/ZYGOTE-COMP)): algorithm selector, DECAY / EARLY / GRAPH / EQ displays, routing matrix, module panels, EQ and SMART panels, a CONVOLUTION panel with an IR display (envelope, hybrid split, matched tail, analysis), in/wet/out meters, wet-bus correlation, Cycle Guard and protection status.
-- **250 factory presets** in 15 categories (vocals, singing, rooms, halls, plates, chambers, ambient and cinematic, delay, ping-pong, chorus, flanger, hybrid, instruments, mastering and bus, experimental) — 19 use the convolution node, 49 are built on the EQ system and the intelligent controls — each with a description, use case, expected result and limitations, all rendered and measured by the test suite.
+- Editor in the ZYGOTE visual language (shared with [ZYGOTE COMP](https://github.com/ZygoteCode/ZYGOTE-COMP)): algorithm selector, DECAY / EARLY / GRAPH / EQ displays, routing matrix, module panels, SHAPE, EQ and SMART panels, a CONVOLUTION panel with an IR display (envelope, hybrid split, matched tail, analysis), in/wet/out meters, wet-bus correlation, Cycle Guard and protection status.
+- **281 factory presets** in 16 categories (vocals, singing, rooms, halls, plates, chambers, springs, ambient and cinematic, delay, ping-pong, chorus, flanger, hybrid, instruments, mastering and bus, experimental), 31 of them on the new functions of 0.4, each with a description, use case, expected result and limitations, all rendered and measured by the test suite.
+- **Turn any control while it plays** (new in 0.4): sizes, algorithms, delay lines, voices, cuts and routes fade or glide. The test suite moves every control of every node under a test tone and listens for clicks.
 - Your IR file path is stored with the session and in your own presets.
-- Zero latency, mono or stereo input, optional sidechain input, host automation of every parameter, versioned state and presets; sessions and presets from earlier versions sound exactly the same.
+- Zero latency, mono or stereo input, optional sidechain input, host automation of every parameter, versioned state and presets; sessions and presets from earlier versions load with the engine they were made with.
 
-## Measured (v0.3.0)
+## Measured (v0.4.0)
 
-From [docs/VALIDATION.md](docs/VALIDATION.md) (real engine, 48 kHz; CPU on a development machine shared with other workloads — read as orders of magnitude):
+From [docs/VALIDATION.md](docs/VALIDATION.md) (real engine, 48 kHz):
 
-| Measure | Result |
-|---|---|
-| Decay accuracy (T30 vs. set T60, 2 s and 5 s, all 6 models, 3 sizes) | within ±1 % (JND: 5 %) |
-| Per-band decay (centre of bands away from the crossovers) | within ~5 % |
-| Late-tail interchannel correlation (IACC) | 0.01–0.09 in most cases |
-| Echo density reaching 0.9 (normalised) | Plate 7–21 ms, rooms 24–79 ms, halls 91–288 ms |
-| Convolution accuracy (full plug-in path vs. the processed IR) | error −135 dB re. peak, first output sample at 0 (zero latency) |
-| Hybrid vs. full convolution (5 built-in IRs, 80 ms split) | T30 within 0–6 %, late energy per octave within ±0.9 dB |
-| Graphic EQ accuracy, ±12 dB (10/15/31 bands, 44.1–192 kHz) | within 1.0 dB at the band centres, 1.25 dB between them |
-| Tail analysis, known case (1234 Hz, T60 4 s, hidden under a 1.5 s noise tail at first) | found at 1234.2 Hz, T60 3.88 s; no false positives on noise tails or on the plug-in's own settings |
-| CPU, default Hall (16 lines), one core | 2.4 % at 44.1 kHz, 2.7 % at 48 kHz, 5.3 % at 96 kHz (v0.2 measurement; v0.3 unchanged within measurement noise in an A/B run) |
-| CPU, worst case of the EQ system (every band of every EQ, two 31-band graphic EQs, full decay EQ, all intelligent controls) | about +9 points of one core at 44.1 kHz over the default Hall (measured under background load) |
-| CPU, convolution node, one core at 48 kHz | 2.2 % (0.5 s stereo IR), 3.5 % (10 s stereo), 5.5 % (10 s true stereo), 3.8 % (hybrid) |
-| Worst 64-sample block, 10 s IR, 48 kHz | 104 µs (8 % of the block) |
-| Automated tests | 90 DSP test cases, 9 plug-in integration cases (all 250 presets rendered, sidechain, tail analysis), 3 real VST3 hosting cases (sidechain bus active) |
+| Measure | v0.3.0 | v0.4.0 |
+|---|---|---|
+| Decay accuracy (T30 vs. set T60, 2 s and 5 s, 6 models, 3 sizes) | within ±1 % | within ±0.5 % |
+| Decay EQ on the rendered sound, with modulation (worst third-octave) | 12 % | 4 % |
+| Early decay time for a set T60 of 2 s: Hall / Cathedral | 2.1–2.4 s / 2.6–3.7 s | 1.8–1.9 s / 1.8–2.2 s |
+| Echo density 0.9 (normalised): rooms / halls / cathedrals | 35–56 / 91–177 / 177–288 ms | 20–37 / 71–100 / 60–86 ms |
+| Strongest repetition in the tail, no modulation (autocorrelation) | 0.10–0.20 | 0.03–0.05 |
+| Early left/right similarity (IACC), Hall and Cathedral | 0.58–0.83 | 0.10–0.15 |
+| Matched EQ bells, 44.1 kHz, worst error to 20 kHz | 8 dB | 1 dB |
+| Hybrid vs. full convolution, early decay time (10 cases) | 2–21 % short | within 7 %, one case 10 % |
+| Convolution accuracy (full plug-in path vs. the processed IR) | −135 dB, zero latency | −135 dB, zero latency |
+| CPU, one core, 44.1 kHz: default Hall / everything on | 4.1 % / 14.2 % | 2.5 % / 5.6 % |
+| CPU, 10 s stereo IR: 48 kHz / 192 kHz | 5.7 % / 43.8 % | 1.9 % / 9.5 % |
 
-Known limits, also measured: in very large halls the early decay time exceeds the set T60 (late energy build-up), and the early field of large rooms is strongly correlated between channels; the hybrid tail's early decay time is 8–20 % shorter than the IR's (the FDN needs one pass of its delay lines to reach full density); very long true-stereo IRs at 192 kHz are expensive (about half a core for 10 s). No comparison with commercial products has been made.
+CPU figures are process times of both versions rendering the same signal in alternation on a busy machine (Ryzen 5 3600): the ratio counts, the absolute values are pessimistic. The 157 automated tests (DSP, plug-in integration, the built VST3 in a real VST3 host) pass; the DSP tests also run clean under AddressSanitizer.
+
+Known limits, also measured: hybrid mode has a 1–3 dB dip in the 10 ms where its tail begins; with decay times well under a second in large rooms the early reflections dominate. No formal listening test and no comparison with commercial products has been made.
 
 ## Not yet implemented
 
-Matched (Vicanek-style) filters for high bands at 44.1/48 kHz, adaptive decay, continuous (online) tail analysis, more freeze modes (infinite, near-infinite, kill), a graphical graph editor with duplicated nodes, multi-slope and drawable decay curves, IR morphing, further algorithmic models (spring-inspired, shimmer, modal — the modal and some spring approaches need a patent check first; gated, reverse and nonlinear exist only as convolution IRs), and macOS builds.
+A resizable window, undo and A/B comparison, a spectrum analyser, preset search, a graphical graph editor with duplicated nodes, adaptive decay, modal reverberation (many active patents), an installer, code signing and macOS builds.
 
 ## Installation (Windows 10/11 x64)
 
-1. Download `ZYGOTE-REVERB-v0.3.0-windows-x64-VST3.zip` from the [releases](https://github.com/ZygoteCode/ZYGOTE-REVERB/releases).
+1. Download `ZYGOTE-REVERB-v0.4.0-windows-x64-VST3.zip` from the [releases](https://github.com/ZygoteCode/ZYGOTE-REVERB/releases).
 2. Copy the `ZYGOTE REVERB.vst3` folder to `C:\Program Files\Common Files\VST3\` (administrator rights required).
 3. Rescan plug-ins in your host: **ZYGOTE REVERB** by ZygoteCode, category Fx | Reverb. To key the ducking from another track, enable the plug-in's sidechain input in your host and set *Duck Source* to *Sidechain*.
 

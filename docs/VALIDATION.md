@@ -128,7 +128,49 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
 
 ## 5. Test automatici
 
-@@TESTS@@
+**Stato alla release v0.4.0:** 157 voci CTest superate — 140 casi Catch2 della libreria DSP, 14 casi
+d'integrazione del plug-in, 3 casi di hosting VST3 reale. I casi DSP sono eseguiti anche sotto
+AddressSanitizer, senza errori di memoria. Rispetto alla v0.3 si aggiungono:
+
+- **rete**: kernel SSE2/AVX2 identici bit per bit, motore Classic identico alla v0.3, interpolatore, scattering,
+  prese, pendenze, modi di freeze, shimmer, progetto a passi; una rete cambiata in funzione finisce identica a una
+  nuova; bande di decadimento sovrapposte restano contrattive;
+- **cambi senza click**: ogni controllo di ogni nodo saltato sotto un tono; cambi a pochi millisecondi l'uno
+  dall'altro; ritorno dal bypass; tagli risintonizzati;
+- **filtri**: 60.000 progetti casuali stabili, risonanze confrontate con il prototipo, limite di feedback contro
+  una ricerca fitta, stessi campioni per ogni dimensione di blocco;
+- **convoluzione**: segmento lungo a 48–192 kHz, molla, morphing, ibrido (EDT e livello), IR conservata dopo una
+  nuova `prepareToPlay`, IR pronta al primo blocco in rendering offline;
+- **tempo**: delay al contrario, cinque leggi di cambio, stadi del ping-pong che entrano vuoti;
+- **memoria**: nodi spenti azzerati a fette e vuoti al ritorno; nulla di vecchio da EQ, shimmer, registratore;
+- **analisi e coda**: lunghezza comunicata contro quella resa, registratore, adattamento delle pendenze disegnate;
+- **preset e sessioni**: migrazione al motore Classic, tutti i 281 preset resi, file IR salvato per entrambe le
+  sorgenti.
+
+**Stato alla release v0.3.0:** 102 voci CTest superate — 90 casi Catch2 della libreria DSP, 9 casi
+d'integrazione del plug-in, 3 casi di hosting VST3 reale. Rispetto alla v0.2 si aggiungono: bande SVF
+contro i biquad RBJ, EQ parametrico (bypass esatto, crossfade, modi stereo, guadagno massimo), EQ
+grafico (accuratezza di tutte le configurazioni 10/15/31 bande a 44,1–192 kHz), decay EQ (progetto per
+linea e T30 renderizzato in banda stretta), feedback EQ (limite del feedback dal picco del loop),
+controlli intelligenti (trasparenza a zero, ducking durante e dopo l'ingresso, destinazione "late",
+chiave sidechain e ripiego, guardia su click e suoni sostenuti, de-esser su sibilanti e voce, tamer dei
+medio-bassi, modulation EQ, motore senza allocazioni con tutto attivo), analisi della coda (casi
+sintetici, falsi positivi, somma delle energie, frequenze di campionamento), layout dei bus con
+sidechain e ducking da sidechain attraverso il processore, analisi di una regolazione renderizzata con
+il thread di lavoro, rendering di tutti i **250** preset, hosting VST3 con il bus sidechain attivo.
+
+**Stato alla release v0.2.0:**
+
+79 voci CTest superate: 69 casi Catch2 della libreria DSP (circa 6 milioni di asserzioni) — fondamenta
+DSP, FDN (precisione del T60, contrattività, stabilità con parametri casuali, freeze), riflessioni e
+diffusione, delay/ping-pong/chorus/flanger, motore e grafo (invarianza al blocco, analisi di stabilità,
+Cycle Guard, assenza di allocazioni), modelli d'algoritmo, parametri, e dalla v0.2 convoluzione (piano
+delle partizioni, esattezza contro convoluzione diretta, latenza zero, true stereo, cambio di IR, reset,
+assenza di allocazioni, IR lunghe e taglio alla capacità), strumenti IR (ricampionamento, elaborazione,
+analisi, IR sintetiche) e nodo CONV (bound di guadagno, accordo ibrido, ciclo di vita); 7 casi
+d'integrazione del plug-in (parametri, stato, layout e bypass, libreria di preset, rendering di tutti i
+201 preset con l'IR costruita, IR incorporata attraverso il processore, file WAV/stato/ricampionamento/
+cattura); 3 casi di hosting VST3 reale.
 
 ## 6. Convoluzione e modalità ibrida
 

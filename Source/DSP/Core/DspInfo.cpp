@@ -2,6 +2,6 @@
 
 namespace zygote::reverb
 {
-const char* dspVersion() noexcept { return "0.3.0"; }
+const char* dspVersion() noexcept { return "0.4.0"; }
 
 } // namespace zygote::reverb

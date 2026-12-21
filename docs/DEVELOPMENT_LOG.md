@@ -165,8 +165,10 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
 - **Due revisioni indipendenti del codice** prima del rilascio. La prima ha trovato 18 difetti, 17 corretti
   (il diciottesimo, le liste di scelta allungate, è dichiarato nel changelog). I gravi: convoluzione muta dopo
   una seconda `prepareToPlay` (dalla v0.2), feedback EQ stretto che faceva divergere il delay (v0.3), shelf
-  matched instabili a Q alto e bande di decadimento sovrapposte sopra il guadagno unitario (nuovi). Ogni
-  correzione ha un test, e ogni test è stato provato rimettendo il difetto.
+  matched instabili a Q alto e bande di decadimento sovrapposte sopra il guadagno unitario (nuovi). La seconda,
+  sulle correzioni, ne ha trovati altri 10, tutti corretti; il grave: una banda EQ a 0 dB esatti rendeva
+  indefinita la risposta e spegneva il limite di feedback (nuovo). Quasi ogni correzione ha un test, provato
+  rimettendo il difetto. Test DSP anche sotto AddressSanitizer: nessun errore.
 - **Scelte:** *Current* predefinito e *Classic 0.3* per sessioni e preset precedenti; nessun FMA nei kernel,
   così SSE2 e AVX2 danno gli stessi campioni; molla come IR calcolata e non come guida d'onda; morphing
   sugli inviluppi; livelli dei 250 preset compensati preset per preset con la differenza misurata.
