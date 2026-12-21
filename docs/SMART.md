@@ -1,4 +1,4 @@
-# ZYGOTE REVERB — Controlli intelligenti (v0.3)
+# ZYGOTE REVERB — Controlli intelligenti
 
 Stato: **implementato** nella v0.3. Codice: `Source/DSP/Dynamics/SmartControls.*` (`SmartProcessor`),
 `Source/DSP/Analysis/TailAnalysis.*` (analisi della coda), `Source/Plugin/TailAnalyzer.*` (thread di
@@ -94,9 +94,22 @@ loro intorno e permette di intervenire su quella regione (specifica §13.5).
 ### 6.1 Cosa viene analizzato
 
 Il pulsante ANALYSE TAIL (pannello EQ, pagina TAIL) fa renderizzare la risposta all'impulso della
-regolazione corrente da un thread di lavoro (`ConvolutionManager::renderCapture`: bus wet, nodo di
-convoluzione escluso, true stereo, fino a 10 s, tagliata a −100 dB); il thread audio non è coinvolto.
-Le energie dei quattro canali si sommano (polarità opposte non si cancellano).
+regolazione corrente da un thread di lavoro (`ConvolutionManager::renderCapture`: bus wet, true stereo,
+fino a 10 s, tagliata a −100 dB); il thread audio non è coinvolto. Le energie dei quattro canali si
+sommano (polarità opposte non si cancellano). Dalla v0.4 il rendering comprende il **nodo di
+convoluzione** (con l'IR in uso) e lascia fuori controlli intelligenti, ducking e freeze: nella v0.3 la
+guardia dei transienti, a 12 dB, rendeva la risposta più debole di 12 dB.
+
+**Analisi continua (v0.4)**, selettore accanto al pulsante, salvato con la sessione:
+
+| Modo | Cosa analizza |
+|---|---|
+| LIVE OFF | solo su richiesta |
+| SETTING | la regolazione, di nuovo ogni volta che cambia e resta ferma 0,35 s (parametri o IR) |
+| AUDIO | la coda **realmente suonata**: quando l'ingresso tace (< −80 dBFS da 30 ms) l'uscita del plug-in è il solo wet; `TailRecorder` la registra (0,6–4 s) e la passa al thread di lavoro |
+
+`TailRecorder` scrive dal thread audio in un buffer preallocato; un solo stato atomico ne passa la
+proprietà al lettore: nessun lock, nessuna allocazione. L'analisi gira solo mentre la pagina è aperta.
 
 ### 6.2 Algoritmo
 
@@ -134,7 +147,7 @@ Per ogni risonanza trovata:
 
 Entrambi passano per i parametri (gesture d'automazione incluse) e si possono annullare dall'host.
 Le risonanze compaiono anche nel display EQ come linee tratteggiate numerate; quando la regolazione
-cambia dopo l'analisi, il pannello lo dice ("analyse again") e i marcatori si attenuano.
+cambia dopo l'analisi, il pannello lo dice e i marcatori si attenuano.
 
 ![Pagina TAIL del pannello EQ con una risonanza trovata](images/ui_tail_analysis.png)
 
@@ -152,9 +165,8 @@ cambia dopo l'analisi, il pannello lo dice ("analyse again") e i marcatori si at
 
 ### 6.6 Limiti
 
-Analisi offline su richiesta (nessun monitoraggio continuo; la ricerca suggerisce anche un'analisi
-online durante i silenzi dell'ingresso: pianificata). Il nodo di convoluzione non è incluso (la sua IR
-ha un'analisi propria nel pannello CONVOLUTION). Le soglie (6 dB, 1,35×, persistenze) sono scelte di
+Il modo AUDIO ha bisogno di pause: senza silenzi dell'ingresso non c'è una coda da ascoltare, e il
+materiale suonato decide quali frequenze sono state eccitate. Le soglie (6 dB, 1,35×, persistenze) sono scelte di
 progetto verificate sui casi sopra, non soglie percettive pubblicate.
 
 ## 7. Freeze Modulation
@@ -173,5 +185,6 @@ ma muto, non collegato con ripiego sull'ingresso).
 ## 9. Costo e real-time
 
 Nessuna allocazione, lock o I/O nel callback (verificato contando le allocazioni con tutti gli stadi
-attivi). Gli stadi spenti non calcolano nulla. L'analisi della coda gira solo su un thread di lavoro,
+attivi). Gli stadi spenti non calcolano nulla; dalla v0.4 logaritmi ed esponenziali dei rivelatori sono
+approssimazioni accurate a 10⁻⁹ dB (`FastMath.h`) e si calcolano solo quando possono cambiare il risultato. L'analisi della coda gira solo su un thread di lavoro,
 si rifiuta se è già in corso, e il thread viene atteso alla distruzione del processore.

@@ -99,7 +99,7 @@ namespace
             e[b] = energy (octaveBand (l, kBandCentres[b], fs)) + energy (octaveBand (r, kBandCentres[b], fs));
     }
 
-    /** Hybrid tail matching (docs/CONVOLUTION_ENGINE.md section 7). */
+    /** Hybrid tail matching (docs/CONVOLUTION_ENGINE.md section 8). */
     void matchTail (PreparedConvolution& p, const StereoSignal& y, const std::vector<double>& window, double fs,
                     const HybridTailMatch& timing)
     {
@@ -246,7 +246,7 @@ namespace
         std::vector<double> cells;
     };
 
-    /** Hybrid hand-over and matching since v0.4 (docs/CONVOLUTION_ENGINE.md section 7). Returns the
+    /** Hybrid hand-over and matching since v0.4 (docs/CONVOLUTION_ENGINE.md section 8). Returns the
         window of the IR's early part (from its first sample until it closes). */
     std::vector<double> matchTailInOctaves (PreparedConvolution& p, const StereoSignal& y, double fs, double splitS)
     {
@@ -284,20 +284,38 @@ namespace
         for (auto& d : dif)
             d.prepare (fs, 0.03);
         HybridTailStructure::configure (fdn, dif, fs, false);
-        fdn.setDecay (m.decay);
-        fdn.reset();
         const double longest = *std::max_element (t60.begin(), t60.end());
         const int n = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((1.2 * longest + 0.2) * fs));
         StereoSignal r;
         r.l.resize ((std::size_t) n);
         r.r.resize ((std::size_t) n);
-        for (int i = 0; i < n; ++i)
+        std::vector<float> both ((std::size_t) n);
+        for (int pass = 0; pass < 3; ++pass)
         {
-            const double x = (i == 0) ? 1.0 : 0.0;
-            double oL = 0.0, oR = 0.0;
-            fdn.process (dif[0].process (x), dif[1].process (x), oL, oR);
-            r.l[(std::size_t) i] = (float) oL;
-            r.r[(std::size_t) i] = (float) oR;
+            fdn.setDecay (m.decay);
+            fdn.reset();
+            for (auto& d : dif)
+                d.reset();
+            for (int i = 0; i < n; ++i)
+            {
+                const double x = (i == 0) ? 1.0 : 0.0;
+                double oL = 0.0, oR = 0.0;
+                fdn.process (dif[0].process (x), dif[1].process (x), oL, oR);
+                r.l[(std::size_t) i] = (float) oL;
+                r.r[(std::size_t) i] = (float) oR;
+                both[(std::size_t) i] = 0.5f * (r.l[(std::size_t) i] + r.r[(std::size_t) i]);
+            }
+            if (pass == 2)
+                break;
+            // The slow edge of an octave dominates its late decay, in the IR and in the tail alike:
+            // the times are adjusted until both measure the same with the same method.
+            for (int k = 0; k < B; ++k)
+                if (DecaySpec::kGraphicCentres[k] * 1.42 < 0.5 * fs)
+                    if (const double got = measureDecayTime (octaveBand (both, DecaySpec::kGraphicCentres[k], fs), fs); got > 0.0)
+                    {
+                        double& scale = m.decay.graphicScale[(std::size_t) k];
+                        scale = std::clamp (scale * std::clamp (t60[(std::size_t) k] / got, 0.6, 1.6), 0.05, 8.0);
+                    }
         }
 
         // Build-up of the tail: its energy in 1 ms steps against the exponential it settles into,

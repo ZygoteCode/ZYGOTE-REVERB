@@ -1,6 +1,6 @@
-# ZYGOTE REVERB — Sistema EQ (v0.3)
+# ZYGOTE REVERB — Sistema EQ
 
-Stato: **implementato** nella v0.3. Codice: `Source/DSP/Eq/` (`EqBand`, `ParametricEq`, `GraphicEq`),
+Stato: **implementato** nella v0.3; bande matched, cascata vettoriale e decay EQ a passi nella v0.4. Codice: `Source/DSP/Eq/` (`EqBand`, `ParametricEq`, `GraphicEq`),
 `Source/DSP/Delay/FeedbackEq.h`, il decay EQ in `Source/DSP/Reverb/FDN/FeedbackDelayNetwork.*`, la
 modulation EQ in `Source/DSP/Modulation/ChorusEngine.*` e `FlangerEngine.*`; interfaccia in
 `Source/GUI/EqDisplay.*` (display unificato) e `Source/GUI/EqPanel.*` (pannello EQ). Test:
@@ -68,10 +68,28 @@ massimo del prodotto delle matrici.
 campioni; on/off, tipo e modo stereo passano per un crossfade, così nessun cambio produce click. EQ
 spento o tutte le bande spente = bypass esatto (verificato dai test).
 
-**Limite noto**: le bande sono bilineari come RBJ, quindi vicino a Nyquist a 44,1/48 kHz la risposta si
-"comprime" rispetto al prototipo analogico (una bell a 10 kHz con Q 1 devia di 3–4 dB). Il display
-mostra la risposta digitale reale. La ricerca indica i filtri "matched" di Vicanek sopra fs/8
-(errore ≤ 0,84 dB): pianificati (§9).
+**Bande matched (v0.4, motore Current).** La trasformata bilineare di RBJ comprime la risposta verso
+Nyquist: a 44,1 kHz una bell a 10 kHz devia fino a 6,5 dB dal prototipo analogico entro 20 kHz, e un
+passa-basso cade a zero a Nyquist. Ora i poli vengono dalla z-trasformata matched del prototipo e gli
+zeri da una corrispondenza in modulo (M. Vicanek, *Matched Second Order Digital Filters*, 2016), nella
+forma |B|² = B0 φ0 + B1 φ1 + B2 φ2 (φ1 = sin²(ω/2), φ0 = 1 − φ1, φ2 = 4 φ0 φ1):
+
+- bell: guadagno unitario in continua, guadagno di picco esatto e tangente orizzontale al centro;
+- passa-alto: doppio zero in continua, guadagno esatto al taglio; notch: zeri sul cerchio unitario;
+- shelf, tilt, passa-basso, passa-banda: esatti in continua, B1 e B2 ai minimi quadrati dell'errore
+  relativo su 12 frequenze fino a Nyquist;
+- numeratore a fase minima; un taglio è l'inverso esatto dello stesso boost; 0 dB è trasparente.
+
+La sezione è poi convertita nella stessa struttura SVF, quindi levigatura e automazione non cambiano.
+
+| 44,1 kHz, errore massimo fino a 20 kHz (prototipo sopra −30 dB) | f0 4 kHz | 8 kHz | 10 kHz | 16 kHz |
+|---|---|---|---|---|
+| Bell (Q 0,5–8, ±12 dB) — matched / bilineare | 0,6 / 2,0 dB | 1,0 / 5,2 | 1,0 / 6,5 | 0,6 / 8,0 |
+| High shelf ±12 dB | 0,1 / 0,4 | 0,2 / 1,2 | 0,2 / 1,9 | 0,4 / 4,6 |
+| High cut 12 dB | 0,9 / 27 | 0,9 / 26 | 0,9 / 26 | 1,1 / 22 |
+
+Lo stesso progetto vale per low/high cut del bus wet e del nodo CONV. Il motore *Classic 0.3* conserva le
+bande bilineari.
 
 ## 3. EQ grafico (`GraphicEq`)
 
@@ -82,8 +100,9 @@ graphic EQ", Välimäki & Liski 2017, e Liski & Välimäki 2017 per le versioni 
 
 1. la risposta in dB di ogni bell, prototipo a guadagno noto, è campionata ai centri e ai punti medi
    tra i centri (pesi uguali);
-2. i guadagni si ottengono con Cholesky dal sistema normale, poi **due passi di raffinamento** ricalcolano
-   la matrice ai guadagni trovati (le bell non sono lineari in dB);
+2. i guadagni si ottengono con l'operatore dei minimi quadrati calcolato una volta in preparazione, poi
+   raffinati iterando sulla **risposta vera** della cascata: g ← g + F (t − D(g)). Stessa precisione della
+   v0.3 senza ricostruire la matrice: 15 µs invece di circa 120 per 31 bande;
 3. guadagni delle bell limitati a ±48 dB (le configurazioni alternate a 31 bande ne richiedono ~37).
 
 Il Q di ogni banda segue una regola sul vicino in frequenza **pre-distorta** (bilineare), così la stessa
@@ -101,6 +120,14 @@ Oltre ±12 dB l'errore tra i centri è strutturale (le bell del 2° ordine non r
 36 dB tra bande adiacenti): la ricerca riporta ~2,2 dB a ±15 e ~4,1 dB a ±18 per l'ACGE pubblicato. Il
 range ±18 dB resta disponibile ma è documentato come meno preciso. Cambi di numero di bande o di modo
 stereo passano per una dissolvenza (fade-out, cambio, fade-in); i cursori hanno un glide.
+
+### 3.1 Elaborazione a blocchi (v0.4)
+
+`GraphicEq` e `ParametricEq` lavorano a blocchi su una cascata SVF comune (`SvfCascade`, kernel SSE2 e
+AVX2 con risultato identico). Gli stadi di un gruppo elaborano campioni consecutivi nello stesso istante
+(stadio j sul campione i − j): la lunga catena di dipendenze di una cascata seriale si paga una volta per
+gruppo di 8 stadi invece che per stadio. Correzione: nella v0.3 un cambio di modo stereo dell'EQ grafico in
+funzione lo lasciava escluso fino al movimento di un cursore.
 
 ## 4. EQ parametrici per posizione
 
@@ -125,8 +152,11 @@ Progettazione per linea, in due stadi:
 
 1. **base**: guadagno broadband e shelf del decadimento a tre bande (come in v0.1–v0.2);
 2. **correzione**: il residuo in dB, A_base(f)·(1/scala(f) − 1), è approssimato da 10 bell d'ottava
-   (guadagni ai minimi quadrati sulla matrice d'interazione, 1 passo di raffinamento, Q dalla stessa
-   regola pre-distorta dell'EQ grafico) più le 2 bell parametriche.
+   (minimi quadrati pesati con 1/perdita², cioè sull'errore relativo di T60; Q dalla stessa regola
+   pre-distorta dell'EQ grafico) più le 2 bell parametriche.
+
+Mentre la rete suona, il progetto avanza una linea alla volta (FDN_THEORY §3): muovere o automatizzare il
+decay EQ non concentra più lavoro in un blocco (era 0,66 ms con 16 linee, 1,3 ms con 32).
 
 Ogni linea ha quindi fino a 12 stadi SVF in più (solo quando il decay EQ è attivo: con tutti i
 moltiplicatori a ×1 e le bande spente il percorso è esattamente quello della v0.2). Una **guardia di
@@ -135,9 +165,10 @@ griglia densa, così nessun boost porta la rete all'instabilità; i T60 molto lu
 Freeze. Il display mostra il moltiplicatore **effettivamente** realizzato (§8), quindi un limite della
 guardia o la caduta oltre l'ultima banda (sopra 16 kHz la correzione torna verso ×1) sono visibili.
 
-Accuratezza misurata: progetto per linea entro il 3 % del T60 richiesto ai centri delle bande; T30
-renderizzato in banda stretta (filtro Q 10) entro il 10–15 % (test `FdnTests`). I T30 d'ottava
-renderizzati non sono un buon metro: in una banda larga dominano le componenti più lente.
+Accuratezza misurata: progetto per linea entro il 3 % del T60 richiesto ai centri delle bande; sul suono
+renderizzato, in terzi d'ottava e con modulazione, entro il 4 % (v0.3: fino al 12 % a 8 kHz per la perdita
+delle letture modulate; VALIDATION §8). I T30 d'ottava renderizzati non sono un buon metro: in una banda
+larga dominano le componenti più lente.
 
 Riferimenti: attenuazione per linea A_dB(ω) = L·γ_dB(ω), γ_dB = −60/(fs·T60) (Jot 1991; Prawda,
 Välimäki & Serafin, SMC 2020); EQ grafico per linea (Schlecht & Habets 2017; Prawda, Välimäki &
@@ -197,7 +228,6 @@ automazione incluse).
 
 ## 9. Limiti noti e lavoro futuro
 
-- Bande "matched" (Vicanek) sopra fs/8 a 44,1/48 kHz, per togliere la compressione vicino a Nyquist.
 - Decay band definite come variazione di velocità di decadimento (dB/s) invece che come moltiplicatore,
   come suggerito dalla ricerca (i boost di T60 amplificano l'errore del filtro di un fattore k − 1).
 - Verifica della dispersione di T60 tra linee corte e lunghe del decadimento a tre bande già in uso.

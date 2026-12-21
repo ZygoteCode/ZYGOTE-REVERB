@@ -4,7 +4,7 @@
 
 namespace zygote::reverb
 {
-/** A spring reverb tank (docs/CONVOLUTION_ENGINE.md section 6.3). */
+/** A spring reverb tank (docs/CONVOLUTION_ENGINE.md section 7.1). */
 struct SpringSettings
 {
     double decayS = 2.2;          // T60 at low frequencies

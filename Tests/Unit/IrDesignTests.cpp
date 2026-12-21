@@ -1,5 +1,5 @@
-// Designed impulse responses: spring tank, morph, sources (docs/CONVOLUTION_ENGINE.md section 6),
-// and the hybrid hand-over of v0.4 (section 7).
+// Designed impulse responses: spring tank, morph, sources (docs/CONVOLUTION_ENGINE.md section 7),
+// and the hybrid hand-over of v0.4 (section 8).
 #include "DSP/Convolution/ConvolutionNode.h"
 #include "DSP/Convolution/IrMorph.h"
 #include "DSP/Convolution/IrRecipe.h"

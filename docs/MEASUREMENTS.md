@@ -58,6 +58,10 @@ IR di rumore decrescente da 0,5 / 2 / 5 / 10 s stereo, 10 s true stereo e ibrido
 tempo su 2 esecuzioni; distribuzione dei tempi per blocco (media, 99,9° percentile, massimo) con blocchi
 di 32 / 64 / 512 campioni e IR stereo di 10 s a 48 kHz, per rilevare picchi di CPU.
 
+Confronto fra versioni (v0.4): la macchina di sviluppo è condivisa, quindi il tempo reale non è
+affidabile. Si confronta il **tempo di CPU del processo** dei due binari di rendering sullo stesso segnale,
+alternandoli (3 giri, minimo), sottraendo il costo d'avvio con un rendering breve.
+
 ## 5b. Convoluzione e ibrido
 
 `Research/Python/validate_convolution.py` (con `zygote_reverb_render --ir`): (1) esattezza e latenza —

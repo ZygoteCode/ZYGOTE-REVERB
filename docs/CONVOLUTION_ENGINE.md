@@ -1,6 +1,6 @@
-# ZYGOTE REVERB — Motore di convoluzione e modalità ibrida (v0.2)
+# ZYGOTE REVERB — Motore di convoluzione e modalità ibrida
 
-Stato: **implementato** nella v0.2. Codice: `Source/DSP/Convolution/` (`ConvolutionKernel`,
+Stato: **implementato** nella v0.2; partizioni lunghe, molla, morphing e nuovo aggancio ibrido nella v0.4. Codice: `Source/DSP/Convolution/` (`ConvolutionKernel`,
 `ConvolutionEngine`, `ConvolutionNode`, `IrTools`, `SyntheticIr`) e, lato plug-in,
 `Source/Plugin/ConvolutionManager.*`, `Source/GUI/ConvolutionPanel.*`, `Source/GUI/IrDisplay.*`.
 Test: `Tests/Unit/ConvolutionTests.cpp`, `IrToolsTests.cpp`, `ConvolutionNodeTests.cpp`, i casi
@@ -21,50 +21,50 @@ libreria DSP indipendente da JUCE (testabile senza host).
 `RealFft` calcola la DFT di N campioni reali con una FFT complessa di N/2 punti più un passo di
 separazione: `z[k] = x[2k] + i x[2k+1]`, `Z = FFT(z)`, `E[k] = (Z[k] + Z*[N/2−k])/2`,
 `O[k] = (Z[k] − Z*[N/2−k])/(2i)`, `X[k] = E[k] + W^k O[k]`, `W = e^{−2πi/N}`, k = 0 … N/2. L'inversa
-include il fattore 1/N. Dimensioni fino a 2^21 punti reali.
+include il fattore 1/N. Dimensioni fino a 2^21 punti reali. Dalla v0.4 gli stadi radice-2 sono eseguiti
+a coppie (radice 4) con i kernel SSE2/AVX2, e `SlicedRealFft` calcola la stessa trasformata a pezzi
+(caricamento, passate, separazione), con risultato identico bit per bit.
 
 ## 3. Piano delle partizioni (`ConvolutionPlan`)
 
 | Parte | Blocco B | Tap coperti | Lavoro |
 |---|---|---|---|
-| testa | — | [0, 64) | FIR in forma diretta, per campione |
+| testa | — | [0, 64) | FIR in forma diretta |
 | segmento 0 | 64 | [64, 1024) | 15 partizioni, calcolate al confine del blocco |
-| segmento 1 | 512 | [1024, 8192) | 14 partizioni, prodotto-accumulo distribuito sul periodo |
-| segmento 2 | 4096 | [8192, N) | fino a (N − 8192)/4096 partizioni, distribuito sul periodo |
+| segmento 1 | 512 | [1024, 8192) | 14 partizioni, lavoro distribuito sul periodo |
+| segmento 2 | 4096 | [8192, 2L) | 2–14 partizioni, distribuito |
+| segmento 3 (v0.4) | L | [2L, N) | (N − 2L)/L partizioni, distribuito, FFT a pezzi |
 
-Ogni segmento è un overlap-save uniforme con linea di ritardo in frequenza (FDL):
-`X_j = FFT_2B(ultimi 2B campioni)`, `Y = IFFT_2B(Σ_k X_{j−k} · H_k)`, ultimi B campioni validi. Un
-segmento che inizia al tap D ≥ B produce ogni blocco da ingresso già disponibile: **latenza 0**. Con
-D = 2B (segmenti 1 e 2) il blocco è noto un periodo intero prima dell'uso, quindi i suoi prodotti-
-accumulo (P · percorsi elementi) sono distribuiti uniformemente sul periodo (elemento m al campione
-⌊m·B/M⌋): un'IR lunga non concentra il lavoro in un callback.
+L = 8192 fino a 50 kHz, 16 384 fino a 100 kHz, 32 768 oltre. Ogni segmento è un overlap-save uniforme con
+linea di ritardo in frequenza (FDL): `X_j = FFT_2B(ultimi 2B campioni)`, `Y = IFFT_2B(Σ_k X_{j−k} · H_k)`,
+ultimi B campioni validi. Un segmento che inizia al tap D ≥ B produce ogni blocco da ingresso già
+disponibile: **latenza 0**. Con D = 2B (segmenti 1–3) il blocco è noto un periodo intero prima dell'uso,
+quindi il suo lavoro si può distribuire.
 
-Limite: **10 s a qualsiasi frequenza di campionamento** (capacità delle FDL fissata in `prepare(fs)`:
-115 partizioni del segmento 2 a 48 kHz, 467 a 192 kHz; tetto assoluto 2^21 tap). Un kernel più lungo
-della capacità è tagliato senza leggere oltre la FDL.
+Limite: **10 s a qualsiasi frequenza di campionamento** (tetto assoluto 2^21 tap). Il costo per campione è
+∝ N/B: con il segmento 3 un'IR di 10 s ha 57–71 partizioni a ogni frequenza; con i soli segmenti 0–2 della
+v0.3 ne aveva 117 a 48 kHz e 467 a 192 kHz.
 
-Distribuzione del carico nei segmenti 1 e 2: le due FFT d'ingresso, gli elementi di prodotto-accumulo e
-le due IFFT d'uscita di un periodo hanno istanti propri (B/32, 2B/32, [3B/32, 29B/32), 30B/32, 31B/32):
-nessun campione calcola più di una FFT grande (prima della correzione, fino a 4 FFT da 8192 punti
-cadevano nello stesso campione: picco di 450…630 µs su blocchi da 64 campioni, ora ~100 µs; VALIDATION
-§6). La FFT d'ingresso ritardata usa comunque la finestra che termina al confine (storia di 16 384
-campioni). Differenza dichiarata rispetto al progetto iniziale: la latenza non è selezionabile (sempre 0).
+**Distribuzione del carico.** Tutto il lavoro avviene a passi di 64 campioni. Un blocco dei segmenti 1–3
+ha T passi: le due FFT d'ingresso occupano S = max(1, T/16) passi ciascuna, il prodotto-accumulo i T − 4S
+successivi (per fette di 1024 bin su tutte le partizioni, così l'accumulatore resta in cache), le due IFFT
+gli ultimi 2S. Nessun passo calcola una FFT grande intera.
 
 ## 4. Motore in tempo reale (`ConvolutionEngine`)
 
-- **Per campione**, con confini di blocco su un contatore di campioni: l'uscita non dipende dalla
-  dimensione del blocco dell'host.
+- Lavora su blocchi di qualsiasi lunghezza, con i passi da 64 legati a un contatore di campioni: l'uscita
+  non dipende dalla dimensione del blocco dell'host.
 - **True stereo**: una FFT per ingresso condivisa da tutti i percorsi, prodotto-accumulo per percorso,
   una IFFT per uscita. Kernel: mono (1 canale applicato a L e R), stereo (L→L, R→R, nessun termine
   incrociato: un'IR stereo non è true stereo) o true stereo a 4 canali in due ordini (LL LR RL RR oppure
   LL RL LR RR).
 - **Cambio di IR senza click e senza perdere la coda**: l'FDL non dipende dal kernel, quindi il nuovo
-  kernel gira in un secondo slot finché tutti i suoi segmenti hanno blocchi validi (al massimo due
-  periodi del segmento più grande, ≈ 170 ms a 48 kHz), poi un crossfade a guadagno complementare di
+  kernel gira in un secondo slot finché tutti i segmenti che usa hanno blocchi validi (al massimo due
+  periodi del segmento più grande usato: ≈ 0,34 s per le IR oltre 2L, 170 ms sotto), poi un crossfade a guadagno complementare di
   50 ms sostituisce il vecchio. Durante i 50 ms l'uscita è la somma pesata delle due IR.
 - **Senza kernel il motore è inattivo** (nessun lavoro); un kernel installato allora riparte da uno stato
   pulito, esatto da quel campione, con fade-in di 50 ms se l'ingresso stava già scorrendo.
-- **`reset()` in O(64k campioni)**, non O(dimensione FDL): le voci dell'FDL precedenti al reset sono
+- **`reset()` pulisce storie e blocchi**, non le FDL: le voci dell'FDL precedenti al reset sono
   mascherate da un contatore di validità per segmento invece di essere azzerate (un memset di 30 MB sul
   thread audio è escluso). Un cambio in corso si completa con il kernel più recente.
 - **Nessuna allocazione** in `process`, `setKernel`, `reset` (test con contatore d'allocazioni).
@@ -126,31 +126,70 @@ posizione casuale in ogni cella di fs/densità campioni.
 Le IR velvet restano "sparse" per la misura di Abel & Huang (densità d'eco < 0,9): è una proprietà del
 velvet noise, riportata così dall'interfaccia.
 
+### 7.1 Molla (`SpringIr`, sorgente *Spring Tank*, v0.4)
+
+IR calcolata dalla relazione di dispersione di un filo elicoidale. Le onde trasversali di bassa frequenza
+di un'elica inestensibile seguono, con x = k·R (numero d'onda per raggio dell'elica),
+
+    ω = ω_t · g(x)/g(x_t),   g(x) = x (1 − x²)/√(1 + x²),   0 ≤ x ≤ x_t = 0,530
+
+x_t è il massimo di g: su questo ramo niente si propaga oltre la frequenza di transizione ω_t. Il ritardo
+di gruppo di un attraversamento è τ(ω) = (T/2)/g'(x), T = tempo fra due echi alle basse frequenze: gli
+acuti arrivano sempre più tardi fino alla transizione, ed è il "chirp" della molla. L'impulso attraversa
+il filo 1, 3, 5… volte prima del pick-up:
+
+    H = q/(1 + r q²),   q = 10^(−3τ/T60) · e^{−i(θ + δ)},   dθ/dω = τ(ω),   r = 0,985
+
+δ è una fase casuale liscia e piccola (l'irregolarità del filo, *Wash*): sbava di più a ogni passaggio e
+differisce fra i due pick-up. Da una a tre molle di lunghezza e transizione leggermente diverse, sommate
+con segni diversi a sinistra e a destra; passa-alto a 90 Hz dei trasduttori. Controlli: decadimento, tempo
+d'eco, transizione, numero di molle, wash (ricostruiscono l'IR). Verificati: tempi d'arrivo per banda,
+T60, assenza di energia sopra la transizione, determinismo.
+
+È modellata **una sola serie di chirp per molla** e nulla sopra la transizione: una scelta dopo la
+verifica dei brevetti (US 8,391,504 rivendica modelli con due o più modi di propagazione). Non è il modello
+di un serbatoio specifico.
+
+### 7.2 Morphing fra IR (`IrMorph`, v0.4)
+
+Un crossfade fra due IR suona come i due spazi insieme (con T60 di 1 e 4 s: due pendenze). Il morphing
+divide ogni IR, per bande d'ottava k (coseni rialzati in log f, somma 1), in inviluppo d'energia e_k(t) e
+struttura fine s_k = x_k/e_k:
+
+    y_k = e_a^(1−m) e_b^m · (cos(πm/2) s_a + sin(πm/2) s_b)/norma
+
+Livelli e velocità di decadimento si muovono linearmente in dB (1/T60 = (1−m)/T60_a + m/T60_b), con una
+sola pendenza; le strutture fini si mescolano a potenza costante. L'inviluppo dell'IR più corta prosegue
+con la propria velocità dopo la fine. Agli estremi l'IR è quella di partenza, identica. Le singole
+riflessioni non sono appaiate né spostate. È un'**IR progettata**, non lo spazio reale intermedio, e
+l'interfaccia lo scrive. Ogni posizione del controllo ricostruisce l'IR fuori dal thread audio (le due
+sorgenti restano in cache) e il cambio è il crossfade di §4.
+
 ## 8. Modalità ibrida (`ConvolutionNode`, `prepareConvolution`)
 
-Convoluzione delle prime riflessioni + coda algoritmica accordata all'IR.
+Convoluzione della parte iniziale dell'IR + coda algoritmica accordata all'IR. Dalla v0.4:
 
-1. **Finestra**: l'IR fino allo *split* t_s (40…500 ms), con discesa a coseno rialzato negli ultimi
-   F = min(30 ms, t_s/2): w(t). Il kernel contiene solo questa parte (convoluzione corta ed economica).
-2. **Coda**: FDN Hadamard a 16 linee (20…65 ms, lunghezze prime), diffusori d'ingresso a 4 stadi
-   (8 ms, g = 0,6), modulazione 0,15 ms a 0,37 Hz. Ingresso ritardato di t_s − F − 20 ms, così la prima
-   uscita cade all'inizio della discesa della finestra.
-3. **Decadimento**: T60 basse / medie / alte = T30 d'ottava dell'IR (125 Hz / 1 kHz / 8 kHz; fallback al
-   T30 a banda larga), limitati a 0,1…30 s, con gli shelf di decadimento dell'FDN a 250 Hz / 4 kHz.
-4. **Livello in tre bande**: energia bersaglio per ottava `E_b = Σ_t (1 − w(t)²) · (y_L,b² + y_R,b²)`
-   (l'energia che la finestra toglie, con eccitazione mono L+R); la coda è resa offline con la stessa
-   struttura, poi guadagno a banda larga + shelf a 250 Hz / 4 kHz sono raffinati iterativamente (5
-   passi) sulla resa filtrata. Residuo riportato per banda (nei test < 0,5 dB).
+1. **Decadimento**: T30 dell'IR in dieci bande d'ottava → decay EQ della rete (rapporti limitati a
+   0,1–8). Le bande senza un decadimento misurabile prendono quello della vicina. La coda resa è poi
+   misurata con lo stesso metodo e i tempi corretti due volte: in un'ottava domina il bordo più lento,
+   nell'IR come nella coda, e i due errori si compensano.
+2. **Coda**: FDN Hadamard a 16 linee (20–65 ms) con interpolatore passivo, scattering (2,5 ms) e 4 prese
+   per linea, diffusori a 4 stadi (3,2 ms), modulazione 0,15 ms a 0,37 Hz. Viene resa offline con la stessa
+   struttura del nodo.
+3. **Finestra dell'IR**: dal rendering si misura quanto in fretta l'energia della coda raggiunge il suo
+   esponenziale, F(t)/F_exp(t), a passi di 1 ms; la curva è resa monotona senza cambiarne l'integrale
+   (regressione isotona) e la finestra si chiude esattamente di quanto la coda è entrata:
+   `w²(t) = 1 − F(t)/F_exp(t)`. La coda parte allo split meno 30 ms (o metà split).
+4. **Livello in dieci bande**: energia che la finestra toglie contro energia della coda per ottava; un EQ
+   grafico a 10 bande sulla coda colma la differenza (6 iterazioni sugli spettri).
 5. **Tempo reale**: *Hybrid Decay* (scala dei T60) e *Hybrid Tail Level* agiscono senza ricostruire.
 
-Risultati (VALIDATION §6): T30 entro lo 0…6 %, energia tardiva per banda entro ±0,9 dB. **Limite
-misurato**: EDT più corto dell'8…20 % — l'FDN impiega un giro delle sue linee (20…65 ms) per arrivare a
-piena densità, quindi l'energia intorno allo split cala leggermente. Le IR non esponenziali (gated,
+Risultati (VALIDATION §6): **EDT entro il 7 %** della convoluzione completa in 9 casi su 10 (−10 % nel
+decimo; nella v0.3 era più corto del 2–21 %), T30 d'ottava entro il 6 %, C80 entro 0,5 dB (era fino a
++2 dB), livello dopo lo split entro ±1 dB. Resta un calo di 1–3 dB nei 10 ms in cui la coda comincia. Le IR non esponenziali (gated,
 reverse, bloom) si accordano peggio: la modalità ibrida è pensata per decadimenti naturali.
 
-Differenza dal progetto: invece del filtro di correzione √(EDR_h / EDR_FDN) al tempo di mixing
-(Carpentier, Noisternig & Warusfel 2014) si usano T30 d'ottava + accordo di livello in tre bande misurato
-su una resa della coda.
+Con il motore *Classic 0.3* restano la coda, l'accordo in tre bande e la finestra di 30 ms della v0.3.
 
 ## 9. Nodo CONV nel grafo ZUEIM
 
@@ -184,28 +223,27 @@ attraverso CONV richiede mandate basse.
 - Stato: il percorso del file IR dell'utente è salvato con la sessione (`convIrFile`); i preset utente
   con sorgente "User IR File" salvano `irFile`. I preset di fabbrica usano solo le IR incorporate.
 - **Cattura**: il riverbero algoritmico corrente (tutti i nodi tranne CONV, solo wet, senza protezione
-  d'uscita) è reso come IR true stereo LL, LR, RL, RR (≤ 10 s, tagliata a −100 dB) in
+  d'uscita, e dalla v0.4 senza controlli intelligenti, ducking e freeze, che reagiscono al livello di un
+  segnale e non a un impulso; lunghezza dal decadimento reale, decay EQ e pendenze compresi) è reso come IR true stereo LL, LR, RL, RR (≤ 10 s, tagliata a −100 dB) in
   `Documenti/ZYGOTE REVERB/IR Captures/` e caricato come IR utente. Con modulazione attiva la cattura è
   un'istantanea di un sistema tempo-variante.
 
-## 11. Morphing: non implementato
+## 11. Morphing
 
-Il cambio di IR è il crossfade di §4. Un crossfade continuo tra due convolutori equivale a convolvere
-con la somma pesata delle IR (riflessioni raddoppiate, filtraggio a pettine per IR simili ma traslate);
-interpolazioni DTW valgono solo per prime riflessioni e piccoli spostamenti. Rimandato.
+Vedi §7.2. Un crossfade continuo tra due convolutori equivale a convolvere con la somma pesata delle IR
+(riflessioni raddoppiate, due pendenze); interpolazioni DTW valgono solo per prime riflessioni e piccoli
+spostamenti: per questo il morphing lavora sugli inviluppi.
 
-## 12. Misure (build v0.2.0, Windows x64, un core)
+## 12. Misure
 
 Precisione: uscita del nodo contro IR elaborata, errore massimo 8,8e−9 (−135 dB rispetto al picco),
-primo campione d'uscita al campione 0 (latenza zero); nei test unitari, contro convoluzione diretta con
-ingressi casuali, errore < 2e−5 per IR da 50 a 20 000 tap. CPU (48 kHz, macchina condivisa, ordine di
-grandezza): 2,2 % di un core per un'IR stereo di 0,5 s, 3,5 % per 10 s, 5,5 % per 10 s true stereo, 3,8 %
-in modalità ibrida; blocco da 64 campioni più pesante del ciclo 104 µs (8 % del blocco). Dettagli e
-avvertenze in [VALIDATION.md](VALIDATION.md) §1 e §6.
+primo campione d'uscita al campione 0 (latenza zero); nei test unitari errore < 2e−5 contro la
+convoluzione diretta con ingressi casuali e < 2e−6 per IR di 150 000 tap a 48, 96 e 192 kHz con blocchi di
+lunghezza casuale. CPU e aggancio ibrido in [VALIDATION.md](VALIDATION.md) §1 e §6.
 
 ## 13. Licenze delle IR
 
-Nessuna IR di terzi è inclusa: le 12 IR incorporate sono generate dal codice. Includibili in futuro solo
+Nessuna IR di terzi è inclusa: le 12 IR incorporate e la molla sono generate dal codice. Includibili in futuro solo
 IR proprie o con licenza verificata record per record (es. OpenAIR CC BY 4.0 con attribuzione); solo
 riferimento per EchoThief, MIT IR Survey, Voxengo; mai IR catturate da unità hardware commerciali. Le IR
 caricate dall'utente restano sul suo disco e non sono copiate nei preset (solo il percorso).

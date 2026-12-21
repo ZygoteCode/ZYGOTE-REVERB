@@ -45,7 +45,7 @@ struct ConvolutionBuildSpec
 };
 
 /** The algorithmic tail of the hybrid mode, matched offline to the IR (docs/CONVOLUTION_ENGINE.md
-    section 7). Decay times from the T30 of the IR in ten octave bands (decay EQ of the network),
+    section 8). Decay times from the T30 of the IR in ten octave bands (decay EQ of the network),
     levels from the energy the IR's early window leaves out in the same bands (ten-band equaliser),
     and a window that closes exactly as fast as the energy of the rendered tail builds up:
     w^2(t) = 1 - F(t) / F_exp(t). With `classic` as in v0.3: three bands (broadband gain + 250 Hz /

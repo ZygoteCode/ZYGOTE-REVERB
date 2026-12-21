@@ -1,79 +1,156 @@
 # ZYGOTE REVERB — Rete a ritardi retroazionati (FDN)
 
-Implementazione: `Source/DSP/Reverb/FDN/`. Fonti: Jot & Chaigne 1991; Rocchesso & Smith 1997;
-Schlecht & Habets 2016/2017 (arXiv 1606.07729) e 2020 (arXiv 1912.08888); J.O. Smith, *Physical Audio
-Signal Processing* (CCRMA). Sintesi e riferimenti completi in [RESEARCH.md](RESEARCH.md).
+Implementazione: `Source/DSP/Reverb/FDN/` (`FeedbackDelayNetwork`, `FdnDesign`, `FdnKernel*`,
+`FractionalInterpolator`, `PitchVoice`). Fonti: Jot & Chaigne 1991; Rocchesso & Smith 1997;
+Schlecht & Habets 2016/2017 (arXiv 1606.07729) e 2020 (arXiv 1912.08888); Paranjpe (US 2002/0067836,
+domanda mai concessa: ritardi dentro la matrice, prior art); J.O. Smith, *Physical Audio Signal
+Processing* (CCRMA). Sintesi e riferimenti completi in [RESEARCH.md](RESEARCH.md).
+
+Dalla v0.4 la rete ha due configurazioni: **Classic 0.3** (letture Hermite, matrice semplice, una sola
+presa d'uscita per linea) e **Current** (interpolatore passivo, scattering, prese multiple, pendenze). La
+prima è verificata campione per campione contro un'implementazione di riferimento della rete v0.3.
 
 ## 1. Struttura
 
-Vedi [MATHEMATICAL_MODEL.md](MATHEMATICAL_MODEL.md) §4. Da 4 a 32 linee (potenza di due), lette con
-interpolazione Hermite, filtrate dal proprio filtro di attenuazione, mescolate da una matrice ortogonale
-e reiniettate insieme all'ingresso. L'uscita è presa dopo i filtri di attenuazione.
+    s[n] = A(z) y[n] + b_L x_L[n] + b_R x_R[n]      A ortogonale, o parauntaria (scattering)
+    d_i[n] = s_i[n − m_i(n)]                          ritardi frazionari modulati
+    y_i[n] = H_i(d_i)[n]                              filtro di attenuazione della linea i
+    out_L = c_L^T y,  out_R = c_R^T y                 righe d'uscita ortogonali
 
-## 2. Matrici di feedback
+Da 4 a 32 linee (potenza di due). L'uscita dipende dall'ingresso solo attraverso le linee (almeno 24
+campioni): la rete calcola quindi 16 campioni in anticipo con i kernel vettoriali mentre raccoglie
+l'ingresso di quei campioni. Stesso risultato, latenza zero.
+
+## 2. Matrici di feedback e vettori d'uscita
 
 - **Hadamard** (default): `A = H_N/√N`, applicata con le farfalle di Walsh-Hadamard (N log₂N somme).
-  Ogni uscita dipende da tutti gli ingressi con lo stesso peso: mescolamento massimo per passaggio.
 - **Householder**: `A = I − (2/N) 1 1ᵀ`, 2N operazioni, mescolamento più debole per N grandi.
 
-Entrambe sono ortogonali, quindi `‖A x‖ = ‖x‖`: la rete senza filtri di attenuazione è priva di perdite
-(*lossless*) e il decadimento dipende solo dai filtri. Schlecht & Habets mostrano che la condizione
-generale di losslessness per ogni scelta dei ritardi è che la matrice sia *unilossless*; le matrici
-ortogonali lo sono. I test verificano la conservazione della norma (errore < 10⁻¹² relativo) e
-l'ortogonalità delle righe usate per i vettori d'ingresso/uscita.
+Entrambe sono ortogonali (`‖A x‖ = ‖x‖`): senza filtri la rete è priva di perdite e il decadimento
+dipende solo dai filtri. I test verificano la conservazione della norma (errore < 10⁻¹² relativo).
 
-Vettori d'ingresso e d'uscita: il canale sinistro entra nelle linee pari, il destro nelle dispari, con i
-segni di due righe di Hadamard (energia unitaria per canale); le uscite L e R usano due righe ortogonali,
-così nel campo diffuso i due canali sono scorrelati.
+Ingresso: il canale sinistro entra nelle linee pari, il destro nelle dispari, con i segni di due righe di
+Hadamard (energia unitaria per canale). Uscita: due righe ortogonali di Hadamard **moltiplicate per un
+segno fisso per linea** (`outputSign`, 4/8/16/32 linee). Senza quei segni ogni uscita coinciderebbe con
+un solo elemento del prodotto di feedback; con i segni ogni uscita li mescola tutti (nessuno pesa più di
+0,75, 0,25 con 16 linee) e L/R restano ortogonali, cioè scorrelate nel campo diffuso. I segni valgono
+anche per il motore Classic: cambia la struttura fine della coda, non livello, decadimento o densità
+(motivo in [RESEARCH.md](RESEARCH.md), addendum v0.4).
 
 ## 3. Decadimento dipendente dalla frequenza
 
-Filtro di attenuazione della linea `i`: `H_i = g_i · LS_i · HS_i` (vedi MATHEMATICAL_MODEL §4). Gli
-shelf RBJ del 2° ordine con Q = 1/√2 sono monotoni, quindi `|H_i|` sta tra i guadagni DC e Nyquist.
-Poiché il guadagno in dB richiesto è proporzionale a `m_i`, tutte le linee hanno la stessa curva T60(f).
-La curva disegnata dal display DECAY è calcolata dalla risposta effettiva dei filtri di una linea
-rappresentativa (media geometrica delle lunghezze), quindi mostra ciò che viene davvero reso.
+Filtro di attenuazione della linea `i`: `H_i = g_i · LS_i · HS_i` più il decay EQ (10 bell d'ottava e 2
+bande parametriche, [EQ.md](EQ.md) §5). La perdita in dB richiesta è proporzionale alla lunghezza
+effettiva del passaggio (linea + ritardo medio di scattering + voce di shimmer), quindi ogni percorso
+di ricircolo decade allo stesso modo.
 
-Limiti noti (dalla ricerca): con tre bande la precisione tra le bande non è controllata punto per punto;
-i lavori pubblicati (EQ grafico per linea, filtri a due stadi) raggiungono la soglia di udibilità del 5 %
-solo con progetti più complessi. È la prossima evoluzione di ZAEA (roadmap).
+Dalla v0.4:
+
+- **progetto a passi**: mentre la rete suona, un nuovo decay EQ è calcolato una linea alla volta (circa
+  3000 linee al secondo) invece che tutto insieme. Un controllo in movimento costava 0,66 ms con 16
+  linee e 1,3 ms con 32 *per blocco* nella v0.3; ora ~10 µs per linea, distribuiti;
+- **pesi giusti**: conta l'errore *relativo* della perdita (che è l'errore di T60), quindi ogni punto del
+  progetto pesa 1/perdita²; fra due centri l'eccesso di decadimento oltre il 10 % è penalizzato e il
+  sistema risolto di nuovo;
+- **perdita delle letture**: la piccola perdita media dell'interpolatore modulato è sottratta dal
+  bersaglio.
+
+Errore sul suono renderizzato (media di 6 dimensioni della sala, T60 2 s, terzo d'ottava): entro il 4 %
+con modulazione, contro il 12 % della v0.3 (VALIDATION §8). Il display DECAY disegna `reverberationTime(f)`
+della stessa rete: filtri, scattering e perdita delle letture compresi, una curva per pendenza.
 
 ## 4. Progetto dei ritardi
 
-Lunghezze: numeri primi crescenti distribuiti geometricamente tra `m_min` e `m_max` del modello
-d'algoritmo, scalati dalla dimensione. Due vincoli dalla letteratura:
+Lunghezze: numeri primi crescenti distribuiti geometricamente tra `m_min` e `m_max` del modello, scalati
+dalla dimensione. Vincoli:
 
-- **densità modale** (regola di Schroeder riportata da J.O. Smith): ritardo totale
-  `Σ m_i ≥ 0,15 · T60 · fs`. Se non è rispettata il modello raddoppia le linee (fino a 32) e, se serve
-  ancora, allunga l'intervallo dei ritardi (fino a 300 ms). Altre fonti (Dattorro, Blesser) citano una
-  densità costante di circa 3 modi/Hz: le due formulazioni sono riportate in RESEARCH.md;
-- **mutua primalità** delle lunghezze, per evitare periodicità comuni (risonanze metalliche).
+- **densità modale** (regola di Schroeder riportata da J.O. Smith): `Σ m_i ≥ 0,15 · T60 · fs`. Il motore
+  Current raddoppia le linee (fino a 32) finché il ritardo totale è almeno il **doppio** del minimo, e
+  allunga l'intervallo (fino a 300 ms) solo per il minimo; con più pendenze ogni gruppo deve rispettare la
+  regola da solo;
+- **mutua primalità** delle lunghezze;
+- **livello**: il livello d'uscita non dipende più dal numero di linee (nella v0.3 scendeva di 3 dB a ogni
+  raddoppio).
+
+Un cambio di lunghezze (dimensione, linee) sfuma in 20 ms letture e prese d'uscita: niente salti.
 
 ## 5. Diffusione
 
 Prima della rete: cascata di 3–8 allpass di Schroeder per canale, con ritardi in rapporti irrazionali
-tra loro e coefficiente (0–0,8) controllato da "Diffusion". Aumenta la densità d'eco iniziale senza
-cambiare il tempo di decadimento (la risposta in modulo resta piatta).
+tra loro e coefficiente (0–0,8) controllato da *Diffusion*. Nel motore Current la rete è densa da sola,
+quindi i diffusori sono più corti (0,4 volte) e sbavano meno gli attacchi.
 
 ## 6. Stabilità e cambi di parametro
 
-Con `A` ortogonale (`‖A‖₂ = 1`) e `max_ω |H_i(e^{jω})| < 1` per ogni linea, il guadagno d'anello è una
-contrazione e tutti i poli stanno dentro il cerchio unitario. `maxLoopGain()` misura questo massimo su
-una griglia logaritmica (20 Hz – Nyquist); i test lo verificano per ogni impostazione casuale applicata
-durante 30 s di processing con modulazione. Note:
+Con `‖A‖₂ = 1` e `max_ω |H_i(e^{jω})| < 1` per ogni linea il guadagno d'anello è una contrazione e tutti
+i poli stanno dentro il cerchio unitario. `maxLoopGain()` misura questo massimo su una griglia
+logaritmica (20 Hz – Nyquist) ed è aggiornato linea per linea; una linea che un boost porterebbe a 1 è
+riportata a 0,9995. Letture, voci di shimmer, scattering e tutte le dissolvenze sono passivi (norma ≤ 1)
+o combinazioni convesse di operatori passivi: la dimostrazione vale anche durante i cambi. Il bound del
+nodo per l'analisi del grafo è `‖c‖ · √K / (1 − max_i |H_i|)` con K prese per linea.
 
-- il bound di guadagno usato dall'analisi del grafo è `1/(1 − max_i |H_i|)`: il massimo appartiene alla
-  linea **più corta** alla T60 di banda più lunga (perde meno per passaggio);
-- la modulazione dei ritardi rende il decadimento leggermente impreciso (la letteratura lo documenta);
-  le profondità massime per modello (0,25–1,0 ms) restano piccole;
-- **freeze**: ingresso sfumato a zero e filtri sostituiti da un guadagno per passaggio di `1 − 10⁻⁶`
-  (crossfade 50 ms): la coda si sostiene (60 dB richiedono giorni) restando strettamente contrattiva
-  anche con le minime variazioni introdotte dalle letture modulate. Test: nessuna crescita in 20 s.
+## 7. Interpolatore passivo
 
-## 7. Verifiche automatiche
+Una lettura a posizione frazionaria è un passa-basso la cui perdita dipende dalla frazione, e in una
+linea che ricircola quella perdita si paga a ogni passaggio. Con la modulazione attiva la lettura Hermite
+a 4 punti accorciava il decadimento degli acuti (48 kHz, T60 2 s: −7 % a 8 kHz, −19 % a 11 kHz, −43 % a
+16 kHz). Il motore Current usa una tabella polifase di 128 fasi × 12 coefficienti ai minimi quadrati,
+piatta fino a 0,65 Nyquist; ogni riga è divisa per il suo massimo in frequenza e fra due righe si
+interpola linearmente: una combinazione convessa di risposte ≤ 1 resta ≤ 1, quindi la lettura è passiva
+a ogni frazione. Perdita media a 16 kHz: 0,02 dB per passaggio contro 1,53 dB; T60 a 16 kHz entro l'1 %.
 
-- T30 misurato entro il 5 % del T60 richiesto per 8/16/32 linee e T60 0,8/2,5 s;
-- guadagno d'anello < 1 con decadimento a tre bande;
-- uscita limitata con parametri casuali durante il funzionamento;
-- freeze senza crescita d'energia;
-- assenza di allocazioni nel processing e negli aggiornamenti dei filtri.
+## 8. Modi di freeze
+
+| Modo | Ingresso | Anello |
+|---|---|---|
+| Freeze | muto | guadagno per passaggio 1 − 10⁻⁶: la coda si sostiene (60 dB richiedono giorni) |
+| Infinite | attivo | come sopra, con **regolatore d'energia**: oltre un'energia media di 0,05 per linea il guadagno d'anello scende a √(soglia/energia), quindi il livello non cresce senza limite |
+| Near-Infinite | attivo | decadimento piatto di 90 s |
+| Kill Input | muto | decadimento normale |
+
+Passaggi in 50 ms. Con lo scattering attivo le compensazioni di guadagno vanno a 1 durante il freeze:
+l'anello tenuto è esattamente senza perdite (test: energia costante entro 0,2 dB). La lunghezza di coda
+comunicata all'host è infinita solo per i modi che tengono davvero la coda.
+
+## 9. Pendenze del decadimento
+
+Le linee si dividono in 2 o 3 gruppi (metà; metà, un quarto, un quarto) che non si scambiano energia (A
+diagonale a blocchi, ogni blocco una Hadamard), ciascuno con il suo T60 e il suo livello iniziale: il
+decadimento è una somma di esponenziali, come in ambienti accoppiati. Ogni gruppo prende lunghezze da
+tutto l'intervallo. Il pannello SHAPE permette di **disegnare** la curva: `fitDecaySlopes` la approssima
+con al massimo tre esponenziali (minimi quadrati non negativi, errore relativo) e mostra il risultato.
+Una somma di esponenziali è convessa in dB: una gobba o uno stop improvviso non sono realizzabili, e
+l'interfaccia lo dice con la distanza dal disegno.
+
+## 10. Shimmer
+
+Una linea su quattro può passare il segnale che ricircola attraverso un traspositore granulare (finestra
+di Hann, 2 teste per rapporti ≥ 1, 4 sotto): ogni passaggio traspone di nuovo, quindi la coda sale (o
+scende) per intervalli successivi. Con pesi convessi la disuguaglianza di Cauchy-Schwarz limita la norma
+del traspositore; il guadagno lo riporta a ≤ 1, quindi lo shimmer sta nell'anello senza toccare la
+dimostrazione di stabilità: non aggiunge mai energia. *Shimmer* attiva le linee una dopo l'altra, *Tone*
+è un passa-basso (anche contro l'aliasing). La perdita media e il ritardo del grano entrano nel progetto
+del decadimento.
+
+## 11. Densità senza modulazione: scattering e prese multiple
+
+- **Scattering**: `A(z) = H P D(z) H` con H Hadamard, P permutazione con segni e D(z) ritardi interi
+  brevi (1–4 ms secondo il modello, scalati da *Diffusion*). Il prodotto di matrici ortogonali e ritardi
+  puri è parauntario, quindi ancora senza perdite; ogni passaggio trasforma un'eco in N. P mantiene il
+  mescolamento alle basse frequenze, dove D(z) → I e H·H sarebbe l'identità.
+- **Prese d'uscita**: 4 punti per linea (l'ultimo alla fine), ciascuno a 1/√4 del livello e con il
+  decadimento già dovuto a quella posizione. L'energia esce a regime dal primo istante invece che dopo un
+  giro delle linee: è ciò che accorcia l'EDT delle sale grandi, e la densità cresce 4 volte più in fretta.
+
+Effetto misurato senza modulazione (VALIDATION §2 e §8): ripetizione massima dell'autocorrelazione della
+coda da 0,10–0,20 a 0,03–0,05; densità d'eco 0,9 in Hall 50 % da 64 a 17 ms.
+
+## 12. Verifiche automatiche
+
+`FdnTests`, `FdnStructureTests`: T30 entro il 4–5 % per 8/16/32 linee; motore Classic identico alla rete
+v0.3 di riferimento; kernel SSE2/AVX2 identici bit per bit; righe d'uscita ortogonali e mai uguali a una
+riga della matrice; interpolatore passivo a ogni fase; T60 fino a 16 kHz con modulazione; scattering
+senza perdite; prese; pendenze (tempi e livelli); i quattro modi di freeze; shimmer (intervallo, nessuna
+energia aggiunta); decay EQ a passi contrattivo a ogni istante e uguale al progetto immediato; cambi di
+dimensione senza salti; cambi casuali di struttura, modo e shimmer in funzione, limitati e senza
+allocazioni.

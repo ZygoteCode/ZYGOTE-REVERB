@@ -43,7 +43,7 @@ struct IrProcessOptions
     convolution kernel. Channel count is kept (1, 2 or 4). Not real-time. */
 IrData processImpulseResponse (const IrData& input, const IrProcessOptions& options);
 
-/** Analysis of an impulse response (docs/CONVOLUTION_ENGINE.md section 4). Decay times come from
+/** Analysis of an impulse response (docs/CONVOLUTION_ENGINE.md section 6). Decay times come from
     Schroeder integration and line fits (T30 over -5..-35 dB, T20 when the IR is shorter, EDT over
     0..-10 dB); the band values are measured in the octave bands at 125 Hz, 1 kHz and 8 kHz, the
     centres of the low / mid / high decay regions, away from the 250 Hz and 4 kHz crossovers where

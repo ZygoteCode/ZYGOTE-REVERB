@@ -5,7 +5,7 @@
 namespace zygote::reverb
 {
 /** Morph between two impulse responses of the same sample rate (docs/CONVOLUTION_ENGINE.md section
-    6.4): a designed response between a and b, not the response of a real space. `amount` 0 gives a,
+    7.2): a designed response between a and b, not the response of a real space. `amount` 0 gives a,
     1 gives b, both unchanged.
 
     A plain crossfade of two responses is just both spaces at once: with decay times of 1 s and 4 s

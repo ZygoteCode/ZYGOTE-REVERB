@@ -18,7 +18,7 @@ enum class SyntheticShape
     Bloom,     // slow attack (1 - e^{-t/a}) times the natural decay
 };
 
-/** Recipe of a synthetic IR (docs/CONVOLUTION_ENGINE.md section 6). Every value is deterministic
+/** Recipe of a synthetic IR (docs/CONVOLUTION_ENGINE.md section 7). Every value is deterministic
     for a given seed, so presets that use a synthetic IR are reproducible bit for bit. */
 struct SyntheticIrSpec
 {

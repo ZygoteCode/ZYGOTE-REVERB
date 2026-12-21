@@ -145,3 +145,26 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
 - **Release:** il titolare ha deciso di pubblicare con decay EQ ed EQ grafico nonostante le segnalazioni
   brevettuali (documentate in EQ.md §10 e nel report di ricerca). v0.3.0 pubblicata come release GitHub
   normale (non pre-release) con VST3, standalone e SHA256SUMS.
+
+## 2026-12-21 — v0.4.0: motore nuovo, funzioni richieste, metà CPU
+
+- **Richiesta del titolare:** 4 difetti della v0.3.0, 6 punti sul suono, 5 funzioni nuove, 2 di CPU.
+- **Difetti corretti:** decay EQ che bloccava il thread audio (0,66–1,3 ms per blocco) → progetto a passi;
+  lunghezza della coda comunicata all'host senza decay EQ (3,0 s contro 9,9 reali) → `TailEstimate` con decay
+  EQ, pendenze, modi di freeze e nodi realmente collegati; scheda DECAY senza decay EQ → curva calcolata
+  dalla stessa rete; Capture con i controlli intelligenti attivi (IR 12 dB più debole) → esclusi, insieme a
+  ducking e freeze.
+- **Difetti trovati lavorando:** con il nodo Tail spento il motore riprogettava i filtri a ogni blocco
+  (47 µs, introdotto e corretto in questa versione); l'EQ grafico restava escluso dopo un cambio di modo
+  stereo (v0.3.0); prese d'uscita che saltavano a un cambio di dimensione (trovato dal test, ora in
+  dissolvenza); overflow di intero nelle FFT a pezzi (trovato dal test); pezzi del delay al contrario
+  troncati quando il tempo cambia (trovato dal test); morphing che esplodeva dopo la fine dell'IR più corta
+  (trovato dal test); decadimento a 8 kHz della coda ibrida troppo lungo (trovato dalle misure).
+- **Scelte:** *Current* predefinito e *Classic 0.3* per sessioni e preset precedenti; nessun FMA nei kernel,
+  così SSE2 e AVX2 danno gli stessi campioni; molla come IR calcolata e non come guida d'onda; morphing
+  sugli inviluppi; livelli dei 250 preset compensati preset per preset con la differenza misurata.
+- **Brevetti:** controllo su struttura della coda, molla, shimmer, reverse, morphing, freeze e analisi
+  (RESEARCH, addendum v0.4). Una modifica al motore già pubblicato (segni fissi delle uscite).
+- **Misure:** VALIDATION.md rifatto; CPU alternata v0.3.0 → v0.4.0: default 4,1 → 2,5 %, tutto acceso
+  14,2 → 5,6 % (44,1 kHz), IR di 10 s a 192 kHz 43,8 → 9,5 %.
+- **Non fatto:** test d'ascolto, prova nelle DAW, pluginval.

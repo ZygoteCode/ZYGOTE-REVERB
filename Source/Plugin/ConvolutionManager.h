@@ -19,7 +19,7 @@
 namespace zygote::reverb::plugin
 {
 /** Builds the convolution node's data off the audio thread and hands it over without locks
-    (docs/CONVOLUTION_ENGINE.md section 8).
+    (docs/CONVOLUTION_ENGINE.md section 10).
 
     A worker thread watches the kernel-affecting parameters (IR sources, morph, spring, start,
     length, reverse, mode, split, 4-channel order), the user's IR file and the sample rate. When they settle

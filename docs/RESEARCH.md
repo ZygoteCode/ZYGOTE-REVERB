@@ -366,3 +366,27 @@ Le indicazioni principali e come sono state usate:
   del ducking, quantità della guardia dei transienti, udibilità dell'errore dell'EQ grafico oltre ±12 dB
   e T60 per banda: servono test d'ascolto propri prima di promettere valori predefiniti "ottimali".
 
+## Addendum v0.4 — struttura della coda, nuovi algoritmi e brevetti
+
+Note in [`docs/research/research_notes/Struttura della coda e nuovi algoritmi/`](research/research_notes/Struttura%20della%20coda%20e%20nuovi%20algoritmi/)
+(`patents_and_prior_art.md`, con fonti e livello di verifica di ogni voce). È una segnalazione, non un
+parere legale; alcuni stati di brevetto vengono da indici di ricerca e vanno ricontrollati.
+
+- **Uscita della rete**: US 8,345,887 (Sony, ~2030) rivendica una FDN la cui uscita è un sottoinsieme delle
+  uscite della matrice. Fino alla v0.3.0 le due righe d'uscita di Hadamard equivalevano a due elementi del
+  prodotto di feedback. Dalla v0.4 ogni riga ha segni fissi che la rendono una combinazione di tutti gli
+  elementi, in entrambi i motori ([FDN_THEORY.md](FDN_THEORY.md) §2).
+- **Molla**: US 8,391,504 (fino a novembre 2031, solo Stati Uniti) richiede due o più modi di propagazione.
+  Realizzata con una sola serie di chirp per molla, sotto la frequenza di transizione, come IR calcolata
+  fuori linea.
+- **Delay al contrario**: US 9,899,013 (~2037) copre segmenti avanti e indietro sovrapposti nello stesso
+  buffer. Realizzato con memorie separate che si alternano (idea di un brevetto del 1992, scaduto).
+- **Ritardi dentro la matrice e matrici variabili nel tempo**: descritti in una domanda del 2002 mai
+  concessa (Paranjpe) e in letteratura (Schlecht & Habets 2020): liberi. Nessun brevetto attivo trovato su
+  velvet noise, decadimenti multi-pendenza, shimmer, freeze o rilevamento della coda che riguardi queste
+  scelte.
+- **Evitati**: banchi paralleli di filtri modali (famiglia Abel, almeno nove brevetti attivi); loop con
+  ritardi diversi per sottobanda (Fraunhofer US 10,043,509 e 9,747,888); morphing con appaiamento delle
+  singole riflessioni.
+- **Da far verificare a un legale** prima di un uso commerciale: la voce sull'uscita della rete e quella
+  sulla molla.

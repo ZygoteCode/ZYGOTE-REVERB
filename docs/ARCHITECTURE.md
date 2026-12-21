@@ -46,7 +46,7 @@ input ──► gain ──┬────────────────�
    EQ ingresso (grafico, parametrico) ─► de-esser ─► guardia transienti (feed ER/LT/CV)   (+) ──► protezione ──► output
                  │                                                                       ▲
                  ▼                                                                       │
-        ┌─────── grafo ZUEIM (valutato campione per campione) ───────┐                   │
+        ┌─────────── grafo ZUEIM (blocchi di 64, vedi 2.3) ──────────┐                   │
         │ EARLY·TAIL·DELAY·PING-PONG·CHORUS·FLANGER·DIFF·CONV (8 nodi) │                   │
         │  EQ sulle uscite di EARLY, TAIL, DELAY, PING-PONG            │                   │
         │  decay EQ dentro TAIL, feedback EQ dentro DELAY e PING-PONG  │                   │
@@ -74,6 +74,28 @@ blocco dell'host (verificato dai test).
   oggetto più recente e quando il motore non la usa più (CONVOLUTION_ENGINE §10). `reset()` del nodo non
   azzera le FDL (maschera di validità), quindi non costa più di qualche decina di microsecondi.
 
+### 2.3 Blocchi e kernel vettoriali (v0.4)
+
+Il motore lavora a blocchi di 64 campioni in quattro fasi: ingresso (guadagno, EQ, controlli sul feed),
+grafo, bus wet (tagli, EQ, ducking), miscela e protezione. Se il grafo non ha archi di ritorno e nessun
+livello si sta muovendo, ogni nodo elabora il blocco intero; altrimenti il blocco è valutato campione per
+campione come descritto sopra. I due percorsi danno **gli stessi campioni** (test con blocchi casuali).
+
+I cicli pesanti (letture e filtri dell'FDN, Hadamard, cascata SVF, FFT, prodotto-accumulo complesso, FIR)
+sono modelli C++ sul tipo vettore, compilati due volte: SSE2 e, in unità separate, AVX2. La CPU è
+interrogata una volta (`CpuFeatures`). Regole (`Core/Simd.h`): solo somme, sottrazioni e prodotti, **mai
+FMA**, così ogni operazione è arrotondata correttamente e le due versioni producono bit per bit lo stesso
+risultato; nessuna funzione inline condivisa con unità non AVX2.
+
+La mappatura parametri → motore si ripete solo quando un parametro o il tempo cambia.
+
+### 2.4 Motore sonoro e compatibilità
+
+Il parametro *Sound Engine* sceglie fra **Current** e **Classic 0.3**. Classic conserva struttura della
+rete, riflessioni, attacco della coda, bande bilineari e modalità ibrida della v0.3. Le sessioni con
+`stateVersion` 1 e i preset con `schemaVersion` 1 si caricano con Classic: suonano come quando sono stati
+salvati (unica differenza: i segni fissi delle uscite della rete, FDN_THEORY §2).
+
 ## 3. ZAEA — ZYGOTE Acoustic Evolution Architecture
 
 ZAEA è la parte che governa come il suono evolve nel tempo e nella frequenza. Stato attuale (v0.1):
@@ -94,8 +116,10 @@ ZAEA è la parte che governa come il suono evolve nel tempo e nella frequenza. S
   matrice d'interazione) più 2 bell, con guardia di contrattività; il display EQ ne mostra il
   moltiplicatore effettivo ([EQ.md](EQ.md) §5).
 
-Pianificato (roadmap): correzione tonale di Jot opzionale, decadimento multi-pendenza (gruppi di linee
-accoppiati), curva temporale disegnabile, bande decay in dB/s.
+- **Pendenze (v0.4)** — fino a tre velocità di decadimento contemporanee (gruppi di linee), con la curva
+  disegnabile nel pannello SHAPE ([FDN_THEORY.md](FDN_THEORY.md) §9).
+
+Pianificato (roadmap): correzione tonale di Jot opzionale, bande decay in dB/s.
 
 ## 4. Interfaccia
 
@@ -107,15 +131,17 @@ EQ (v0.3) separa le risposte in frequenza degli EQ (dB) dal decay EQ (moltiplica
 di modificare le bande trascinandole; il pannello EQ ha una pagina per posizione e la pagina TAIL
 dell'analisi delle risonanze; il pannello SMART mostra i controlli intelligenti con la loro attività. I pannelli dei
 moduli sono generati dalla tabella dei parametri; il pannello ROUTING contiene la matrice delle 72
-mandate, gli interruttori degli 8 nodi, i preset di routing e il Cycle Guard. Il pannello CONVOLUTION
-(v0.2) ha sorgente IR, caricamento file, cattura del riverbero corrente, modo, e un display dell'IR con
+mandate, gli interruttori degli 8 nodi, i preset di routing e il Cycle Guard. Il pannello SHAPE (v0.4)
+contiene le pendenze del decadimento con la curva disegnabile e lo shimmer. Il pannello CONVOLUTION
+(v0.2) ha sorgente IR, morphing verso una seconda IR e controlli della molla (v0.4), caricamento file, cattura del riverbero corrente, modo, e un display dell'IR con
 inviluppo, split ibrido, coda accordata e analisi (T30, EDT, T30 d'ottava, tempo di mixing, correlazione,
 bound di guadagno).
 
 ## 5. Stato e preset
 
-Lo stato dell'host è l'albero dei parametri JUCE con l'attributo `stateVersion`; i parametri assenti in
-stati vecchi prendono il valore di default. I preset sono file JSON versionati (`zygote-reverb-preset`,
+Lo stato dell'host è l'albero dei parametri JUCE con l'attributo `stateVersion` (2 dalla v0.4); i
+parametri assenti in stati vecchi prendono il valore di default, tranne `engine` (Classic 0.3 per gli
+stati di versione 1). I preset sono file JSON versionati (`zygote-reverb-preset`,
 vedi [PRESETS.md](PRESETS.md)); bypass, Cycle Guard e protezione d'uscita sono impostazioni di sessione
 che i preset non salvano né applicano. Il percorso del file IR dell'utente è un attributo dello stato
 (`convIrFile`) e, nei preset utente con sorgente "User IR File", il campo `irFile`.
@@ -128,8 +154,8 @@ che i preset non salvano né applicano. Il percorso del file IR dell'utente è u
 - Catch2 3.16.1: BSL-1.0 (solo test). NumPy/SciPy/Matplotlib: licenze permissive (solo strumenti di
   misura, non distribuiti nel plug-in).
 - FFT: implementazione propria (nessuna dipendenza esterna); FFTW (GPL) deliberatamente evitata.
-- Nessuna risposta all'impulso di terzi è inclusa: le 12 IR del nodo CONV sono generate dal codice
-  (velvet noise). Per eventuali IR future valgono le regole di [RESEARCH.md](RESEARCH.md): solo IR
+- Nessuna risposta all'impulso di terzi è inclusa: le IR del nodo CONV sono generate dal codice (velvet
+  noise, molla). Per eventuali IR future valgono le regole di [RESEARCH.md](RESEARCH.md): solo IR
   proprie o con licenza verificata record per record (es. CC BY 4.0), mai IR catturate da unità
   hardware commerciali.
 - Ogni release binaria è accompagnata dal sorgente completo corrispondente (tag Git) e da

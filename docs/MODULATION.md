@@ -27,13 +27,12 @@ Per canale `c`:
     r_c = read_c(τ_c + wow + flutter)                 lettura Hermite
     f_c = sat( HP( LP( D_c(r_c) ) ) )                 percorso di feedback (D = diffusore allpass)
     w_c = x_c g_in + fb ((1 − k) f_c + k f_c')        k = cross-feedback
-    y_c = r_c (1 − duck) + tap
+    y_c = r_c (1 − duck) + tap                        con Reverse: B(w_c) al posto di r_c (§3.3)
 
 - Modalità: stereo, mono, multi-tap (4 tap ritmici a 1/4, 1/2, 3/4, 3/2 del tempo, con livello e pan a
   potenza costante; i tap non rientrano nel feedback).
 - Sincronizzazione: divisioni da 1/64 a 2/1, puntate e terzinate, dal tempo dell'host.
-- Cambi di tempo: **crossfade** (seconda testina di lettura, 40 ms, nessun cambio di pitch) o **glide**
-  (la posizione di lettura scorre, curva di pitch tipo nastro).
+- Cambi di tempo: cinque leggi, §3.2.
 - Saturazione: `tanh(k x)/k` con `k = 1 + 4·drive` — pendenza unitaria nell'origine e ≤ 1 ovunque.
 - Ducking: inviluppo di picco dell'ingresso, riduzione `clamp((range/12)·(L − soglia), 0, range)` dB con
   ginocchio quadratico di 6 dB.
@@ -41,6 +40,31 @@ Per canale `c`:
 - **Stabilità**: filtri one-pole e diffusore con |H| ≤ 1, saturazione con pendenza ≤ 1, matrice di
   cross-feed `fb [[1−k, k], [k, 1−k]]` di norma spettrale `fb`: con `fb < 1` l'anello è una contrazione.
   Il parametro è limitato a 0,98.
+
+### 3.2 Leggi di cambio del tempo
+
+| Modo | Cosa fa la testina di lettura |
+|---|---|
+| Crossfade | una seconda testina entra al nuovo tempo in 40 ms: pulito, nessun cambio di pitch |
+| Glide | scorre in modo esponenziale (150 ms): curva di pitch proporzionale al salto |
+| Tape | ha inerzia e un limite di velocità: `v* = clamp((T − p)/4τ, −1, 0,5)`, `v → v*` con τ = 40 ms. Le due costanti rendono l'avvicinamento criticamente smorzato (nessuna sovraelongazione) e la velocità limitata piega il pitch di un'ottava al massimo |
+| Jump | salta, con una dissolvenza di 3 ms |
+| Hold | le ripetizioni tengono il loro tempo finché il controllo resta fermo 150 ms **e** una ripetizione finisce; poi una dissolvenza di 15 ms |
+
+Il test legge la traiettoria della testina usando una rampa come ingresso (uscita = n − ritardo(n)).
+
+### 3.3 Delay al contrario (`ReverseChunks`)
+
+L'uscita suona all'indietro, a pezzi lunghi quanto il tempo di delay, ciò che entra nelle linee; l'anello
+continua a girare in avanti, quindi *ogni* ripetizione si sente rovesciata. **Tre memorie separate** si
+alternano, un pezzo ciascuna: una registra, una suona, una finisce la dissolvenza. Ogni pezzo è
+registrato con un'introduzione di F = min(L/4, 30 ms) campioni, che è ciò che il pezzo uscente suona
+mentre entra il successivo, con guadagni sin/cos: ogni campione d'ingresso è riprodotto con energia
+sin² + cos² = 1. Norma dell'operatore ≤ √2, usata dall'analisi di stabilità del grafo. Una lunghezza nuova
+vale dal pezzo successivo: cambiare tempo non produce mai click.
+
+La struttura a memorie separate è una scelta (US 9,899,013 rivendica segmenti avanti e indietro
+sovrapposti nello stesso buffer; vedi [RESEARCH.md](RESEARCH.md), addendum v0.4).
 
 ## 4. Ping-pong
 

@@ -152,7 +152,7 @@ public:
 
     /** Installs the convolution node's data (IR kernel, hybrid tail match), built off the audio
         thread by the owner; nullptr removes the IR. Audio thread only. The owner frees an object
-        only when isConvolutionInUse() is false (docs/CONVOLUTION_ENGINE.md section 8). */
+        only when isConvolutionInUse() is false (docs/CONVOLUTION_ENGINE.md section 10). */
     void setConvolution (const PreparedConvolution* p) noexcept;
     [[nodiscard]] const PreparedConvolution* getConvolution() const noexcept { return convNode.getPrepared(); }
     /** Any thread. */

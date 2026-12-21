@@ -3,7 +3,7 @@
 namespace zygote::reverb
 {
 /** A cascade of two-channel TPT state-variable stages in the layout of the vector kernels
-    (docs/EQ.md section 7): coefficients and state of stage s are the pairs [s][left, right]. A stage
+    (docs/EQ.md section 3.1): coefficients and state of stage s are the pairs [s][left, right]. A stage
     that must not touch a channel has the identity there (m0 = 1, everything else 0). */
 struct SvfCascade
 {
