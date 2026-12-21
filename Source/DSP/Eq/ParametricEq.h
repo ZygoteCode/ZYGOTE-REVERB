@@ -4,7 +4,9 @@
 #include "DSP/Eq/EqBand.h"
 
 #include <array>
+#include <cmath>
 #include <complex>
+#include <limits>
 
 namespace zygote::reverb
 {
@@ -48,18 +50,20 @@ public:
 
     /** Response at normalised frequency t = tan(pi f / fs). */
     [[nodiscard]] StereoResponse at (double t) const noexcept;
+    /** Its largest singular value: the gain bound at that frequency. */
+    [[nodiscard]] double gainAt (double t) const noexcept;
 
-    /** Largest value over frequency of weight(t) times the largest singular value of the curve: a
-        logarithmic grid, then a climb from its best point and from the poles of every band, whose peaks
-        can be much narrower than the grid. */
+    /** Largest value over frequency of weight(t) * gainAt(t): a logarithmic grid, then a climb from
+        its best point and from the poles of every band, whose peaks can be much narrower than the
+        grid. Infinite if the curve is not finite somewhere: no feedback is allowed then. */
     template <typename Weight>
     [[nodiscard]] double peak (Weight&& weight) const noexcept
     {
-        constexpr int kPoints = 160;
+        constexpr int kPoints = 80;
         const double lo = std::log (10.0), step = (std::log (0.4999 * fs) - lo) / (kPoints - 1), hi = lo + step * (kPoints - 1);
         auto valueAt = [&] (double x) {
-            const double t = std::tan (kPi * std::exp (std::clamp (x, lo, hi)) / fs);
-            return weight (t) * (count > 0 ? largestSingularValue (at (t)) : 1.0);
+            const double t = std::tan (kPi * std::exp (std::clamp (x, lo, hi)) / fs), v = weight (t) * gainAt (t);
+            return std::isfinite (v) ? v : std::numeric_limits<double>::infinity();
         };
         double worst = 0.0, best = lo;
         for (int p = 0; p < kPoints; ++p)
@@ -99,6 +103,7 @@ private:
     };
     std::array<Band, kParametricBands> bands {};
     int count = 0;
+    bool leftRight = true, midSide = true; // every band is diagonal in that basis
     double fs = 48000.0;
 };
 
@@ -129,7 +134,13 @@ public:
     /** Response of the target settings at `freqHz` (for displays). */
     [[nodiscard]] StereoResponse response (double freqHz) const noexcept;
     /** Largest gain over frequency of the target settings (cached; for the stability analysis). */
-    [[nodiscard]] double maxGain() const noexcept { return cachedMaxGain; }
+    [[nodiscard]] double maxGain() const noexcept
+    {
+        if (maxGainStale) // computed when it is asked for: some equalisers never are
+            cachedMaxGain = maxGainOf (settings, fs);
+        maxGainStale = false;
+        return cachedMaxGain;
+    }
 
     /** Response of settings `s` at `freqHz` without an instance (displays, tests). */
     static StereoResponse responseOf (const ParametricEqSettings& s, double freqHz, double sampleRate) noexcept;
@@ -169,7 +180,8 @@ private:
     int numRuns = 0;
     int counter = 0;
     bool active = false, settled = false;
-    double cachedMaxGain = 1.0;
+    mutable double cachedMaxGain = 1.0; // (audio thread, like everything here)
+    mutable bool maxGainStale = true;
 };
 
 } // namespace zygote::reverb

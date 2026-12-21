@@ -215,9 +215,23 @@ TEST_CASE ("A network changed while running ends up identical to a new one", "[f
     }
     REQUIRE (std::isfinite (bound));
     REQUIRE (bound < 4.0);
-    for (int i = 0; i < (int) (6.0 * kFs); ++i) // everything decays far below double precision
-        changed->process (0.0, 0.0, l, r);
-    REQUIRE (std::abs (l) + std::abs (r) < 1.0e-30);
+    if (GENERATE (true, false))
+    {
+        for (int i = 0; i < (int) (6.0 * kFs); ++i) // everything decays far below double precision
+            changed->process (0.0, 0.0, l, r);
+        REQUIRE (std::abs (l) + std::abs (r) < 1.0e-30);
+    }
+    else // or a reset right after changes that still wait for a crossfade
+    {
+        apply (*changed, randomSetup());
+        for (int i = 0; i < 16 * 20; ++i)
+            changed->process (0.1, 0.1, l, r);
+        last = randomSetup();
+        apply (*changed, last);
+        for (int i = 0; i < 16 * 3; ++i)
+            changed->process (0.1, 0.1, l, r);
+        changed->reset();
+    }
 
     auto fresh = std::make_unique<FeedbackDelayNetwork>();
     fresh->prepare (kFs, 0.35);

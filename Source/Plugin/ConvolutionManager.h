@@ -122,7 +122,9 @@ private:
     std::atomic<const PreparedConvolution*> pending { nullptr };
     std::atomic<std::uint64_t> installedSerial { 0 };
     std::atomic<double> sampleRate { 0.0 };
-    std::atomic<bool> idle { true };
+    // waitUntilIdle(): every request gets a number, the worker answers with the newest one it had seen
+    // before it found nothing to do. (A flag could be set by a pass that read the old parameters.)
+    std::atomic<std::uint32_t> requests { 0 }, answered { 0 };
 
     // Worker thread only (and the destructor, after the thread has stopped).
     std::mutex ownedMutex; // publishing and freeing against installLatest()

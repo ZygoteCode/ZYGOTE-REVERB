@@ -83,8 +83,14 @@ private:
         before = now;
         old = filter;
         now = next;
-        filter.setCoefficients (now.coefficients); // starts from the state of the old one
-        if (! before.on)
+        filter.setCoefficients (now.coefficients);
+        // Close to the old tuning the new filter goes on from the old state. Further away that state
+        // means something else (a low cut moved from 1 kHz to 25 Hz would thump for longer than the
+        // fade): empty is better there, because these cuts settle within the fade or hardly touch
+        // what they pass.
+        auto poleFrequency = [] (const BiquadCoefficients& c) { return 1.0 + c.a1 + c.a2; }; // squared, roughly
+        const double ratio = before.on ? poleFrequency (now.coefficients) / poleFrequency (before.coefficients) : 0.0;
+        if (! (ratio > 0.8 && ratio < 1.25))
             filter.reset();
         fade = 0.0;
     }

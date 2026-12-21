@@ -48,7 +48,6 @@ void ConvolutionManager::acknowledge (const PreparedConvolution* installed) noex
 void ConvolutionManager::setSampleRate (double fs)
 {
     sampleRate.store (fs);
-    idle.store (false);
     notify();
 }
 
@@ -58,7 +57,6 @@ void ConvolutionManager::setUserIrFile (const juce::String& path)
         const std::lock_guard<std::mutex> lock (fileMutex);
         userFile = path;
     }
-    idle.store (false);
     notify();
 }
 
@@ -101,11 +99,11 @@ double ConvolutionManager::getTailSeconds (double hybridDecayScale) const
 bool ConvolutionManager::waitUntilIdle (int timeoutMs)
 {
     const auto start = juce::Time::getMillisecondCounter();
-    idle.store (false);
+    const auto mine = ++requests;
     notify();
     while (juce::Time::getMillisecondCounter() - start < (juce::uint32) timeoutMs)
     {
-        if (idle.load())
+        if ((std::int32_t) (answered.load() - mine) >= 0)
             return true;
         juce::Thread::sleep (5);
     }
@@ -159,6 +157,7 @@ void ConvolutionManager::run()
         wait (kPollMs);
         if (threadShouldExit())
             break;
+        const auto seen = requests.load();
         collectGarbage();
         handleCapture();
 
@@ -169,10 +168,9 @@ void ConvolutionManager::run()
         const auto key = desiredKey (v);
         if (! (key.sampleRate > 0.0) || ! everEnabled || (haveBuilt && key == builtKey))
         {
-            idle.store (true);
+            answered.store (seen);
             continue;
         }
-        idle.store (false);
         const auto now = juce::Time::getMillisecondCounter();
         if (! (key == wantedKey))
         {

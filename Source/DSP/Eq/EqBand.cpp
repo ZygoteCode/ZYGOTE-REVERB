@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace zygote::reverb
 {
@@ -172,24 +173,53 @@ namespace
             s.usable = true; // never inverted: a zero on or beyond the unit circle does no harm
             return s;
         }
-        if (s.usable && q > 1.0)
+        if (q > 1.0)
         {
-            // Twelve points do not always catch a narrow resonance: keep whichever design stays closer to
-            // the prototype. The bilinear one is the prototype itself at the warped frequency.
+            // Twelve points do not always catch a narrow resonance. Two alternatives: zeros by the matched
+            // z-transform as well (resonances exactly where they belong, less exact in between) and the
+            // bilinear design, which is the prototype itself at the warped frequency. The one that stays
+            // closest to the prototype wins.
             int count = kFit;
             for (const double r : { 1.0 / sqrtA, 1.0, sqrtA })
                 if (f0 * r < hi)
                     points[count++] = { Phi (w0 * r), p.powerAt (r * r) };
-            double worstFit = 1.0, worstBilinear = 1.0;
+            auto farthest = [] (double worst, double power, double wanted) { return std::max ({ worst, power / wanted, wanted / power }); };
+            auto errorOf = [&] (double n0, double n1, double n2) {
+                auto at = [&] (const Phi& x) { return (n0 * x.p0 + n1 * x.p1 + n2 * x.p2) / denominator (x); };
+                double worst = 1.0;
+                for (int i = 0; i < count; ++i)
+                    worst = farthest (worst, at (points[i].x), points[i].wanted);
+                // Where the numerator is smallest or largest: a zero close to the unit circle, a narrow
+                // resonance once inverted, can hide between all the other points.
+                if (const double x = (n1 - n0 + 4.0 * n2) / (8.0 * n2); x > 0.0 && x < 1.0)
+                {
+                    const double w = 2.0 * std::asin (std::sqrt (x));
+                    worst = farthest (worst, at (Phi (w)), p.powerAt ((w / w0) * (w / w0)));
+                }
+                return worst;
+            };
+            double worstBilinear = 1.0;
             for (int i = 0; i < count; ++i)
             {
                 const auto& x = points[i].x;
-                const double fit = (B0 * x.p0 + B1 * x.p1 + B2 * x.p2) / denominator (x) / points[i].wanted;
-                const double warped = p.powerAt (x.p1 * centre.p0 / (x.p0 * centre.p1)) / points[i].wanted;
-                worstFit = std::max ({ worstFit, fit, 1.0 / fit });
-                worstBilinear = std::max ({ worstBilinear, warped, 1.0 / warped });
+                worstBilinear = farthest (worstBilinear, p.powerAt (x.p1 * centre.p0 / (x.p0 * centre.p1)), points[i].wanted);
             }
-            s.usable = worstFit <= worstBilinear;
+            const double worstFit = s.usable ? errorOf (B0, B1, B2) : std::numeric_limits<double>::infinity();
+            const double wz = w0 * std::sqrt (p.n0 / p.n2), zeta = 0.5 * p.n1 / std::sqrt (p.n0 * p.n2), shrink = std::exp (-zeta * wz);
+            const double z1 = -2.0 * shrink * (zeta <= 1.0 ? std::cos (std::min (std::sqrt (1.0 - zeta * zeta) * wz, kPi))
+                                                           : std::cosh (std::sqrt (zeta * zeta - 1.0) * wz));
+            const double z2 = shrink * shrink, k = std::sqrt (B0) / (1.0 + z1 + z2);
+            const double worstZeros = errorOf (B0, k * k * (1.0 - z1 + z2) * (1.0 - z1 + z2), -4.0 * k * k * z2);
+            // A sharp resonance at Nyquist meets its mirror image there and comes out twice as high; the
+            // bilinear design keeps it below.
+            const bool atNyquist = q > 2.0 && std::max (wp, wz) > 0.9 * kPi;
+            s.usable = ! atNyquist && std::min (worstFit, worstZeros) <= worstBilinear;
+            if (worstZeros < worstFit)
+            {
+                s.b0 = k;
+                s.b1 = k * z1;
+                s.b2 = k * z2;
+            }
         }
         return s;
     }

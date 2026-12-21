@@ -71,9 +71,14 @@ ParametricEqCurve::ParametricEqCurve (const ParametricEqSettings& s, double samp
     {
         if (! b.on)
             continue;
+        const auto design = designEqBand (b.type, b.freqHz, b.q, b.gainDb, fs, s.matching);
+        if (design.stages == 1 && design.stage[0].g <= 0.0)
+            continue; // a band at 0 dB is a wire
         auto& band = bands[(std::size_t) count++];
-        band.design = designEqBand (b.type, b.freqHz, b.q, b.gainDb, fs, s.matching);
+        band.design = design;
         band.stereo = b.stereo;
+        leftRight = leftRight && b.stereo != EqStereoMode::Mid && b.stereo != EqStereoMode::Side;
+        midSide = midSide && b.stereo != EqStereoMode::Left && b.stereo != EqStereoMode::Right;
         for (int st = 0; st < band.design.stages; ++st)
         {
             const auto& c = band.design.stage[(std::size_t) st]; // poles at tan(pi f / fs) = g with Q = 1 / k
@@ -89,6 +94,26 @@ StereoResponse ParametricEqCurve::at (double t) const noexcept
     for (int i = 0; i < count; ++i)
         m = multiply (bandMatrix (bands[(std::size_t) i].design.responseAtTan (t), bands[(std::size_t) i].stereo), m);
     return m;
+}
+
+double ParametricEqCurve::gainAt (double t) const noexcept
+{
+    if (! leftRight && ! midSide)
+        return largestSingularValue (at (t));
+    // Diagonal in one basis (left/right or mid/side, both orthogonal): the larger of two gains.
+    double power[2] = { 1.0, 1.0 };
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& b = bands[(std::size_t) i];
+        double p = b.design.stage[0].powerAtTan (t);
+        if (b.design.stages > 1)
+            p *= b.design.stage[1].powerAtTan (t);
+        if (b.stereo != EqStereoMode::Right && b.stereo != EqStereoMode::Side)
+            power[0] *= p;
+        if (b.stereo != EqStereoMode::Left && b.stereo != EqStereoMode::Mid)
+            power[1] *= p;
+    }
+    return std::sqrt (std::max (power[0], power[1]));
 }
 
 StereoResponse ParametricEq::responseOf (const ParametricEqSettings& s, double freqHz, double fs) noexcept
@@ -107,6 +132,7 @@ double ParametricEq::maxGainOf (const ParametricEqSettings& s, double fs) noexce
 void ParametricEq::prepare (double sampleRate) noexcept
 {
     fs = sampleRate;
+    maxGainStale = true;
     aControl = 1.0 - std::exp (-(double) kControlInterval / (kSmoothS * fs));
     mixStep = 1.0 / (kSmoothS * fs);
     for (auto& b : bands)
@@ -214,7 +240,7 @@ void ParametricEq::setSettings (const ParametricEqSettings& s) noexcept
     }
     active = true;
     settled = false;
-    cachedMaxGain = maxGainOf (settings, fs);
+    maxGainStale = true;
 }
 
 void ParametricEq::updateControl() noexcept

@@ -54,9 +54,21 @@ struct SvfCoefficients
     /** Same, from t = tan(w/2) (lets callers evaluate many stages on one frequency grid). */
     [[nodiscard]] std::complex<double> responseAtTan (double t) const noexcept
     {
+        if (g <= 0.0)
+            return m0; // a plain wire (a band at 0 dB)
         const std::complex<double> s (0.0, t / g); // bilinear: s = j tan(w/2) / g
         const std::complex<double> d = s * s + k * s + 1.0;
         return m0 + m1 * s / d + m2 / d;
+    }
+
+    /** Squared magnitude of the same response, in real arithmetic. */
+    [[nodiscard]] double powerAtTan (double t) const noexcept
+    {
+        if (g <= 0.0)
+            return m0 * m0;
+        const double x = t / g, u = 1.0 - x * x, v = k * x;
+        const double re = m0 * u + m2, im = (m0 * k + m1) * x;
+        return (re * re + im * im) / (u * u + v * v);
     }
 };
 
@@ -137,8 +149,8 @@ struct EqBandDesign
                 at DC and at the centre, high-passes keep their double zero at DC, the others are a
                 least-squares fit of the magnitude. Worst error up to 20 kHz at 44.1 kHz: about
                 1 dB, typically 0.5 dB. Cuts are the exact inverse of boosts, as before. Shelves of
-                Q > 1 use whichever of the two designs is closer to the prototype (close to Nyquist
-                a resonant shelf may have no stable fit). */
+                Q > 1 use whichever is closest to the prototype: this fit, matched zeros, or the
+                bilinear design (close to Nyquist a resonant shelf may have no stable fit). */
 enum class EqMatching : int
 {
     Bilinear = 0,

@@ -10,6 +10,8 @@
 #include "DSP/Engine/ZusteEngine.h"
 #include "DSP/Eq/GraphicEq.h"
 #include "DSP/Eq/ParametricEq.h"
+#include "DSP/Filters/FadingBiquad.h"
+#include "DSP/Modulation/FlangerEngine.h"
 #include "DSP/Reverb/ReverbSetup.h"
 #include "Support/AllocationCounter.h"
 
@@ -104,6 +106,63 @@ TEST_CASE ("Every band design is stable, whatever the frequency, Q and gain", "[
             // A state-variable stage is stable exactly when g and k are positive.
             REQUIRE ((transparent || (std::isfinite (c.g) && c.g > 0.0 && std::isfinite (c.k) && c.k > 0.0)));
             REQUIRE ((std::isfinite (c.m0) && std::isfinite (c.m1) && std::isfinite (c.m2)));
+        }
+    }
+}
+
+TEST_CASE ("No band resonates more than its analogue prototype", "[eq][stability]")
+{
+    // A pole close to the unit circle can hide between the frequencies a design is checked at.
+    Random rng (GENERATE (21u, 22u));
+    const double rates[] = { 44100.0, 48000.0, 96000.0 };
+    for (int i = 0; i < 1500; ++i)
+    {
+        const EqBandType types[] = { EqBandType::Bell, EqBandType::LowShelf, EqBandType::HighShelf, EqBandType::Tilt };
+        const auto type = types[rng.nextInt (4)];
+        const double fs = rates[rng.nextInt (3)], f = 1000.0 * std::pow (20.0, rng.nextUniform()), q = 0.5 * std::pow (30.0, rng.nextUniform());
+        const double gain = 40.0 * (rng.nextUniform() - 0.5);
+        const auto matched = designEqBand (type, f, q, gain, fs, EqMatching::Matched).stage[0];
+        const auto bilinear = designEqBand (type, f, q, gain, fs, EqMatching::Bilinear).stage[0]; // peaks exactly as high as the prototype
+        double highest = 0.0, allowed = 0.0;
+        for (double x = 200.0; x < 0.4999 * fs; x *= 1.0015)
+        {
+            const double t = std::tan (kPi * x / fs);
+            highest = std::max (highest, matched.powerAtTan (t));
+            allowed = std::max (allowed, bilinear.powerAtTan (t));
+        }
+        INFO ("type " << (int) type << ", " << f << " Hz, Q " << q << ", " << gain << " dB at " << fs);
+        REQUIRE (10.0 * std::log10 (highest / allowed) < 7.0); // (up to 6 dB only for sharp shelves next to Nyquist)
+    }
+}
+
+TEST_CASE ("The gain bound of an EQ: bands at 0 dB, stereo modes, fast and general path", "[eq][stability]")
+{
+    ParametricEqSettings s;
+    s.on = true;
+    s.matching = EqMatching::Matched;
+    s.bands[0] = { true, EqBandType::LowShelf, 200.0, 0.0, 0.7, EqStereoMode::Stereo };
+    s.bands[1] = { true, EqBandType::Bell, 1500.0, 12.0, 2.0, EqStereoMode::Stereo };
+    auto alone = s;
+    alone.bands[0].on = false;
+    const double peak = feedbackLoopPeak (s, 20.0, 20000.0, kFs);
+    REQUIRE (std::abs (peak - feedbackLoopPeak (alone, 20.0, 20000.0, kFs)) < 1.0e-9);
+    REQUIRE (peak > 3.9); // +12 dB
+    REQUIRE (std::isfinite (std::abs (ParametricEq::responseOf (s, 300.0, kFs)[0][0])));
+
+    Random rng (4u);
+    for (int i = 0; i < 300; ++i)
+    {
+        ParametricEqSettings r;
+        r.on = true;
+        r.matching = i % 2 == 0 ? EqMatching::Matched : EqMatching::Bilinear;
+        for (auto& b : r.bands)
+            b = { rng.nextUniform() < 0.6, (EqBandType) rng.nextInt ((int) EqBandType::Count), 50.0 * std::pow (300.0, rng.nextUniform()),
+                  rng.nextUniform() < 0.2 ? 0.0 : 30.0 * (rng.nextUniform() - 0.5), 0.3 + 5.0 * rng.nextUniform(), (EqStereoMode) rng.nextInt (i % 3 == 0 ? 5 : 3) };
+        const ParametricEqCurve curve (r, kFs);
+        for (double f = 30.0; f < 23000.0; f *= 1.4)
+        {
+            const double t = std::tan (kPi * f / kFs), general = largestSingularValue (curve.at (t));
+            REQUIRE (std::abs (curve.gainAt (t) - general) < 1.0e-6 * (1.0 + general));
         }
     }
 }
@@ -236,6 +295,19 @@ TEST_CASE ("Freeze holds the tail also with shimmer, and shimmer brings no old s
     fdn->setShimmer ({ 1.0, 12.0, 8000.0 });
     REQUIRE (level (1.0, 0.0) < -200.0);
 
+    // The same for voices whose lines were switched off meanwhile.
+    fdn->setNumLines (32);
+    fdn->setDecay (d);
+    level (1.0, 0.5);
+    fdn->setNumLines (16);
+    fdn->setDecay (d);
+    level (6.0, 0.0);
+    fdn->setNumLines (32);
+    fdn->setDecay (d);
+    REQUIRE (level (1.0, 0.0) < -200.0);
+    fdn->setNumLines (16);
+    fdn->setDecay (d);
+
     level (1.0, 0.5);
     fdn->setFreeze (true);
     level (0.3, 0.0);
@@ -289,6 +361,129 @@ TEST_CASE ("Nodes switched off are cleared in slices and come back empty", "[eng
     REQUIRE (worst < 1.0e-6);
 }
 
+TEST_CASE ("Coming back from bypass does not click at the first repeat", "[engine][smoothing]")
+{
+    auto s = allNodes();
+    s.routing.enabled.fill (false);
+    s.routing.enabled[(std::size_t) Node::Delay] = true;
+    s.routing.enabled[(std::size_t) Node::PingPong] = true;
+    s.delay.timeLeftS = s.delay.timeRightS = 0.12;
+    s.pingPong.timeS = 0.17;
+    ZusteEngine e;
+    e.setSettings (s);
+    e.prepare (kFs, 256);
+    const double q[4] = { 0.5098, 0.6013, 0.9000, 2.5629 };
+    Biquad high[4];
+    for (int i = 0; i < 4; ++i)
+        high[i].setCoefficients (designBiquad (FilterType::HighPass, 6000.0, q[i], 0.0, kFs));
+    double phase = 0.7, click = 0.0, signal = 0.0;
+    std::vector<float> l (256), r (256);
+    for (int b = 0; b < 500; ++b)
+    {
+        for (std::size_t i = 0; i < l.size(); ++i, phase += kTwoPi * 1000.0 / kFs)
+            l[i] = r[i] = (float) (0.2 * std::min (1.0, (b * 256.0 + (double) i) / 9600.0) * std::sin (phase));
+        if (b == 250) // bypassed for a moment while the tone goes on
+        {
+            e.beginReset();
+            for (int k = 0; k < 40; ++k)
+                e.continueReset (256);
+        }
+        auto off = s;
+        off.routing.enabled[(std::size_t) Node::Delay] = false;
+        e.setSettings (b >= 380 && b < 390 ? off : s); // switched off and on while it is being cleared
+        e.process (l.data(), r.data(), 256);
+        for (const float v : l)
+        {
+            double h = v;
+            for (auto& f : high)
+                h = f.process (h);
+            if (b < 150 || (b >= 250 && b < 253)) // (the cut itself is behind the bypass)
+                continue;
+            click = std::max (click, std::abs (h));
+            signal = std::max (signal, (double) std::abs (v));
+        }
+    }
+    INFO ("above 6 kHz " << amplitudeToDb (click) << " dB, signal " << amplitudeToDb (signal) << " dB");
+    REQUIRE (click < dbToAmplitude (-40.0) * signal);
+}
+
+TEST_CASE ("Retuning a cut leaves no thump behind", "[filters][smoothing]")
+{
+    struct Move { FilterType type; double from, to, tone; };
+    for (const auto& m : { Move { FilterType::HighPass, 1000.0, 25.0, 90.0 }, Move { FilterType::HighPass, 500.0, 30.0, 90.0 }, Move { FilterType::HighPass, 300.0, 30.0, 200.0 },
+                           Move { FilterType::HighPass, 25.0, 1000.0, 90.0 }, Move { FilterType::HighPass, 100.0, 104.0, 90.0 }, Move { FilterType::LowPass, 20000.0, 1000.0, 400.0 },
+                           Move { FilterType::LowPass, 1000.0, 15000.0, 400.0 } })
+    {
+        double worst = 0.0;
+        for (int start = 0; start < 8; ++start) // at eight phases of the tone
+        {
+            const auto a = designBiquad (m.type, m.from, 0.707, 0.0, kFs), b = designBiquad (m.type, m.to, 0.707, 0.0, kFs);
+            FadingBiquad f;
+            Biquad before, after; // both running all the time: what an ideal crossfade would mix
+            before.setCoefficients (a);
+            after.setCoefficients (b);
+            f.prepare (kFs);
+            f.set (a);
+            f.reset();
+            const int change = 48000 + start * 67;
+            for (int i = 0; i < change + 9600; ++i)
+            {
+                if (i == change)
+                    f.set (b);
+                const double x = std::sin (kTwoPi * m.tone * i / kFs), ya = before.process (x), yb = after.process (x);
+                const double w = i < change ? 0.0 : smoothStep (std::min (1.0, (i - change + 1) / 960.0));
+                worst = std::max (worst, std::abs (f.process (x) - (ya + w * (yb - ya))));
+            }
+        }
+        INFO (m.from << " -> " << m.to << " Hz: " << amplitudeToDb (worst) << " dB");
+        CHECK (worst < dbToAmplitude (-20.0));
+    }
+}
+
+TEST_CASE ("The flanger's modulation EQ starts without a click, also with long delays", "[flanger][smoothing]")
+{
+    FlangerEngine f;
+    f.prepare (kFs);
+    FlangerSettings s;
+    s.manualMs = 10.0;
+    s.depth = 0.8;
+    f.setSettings (s);
+    f.reset();
+    const double q[4] = { 0.5098, 0.6013, 0.9000, 2.5629 };
+    Biquad high[4];
+    for (int i = 0; i < 4; ++i)
+        high[i].setCoefficients (designBiquad (FilterType::HighPass, 6000.0, q[i], 0.0, kFs));
+    double click = 0.0, l = 0.0, r = 0.0;
+    for (int i = 0; i < 96000; ++i)
+    {
+        if (i == 48000)
+        {
+            s.lowDepth = 0.0;
+            f.setSettings (s);
+        }
+        const double x = std::min (1.0, i / 9600.0) * std::sin (kTwoPi * 1000.0 * i / kFs + 0.6);
+        f.process (x, x, l, r);
+        double h = l;
+        for (auto& b : high)
+            h = b.process (h);
+        if (i > 24000)
+            click = std::max (click, std::abs (h));
+    }
+    INFO (amplitudeToDb (click) << " dB above 6 kHz");
+    REQUIRE (click < dbToAmplitude (-45.0));
+
+    // Restarting an LFO in every block must not make it run faster.
+    ControlRateLfo lfo;
+    lfo.prepare (kFs);
+    lfo.setRate (1.0);
+    lfo.reset();
+    const double phase = lfo.getPhase();
+    for (int i = 0; i < 1000; ++i)
+        lfo.jump();
+    REQUIRE (lfo.getPhase() == phase);
+}
+
+//==================================================================================================
 TEST_CASE ("Changes a few milliseconds apart do not click, classic structure included", "[fdn][smoothing]")
 {
     // Line count, structure and size change in quick succession while a 90 Hz tone sounds.

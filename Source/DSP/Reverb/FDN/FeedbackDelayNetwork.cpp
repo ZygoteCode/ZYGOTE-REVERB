@@ -145,6 +145,9 @@ void FeedbackDelayNetwork::reset (bool clearMemory) noexcept
     }
     activeLines = numLines;
     drain = 0;
+    const bool newMixer = mixerPending; // a change was waiting for a crossfade that is cut off here
+    if (newMixer)
+        configureMixer (mixers[(std::size_t) activeMixer]);
     mixerPending = false;
     position = 0;
     writeIndex = 0;
@@ -169,6 +172,8 @@ void FeedbackDelayNetwork::reset (bool clearMemory) noexcept
         l.age = kSettledAge;
         l.previousLength = l.length;
     }
+    if (newMixer)
+        setDecay (decay); // the scattering delays are part of the line lengths
     if (designRemaining > 0)
         designAll();
     for (int i = 0; i < numLines; ++i)
@@ -189,7 +194,7 @@ void FeedbackDelayNetwork::reset (bool clearMemory) noexcept
 
 void FeedbackDelayNetwork::setSeed (std::uint64_t seed) noexcept
 {
-    reseed = running && seed != modSeed;
+    reseed = reseed || (running && seed != modSeed);
     modSeed = seed;
     if (! running)
         restartModulators();
@@ -658,6 +663,8 @@ void FeedbackDelayNetwork::beginBlock() noexcept
         }
     }
 
+    for (std::size_t k = (std::size_t) n / 4; k < voices.size(); ++k)
+        voiceIdle[k] = true; // the lines of these voices are switched off
     for (int k = 0; k < n / 4; ++k)
     {
         double& now = voiceAmount[(std::size_t) k];

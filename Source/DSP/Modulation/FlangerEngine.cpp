@@ -14,6 +14,7 @@ void FlangerEngine::prepare (double sampleRate)
     for (OnePoleSmoother* s : { &manual, &depth, &feedback, &mix, &throughZero, &lowDepth })
         s->setTimeConstant (0.030, fs);
     aLag = onePoleCoefficient (0.050, fs);
+    splitStep = 1.0 / (0.010 * fs);
     configured = false;
     setSettings (requested);
     reset();
@@ -38,7 +39,9 @@ void FlangerEngine::reset() noexcept
     for (OnePoleSmoother* s : { &manual, &depth, &feedback, &mix, &throughZero, &lowDepth })
         s->snapToTarget();
     lag[0] = lag[1] = 0.0;
-    running = rejoin = splitting = false;
+    running = rejoin = false;
+    splitting = lowDepth.value() != 1.0; // after a reset everything starts at once
+    splitFade = 1.0;
 }
 
 void FlangerEngine::setSettings (const FlangerSettings& in) noexcept
@@ -95,7 +98,7 @@ double FlangerEngine::processChannel (int c, double x, double lfoValue) noexcept
     // band split inside one comb would rotate the delayed path's phase and move the notches.
     const double lo = splitLo[c][1].process (splitLp, splitLo[c][0].process (splitLp, x));
     const double hi = splitHi[c][1].process (splitHp, splitHi[c][0].process (splitHp, x));
-    high[c].push (hi + feedback.value() * fbHigh[c]);
+    high[c].push (smoothStep (splitFade) * (hi + feedback.value() * fbHigh[c]));
     const double sweptHigh = high[c].readHermite (tau);
     fbHigh[c] = sweptHigh;
     const double referenceHigh = zero > 0.0 ? hi + zero * (high[c].readHermite (d0r) - hi) : hi;
@@ -114,6 +117,8 @@ void FlangerEngine::process (double inL, double inR, double& outL, double& outR)
     lowDepth.next();
     const bool split = lowDepth.value() != 1.0;
     if (split && ! splitting) // it was idle: start from silence, at no weight
+    {
+        splitFade = 0.0;
         for (int c = 0; c < 2; ++c)
         {
             high[c].reset();
@@ -124,7 +129,9 @@ void FlangerEngine::process (double inL, double inR, double& outL, double& outR)
                 splitHi[c][k].reset();
             }
         }
+    }
     splitting = split;
+    splitFade = std::min (1.0, splitFade + splitStep);
     outL = processChannel (0, inL, lfo[0].next());
     outR = processChannel (1, inR, lfo[1].next());
     rejoin = false;

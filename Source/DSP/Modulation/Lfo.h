@@ -51,6 +51,21 @@ public:
 
     double next() noexcept
     {
+        const double v = value();
+        phase += increment;
+        if (phase >= 1.0)
+        {
+            phase -= std::floor (phase);
+            previousTarget = nextTarget;
+            nextTarget = rng.nextBipolar();
+            held = rng.nextBipolar();
+        }
+        return v;
+    }
+
+    /** Value at the present phase; the phase does not move. */
+    double value() noexcept
+    {
         double v = 0.0;
         switch (shape)
         {
@@ -64,15 +79,6 @@ public:
                 break;
             }
             case LfoShape::SampleHold: v = slew (held); break;
-        }
-
-        phase += increment;
-        if (phase >= 1.0)
-        {
-            phase -= std::floor (phase);
-            previousTarget = nextTarget;
-            nextTarget = rng.nextBipolar();
-            held = rng.nextBipolar();
         }
         return v;
     }
@@ -124,7 +130,7 @@ public:
         for owners that smooth the step themselves. */
     void jump() noexcept
     {
-        current = lfo.next();
+        current = lfo.value();
         step = 0.0;
         counter = 0;
     }

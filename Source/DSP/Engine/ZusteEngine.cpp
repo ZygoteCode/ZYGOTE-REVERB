@@ -124,7 +124,10 @@ void ZusteEngine::cleanNodes (int numSamples) noexcept
     std::size_t budget = kClearBytesPerSample * (std::size_t) numSamples;
     for (int j = 0; j < kNumNodes && budget > 0; ++j)
         if (dirty[j] && clearSlice (cleared[j], budget, [this, j] (auto&& f) { forEachBuffer (j, f); }))
+        {
             resetNode (j, false);
+            sendsSettled = false; // its sends were held at zero
+        }
 }
 
 void ZusteEngine::beginReset() noexcept
@@ -140,6 +143,11 @@ void ZusteEngine::beginReset() noexcept
         yPrev[n][0] = yPrev[n][1] = 0.0;
     }
     resetControls();
+    // What enters the empty memories fades in too, or the first repeat would begin with a step.
+    for (int i = 0; i <= kNumNodes; ++i)
+        for (int j = 0; j < kNumNodes; ++j)
+            sendNow[i][j] = 0.0;
+    sendsSettled = false;
 }
 
 void ZusteEngine::reset() noexcept
@@ -236,7 +244,7 @@ void ZusteEngine::updateGainBounds() noexcept
     // Loop bounds include the feedback EQ (fb x max|EQ HP LP|, see DelayEngine), then the output EQ.
     const double heard = s.delay.reverse ? ReverseChunks::kGainBound : 1.0;
     g[(std::size_t) Node::Delay] = (heard + taps) / std::max (1.0 - delay.loopGainBound(), 1.0 / kFrozenGainBound) * eqDelay.maxGain();
-    g[(std::size_t) Node::PingPong] = 1.0 / std::max (1.0 - pingPong.loopGainBound(), 1.0 / kFrozenGainBound) * eqPing.maxGain();
+    g[(std::size_t) Node::PingPong] = 1.0 / std::max (1.0 - pingPong.loopGainBound(), 1.0 / kFrozenGainBound) * eqDelay.maxGain(); // (the same settings)
     g[(std::size_t) Node::Chorus] = std::sqrt ((double) std::clamp (s.chorus.voices, 1, ChorusEngine::kMaxVoices))
                                     / (1.0 - std::min (std::abs (s.chorus.feedback), 0.7));
     g[(std::size_t) Node::Flanger] = (1.0 + std::min (std::abs (s.flanger.mix), 1.0)) / (1.0 - std::min (std::abs (s.flanger.feedback), 0.95));
@@ -477,7 +485,7 @@ void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
                 for (int j = 0; j <= kNumNodes; ++j)
                 {
                     double& s = sendNow[i][j];
-                    const double target = sendTarget[i][j];
+                    const double target = (j < kNumNodes && dirty[j]) ? 0.0 : sendTarget[i][j];
                     if (s != target)
                     {
                         s = target + aSend * (s - target);

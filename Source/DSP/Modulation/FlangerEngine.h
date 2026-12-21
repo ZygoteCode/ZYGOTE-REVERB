@@ -62,6 +62,7 @@ private:
     SvfState splitLo[2][2], splitHi[2][2]; // [channel][stage], Linkwitz-Riley 4th order
     SvfCoefficients splitLp, splitHp;
     bool splitting = false;      // the modulation EQ runs
+    double splitFade = 1.0, splitStep = 0.0; // what enters its delay lines fades in when it starts
     ControlRateLfo lfo[2];
     double fbState[2] {};
     OnePoleSmoother manual, depth, feedback, mix, throughZero, lowDepth;
