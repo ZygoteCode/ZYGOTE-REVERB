@@ -110,7 +110,7 @@ void FeedbackDelayNetwork::configure (double sampleRate, double maxDelaySeconds,
         for (int i = 0; i < kMaxLines; ++i)
             clearStage (e, i);
     for (auto& l : lines)
-        l.stages = 0;
+        l.stages = l.stagesRunning = 0;
     setSeed (0x2E7E4Bu);
     configureMixer (mixers[(std::size_t) activeMixer]);
     assignLengths();
@@ -142,12 +142,14 @@ void FeedbackDelayNetwork::reset() noexcept
     {
         std::fill (std::begin (inBlock[c]), std::end (inBlock[c]), 0.0);
         std::fill (std::begin (outBlock[c]), std::end (outBlock[c]), 0.0);
-        outGain[c] = outTarget[c];
     }
-    outSettled = true;
+    activeLines = numLines;
+    drain = 0;
+    mixerPending = false;
     position = 0;
     writeIndex = 0;
     running = false;
+    updateGainVectors(); // no lines left to drain, gains at their targets
     lengthFade = 1.0;
     tapFade = 1.0;
     if (lengthsPending)
@@ -166,11 +168,16 @@ void FeedbackDelayNetwork::reset() noexcept
     }
     if (designRemaining > 0)
         designAll();
+    for (int i = 0; i < numLines; ++i)
+        snapFilters (i);
+    updateStageCount();
+    filtersFading = false;
     freezeMix = (freezeOn && freezeMode != FreezeMode::KillInput) ? 1.0 : 0.0;
     muteMix = (freezeOn && (freezeMode == FreezeMode::Freeze || freezeMode == FreezeMode::KillInput)) ? 1.0 : 0.0;
     governor = 1.0;
     heldPower = 0.0;
-    shimmerNow = shimmer.amount;
+    for (int k = 0; k < (int) voices.size(); ++k)
+        voiceAmount[(std::size_t) k] = clamp01 (shimmer.amount * (numLines / 4) - k);
     updateHoldGains();
 }
 
@@ -189,25 +196,69 @@ void FeedbackDelayNetwork::setSeed (std::uint64_t seed) noexcept
 
 // ------------------------------------------------------------------------------------ structure
 
-void FeedbackDelayNetwork::setNumLines (int n) noexcept
+int FeedbackDelayNetwork::supportedLines (int n) noexcept
 {
     int p = 4;
     while (p < n && p < kMaxLines)
         p <<= 1;
+    return p;
+}
+
+void FeedbackDelayNetwork::setNumLines (int n) noexcept
+{
+    const int p = supportedLines (n);
     if (p == numLines)
         return;
-    for (int i = numLines; i < p; ++i) // newly switched-on lines: silent until fresh content arrives
+    if (running)
     {
-        lines[(std::size_t) i].age = running ? 0 : kSettledAge;
-        std::fill (std::begin (block.y[i]), std::end (block.y[i]), 0.0);
-        outGain[0][(std::size_t) i] = outGain[1][(std::size_t) i] = 0.0;
+        for (int i = activeLines; i < p; ++i) // newly switched-on lines: silent until fresh content arrives
+        {
+            lines[(std::size_t) i].age = 0;
+            std::fill (std::begin (block.y[i]), std::end (block.y[i]), 0.0);
+            for (int c = 0; c < 2; ++c)
+                outGain[c][(std::size_t) i] = inGain[c][(std::size_t) i] = 0.0;
+        }
+        // Lines switched off keep sounding until they are empty: they are fed nothing any more.
+        double longest = 0.0;
+        for (int i = p; i < std::max (activeLines, numLines); ++i)
+            longest = std::max (longest, lines[(std::size_t) i].length);
+        if (p < numLines)
+            drain = (int) (longest + modDepth) + 3 * kB + FdnBlock::kTaps + (int) (2.0 * kStructureFadeS * fs); // two fades: one may be pending
+        activeLines = std::max (activeLines, p);
+    }
+    else
+    {
+        activeLines = p;
+        drain = 0;
     }
     numLines = p;
     designCursor = 0;
-    configureMixer (mixers[(std::size_t) activeMixer]);
-    mixerFade = 1.0;
+    changeMixer();
     assignLengths();
     updateGainVectors();
+}
+
+void FeedbackDelayNetwork::changeMixer() noexcept
+{
+    if (! running)
+    {
+        configureMixer (mixers[(std::size_t) activeMixer]);
+        mixerFade = 1.0;
+        return;
+    }
+    if (mixerFade < 1.0)
+    {
+        if (mixers[(std::size_t) activeMixer].fresh)
+            configureMixer (mixers[(std::size_t) activeMixer]); // several changes in one go: not heard yet
+        else
+            mixerPending = true; // a crossfade is running: the newest matrix follows it
+        return;
+    }
+    activeMixer = 1 - activeMixer;
+    auto& m = mixers[(std::size_t) activeMixer];
+    std::fill (m.ring.begin(), m.ring.end(), 0.0);
+    configureMixer (m);
+    mixerFade = 0.0;
 }
 
 void FeedbackDelayNetwork::setDelayLengths (const double* samples, int count) noexcept
@@ -215,12 +266,16 @@ void FeedbackDelayNetwork::setDelayLengths (const double* samples, int count) no
     const double top = (double) (maxDelaySamples - 4) - modDepth;
     for (int i = 0; i < std::min (count, kMaxLines); ++i)
         nominal[(std::size_t) i] = std::clamp (samples[i], kMinDelay, top);
-    assignLengths();
+    if (supportedLines (count) != numLines)
+        setNumLines (count);
+    else
+        assignLengths();
 }
 
 void FeedbackDelayNetwork::assignLengths() noexcept
 {
-    if (running && lengthFade < 1.0)
+    const bool again = running && lengthFade == 0.0; // several changes in one go: not heard yet
+    if (running && lengthFade < 1.0 && ! again)
     {
         lengthsPending = true; // a crossfade is running: the newest lengths follow it
         return;
@@ -237,7 +292,8 @@ void FeedbackDelayNetwork::assignLengths() noexcept
             const int source = groups == 1 ? i : (g == 0 ? 2 * k : (groups == 2 ? 2 * k + 1 : 4 * k + (g == 1 ? 1 : 3)));
             auto& l = lines[(std::size_t) i];
             l.slope = g;
-            l.previousLength = l.length;
+            if (! again)
+                l.previousLength = l.length;
             l.length = nominal[(std::size_t) source];
             changed = changed || l.length != l.previousLength;
         }
@@ -252,21 +308,7 @@ void FeedbackDelayNetwork::setStructure (const FdnStructure& s) noexcept
     structure = s;
     block.polyphase = s.polyphase;
     if (mixing)
-    {
-        if (running)
-        {
-            if (mixerFade >= 1.0)
-                activeMixer = 1 - activeMixer;
-            auto& m = mixers[(std::size_t) activeMixer];
-            std::fill (m.ring.begin(), m.ring.end(), 0.0);
-            configureMixer (m);
-            mixerFade = 0.0;
-        }
-        else
-        {
-            configureMixer (mixers[(std::size_t) activeMixer]);
-        }
-    }
+        changeMixer();
     assignLengths();
     updateGainVectors();
 }
@@ -298,10 +340,12 @@ void FeedbackDelayNetwork::configureMixer (Mixer& m) noexcept
             m.delay[(std::size_t) (f + k)] = (int) std::lround (spread * m.longest);
             m.target[(std::size_t) (f + k)] = f + target[k];
             m.sign[(std::size_t) (f + k)] = rng.nextUniform() < 0.5 ? -1.0 : 1.0;
-            m.gain[(std::size_t) (f + k)] = 1.0;
+            m.gain[(std::size_t) (f + k)] = m.wantedGain[(std::size_t) (f + k)] = 1.0;
         }
     }
     m.write = 0;
+    m.fresh = true;
+    m.gliding = false;
 }
 
 void FeedbackDelayNetwork::updateGainVectors() noexcept
@@ -317,9 +361,8 @@ void FeedbackDelayNetwork::updateGainVectors() noexcept
     for (int g = 0; g < groups; ++g)
         for (int i = first[g]; i < first[g] + size[g]; ++i)
         {
-            auto& l = lines[(std::size_t) i];
-            l.inGainL = (i % 2 == 0) ? inScale * hadamardEntry (1, i, n) : 0.0;
-            l.inGainR = (i % 2 == 1) ? inScale * hadamardEntry (2, i, n) : 0.0;
+            inTarget[0][(std::size_t) i] = (i % 2 == 0) ? inScale * hadamardEntry (1, i, n) : 0.0;
+            inTarget[1][(std::size_t) i] = (i % 2 == 1) ? inScale * hadamardEntry (2, i, n) : 0.0;
             double level = 1.0;
             if (groups > 1)
             {
@@ -334,15 +377,21 @@ void FeedbackDelayNetwork::updateGainVectors() noexcept
             outTarget[1][(std::size_t) i] = level * hadamardEntry (n / 2 + 2, i, n);
         }
     for (int i = n; i < kMaxLines; ++i)
+        for (int c = 0; c < 2; ++c)
+        {
+            inTarget[c][(std::size_t) i] = 0.0;
+            outTarget[c][(std::size_t) i] = (running && i < activeLines) ? outGain[c][(std::size_t) i] : 0.0; // draining
+        }
+    if (running)
     {
-        lines[(std::size_t) i].inGainL = lines[(std::size_t) i].inGainR = 0.0;
-        outTarget[0][(std::size_t) i] = outTarget[1][(std::size_t) i] = 0.0;
+        gainFade = fadeRestart (gainFade);
+        return;
     }
-    outSettled = ! running;
-    if (outSettled)
+    gainFade = 1.0;
+    for (int c = 0; c < 2; ++c)
     {
-        outGain[0] = outTarget[0];
-        outGain[1] = outTarget[1];
+        outGain[c] = outTarget[c];
+        inGain[c] = inTarget[c];
     }
 }
 
@@ -393,16 +442,26 @@ void FeedbackDelayNetwork::updateTaps() noexcept
 {
     // Tap k of K - 1 lies in the k-th K-th of its line; it carries the decay due after that delay.
     // While the network runs the taps crossfade to their new places and gains (20 ms).
-    if (running && tapFade < 1.0)
+    const bool again = running && tapFade == 0.0; // several changes in one go: not heard yet
+    if (running && tapFade < 1.0 && ! again)
     {
         tapsPending = true;
         return;
     }
     tapsPending = false;
     const int extra = std::clamp (structure.outputTaps, 1, FdnStructure::kMaxTaps) - 1;
-    bool changed = extra != tapsNow;
-    tapsBefore = tapsNow;
+    if (! again)
+    {
+        tapsBefore = tapsNow;
+        for (auto& line : taps)
+            for (auto& t : line)
+            {
+                t.previousDelay = t.delay;
+                t.previousGain = t.gain;
+            }
+    }
     tapsNow = extra;
+    bool changed = tapsNow != tapsBefore;
     for (int i = 0; i < numLines; ++i)
     {
         const auto& l = lines[(std::size_t) i];
@@ -410,8 +469,6 @@ void FeedbackDelayNetwork::updateTaps() noexcept
         for (int k = 0; k < extra; ++k)
         {
             auto& t = taps[(std::size_t) i][(std::size_t) k];
-            t.previousDelay = t.delay;
-            t.previousGain = t.gain;
             t.delay = std::max (kB, (int) std::lround (l.length * (k + t.place) / (extra + 1)));
             t.gain = decayGainForT60 (t.delay, t60, fs);
             changed = changed || t.delay != t.previousDelay || t.gain != t.previousGain;
@@ -423,8 +480,8 @@ void FeedbackDelayNetwork::updateTaps() noexcept
 void FeedbackDelayNetwork::addTaps (double freezeBefore) noexcept
 {
     double* const out[2] = { outBlock[0], outBlock[1] };
-    const double fade0 = tapFade, fade1 = std::min (1.0, tapFade + kB * lengthFadeStep);
-    for (int i = 0; i < numLines; ++i)
+    const double after = std::min (1.0, tapFade + kB * lengthFadeStep), fade0 = smoothStep (tapFade), fade1 = smoothStep (after);
+    for (int i = 0; i < activeLines; ++i)
     {
         const auto ui = (std::size_t) i;
         const auto& l = lines[ui];
@@ -432,11 +489,21 @@ void FeedbackDelayNetwork::addTaps (double freezeBefore) noexcept
         {
             const auto& t = taps[ui][(std::size_t) k];
             const double sign[2] = { t.sign[0] * outGain[0][ui], t.sign[1] * outGain[1][ui] };
+            const double signBefore[2] = { t.sign[0] * outBefore[0][ui], t.sign[1] * outBefore[1][ui] };
             auto add = [&] (int delay, double gain, double from, double to) {
                 if (l.age < delay + kB || (from == 0.0 && to == 0.0))
                     return; // (young line: switched on recently, stale content)
                 const double g0 = from * (gain + freezeBefore * (1.0 - gain)), g1 = to * (gain + freezeMix * (1.0 - gain));
-                kernels->addTap (block.buffer[i] + ((writeIndex - delay + 1) & block.mask), g0, (g1 - g0) / kB, sign, out);
+                const double* x = block.buffer[i] + ((writeIndex - delay + 1) & block.mask);
+                if (gainFade < 1.0) // the output gains move too: linear from g0 x old to g1 x new
+                {
+                    kernels->addTap (x, g0, -g0 / kB, signBefore, out);
+                    kernels->addTap (x, 0.0, g1 / kB, sign, out);
+                }
+                else
+                {
+                    kernels->addTap (x, g0, (g1 - g0) / kB, sign, out);
+                }
             };
             if (k < tapsNow)
                 add (t.delay, t.gain, fade0, fade1);
@@ -444,18 +511,31 @@ void FeedbackDelayNetwork::addTaps (double freezeBefore) noexcept
                 add (t.previousDelay, t.previousGain, 1.0 - fade0, 1.0 - fade1);
         }
     }
-    tapFade = fade1;
-    if (fade1 >= 1.0 && tapsPending)
+    tapFade = after;
+    if (after >= 1.0 && tapsPending)
         updateTaps();
 }
 
 // ----------------------------------------------------------------------------------- processing
 
+bool FeedbackDelayNetwork::isSilent (const Line& l) const noexcept
+{
+    // Switched on recently: what the reads reach was written before that.
+    return l.age < (int) (std::max (l.length, l.previousLength) + modDepth) + 2 * kB + FdnBlock::kTaps;
+}
+
 void FeedbackDelayNetwork::beginBlock() noexcept
 {
     running = true;
     auto& b = block;
-    const int n = numLines;
+    if (activeLines > numLines && (drain -= kB) <= 0)
+    {
+        for (int i = numLines; i < activeLines; ++i)
+            for (int c = 0; c < 2; ++c)
+                outGain[c][(std::size_t) i] = outTarget[c][(std::size_t) i] = 0.0;
+        activeLines = numLines;
+    }
+    const int n = activeLines;
     b.lines = n;
     b.write = writeIndex;
     for (int i = 0; i < n; ++i)
@@ -464,11 +544,13 @@ void FeedbackDelayNetwork::beginBlock() noexcept
     if (designRemaining > 0 && --designCountdown <= 0)
     {
         designCountdown = designInterval;
-        designCursor = designCursor < n ? designCursor : 0;
+        designCursor = designCursor < numLines ? designCursor : 0;
         designLine (designCursor++);
         --designRemaining;
         updateStageCount();
     }
+    if (filtersFading)
+        fadeFilters();
 
     // Freeze: hold[] crossfades the filters to the lossless loop, inputGain[] mutes the input.
     const double holdTarget = (freezeOn && freezeMode != FreezeMode::KillInput) ? 1.0 : 0.0;
@@ -518,7 +600,7 @@ void FeedbackDelayNetwork::beginBlock() noexcept
                 q[i] = std::clamp (lines[(std::size_t) i].length + offset, lo, hi);
             }
             lengthFade = std::min (1.0, lengthFade + lengthFadeStep);
-            b.fade[s] = lengthFade;
+            b.fade[s] = smoothStep (lengthFade);
         }
         else
         {
@@ -542,8 +624,7 @@ void FeedbackDelayNetwork::beginBlock() noexcept
     }
     for (int i = 0; i < n; ++i)
     {
-        auto& l = lines[(std::size_t) i];
-        if (l.age < (int) (std::max (l.length, l.previousLength) + modDepth) + 2 * kB + FdnBlock::kTaps)
+        if (isSilent (lines[(std::size_t) i]))
         {
             std::fill (std::begin (b.y[i]), std::end (b.y[i]), 0.0); // switched on recently: stale content
             b.low.s1[i] = b.low.s2[i] = b.high.s1[i] = b.high.s2[i] = 0.0;
@@ -552,46 +633,41 @@ void FeedbackDelayNetwork::beginBlock() noexcept
         }
     }
 
-    if (shimmerNow != shimmer.amount)
-        shimmerNow = shimmerNow < shimmer.amount ? std::min (shimmer.amount, shimmerNow + shimmerStep)
-                                                 : std::max (shimmer.amount, shimmerNow - shimmerStep);
-    if (shimmerNow > 0.0)
-        for (int k = 0; k < n / 4; ++k)
-            voices[(std::size_t) k].process (b.y[4 * k + 1], kB, clamp01 (shimmerNow * (n / 4) - k));
+    for (int k = 0; k < n / 4; ++k)
+    {
+        double& now = voiceAmount[(std::size_t) k];
+        const double wanted = clamp01 (shimmer.amount * (numLines / 4) - k);
+        now = now < wanted ? std::min (wanted, now + shimmerStep) : std::max (wanted, now - shimmerStep);
+        if (now > 0.0)
+            voices[(std::size_t) k].process (b.y[4 * k + 1], kB, now);
+        else if (shimmer.amount > 0.0)
+            voices[(std::size_t) k].listen (b.y[4 * k + 1], kB); // ready to fade in
+    }
 
     for (int c = 0; c < 2; ++c)
         kernels->mixDown (b.y, outGain[c].data(), n, outBlock[c]);
-    if (! outSettled)
-        glideOutputGains();
+    if (gainFade < 1.0)
+        fadeOutputGains();
     if (tapsNow > 0 || tapFade < 1.0)
         addTaps (freezeBefore);
 }
 
-void FeedbackDelayNetwork::glideOutputGains() noexcept
+void FeedbackDelayNetwork::fadeOutputGains() noexcept
 {
-    // 20 ms glide of the output gains, linear within the block between the old and the new values.
+    // 20 ms from the old to the new output gains, linear within the block.
     std::array<double, kMaxLines> step {};
-    double difference = 0.0;
-    const double k = 1.0 - std::exp (-kB / (0.020 * fs));
+    const double share = fadeShare (gainFade, gainFade + kB * lengthFadeStep);
     for (int c = 0; c < 2; ++c)
     {
-        for (std::size_t i = 0; i < (std::size_t) numLines; ++i)
-        {
-            step[i] = k * (outTarget[c][i] - outGain[c][i]);
-            difference = std::max (difference, std::abs (outTarget[c][i] - outGain[c][i]));
-        }
+        outBefore[c] = outGain[c];
+        for (std::size_t i = 0; i < (std::size_t) activeLines; ++i)
+            step[i] = share * (outTarget[c][i] - outGain[c][i]);
         alignas (32) double extra[kB];
-        kernels->mixDown (block.y, step.data(), numLines, extra);
+        kernels->mixDown (block.y, step.data(), activeLines, extra);
         for (int s = 0; s < kB; ++s)
             outBlock[c][s] += extra[s] * (s + 1) / kB;
-        for (std::size_t i = 0; i < (std::size_t) numLines; ++i)
+        for (std::size_t i = 0; i < (std::size_t) activeLines; ++i)
             outGain[c][i] += step[i];
-    }
-    if (difference < 1.0e-7)
-    {
-        outGain[0] = outTarget[0];
-        outGain[1] = outTarget[1];
-        outSettled = true;
     }
 }
 
@@ -624,6 +700,17 @@ void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
             }
         return;
     }
+    if (m.gliding)
+    {
+        m.gliding = false;
+        for (std::size_t i = 0; i < (std::size_t) m.lines; ++i)
+        {
+            const double distance = m.wantedGain[i] - m.gain[i];
+            m.gain[i] = std::abs (distance) < 1.0e-9 ? m.wantedGain[i] : m.gain[i] + kB * lengthFadeStep * distance;
+            m.gliding = m.gliding || m.gain[i] != m.wantedGain[i];
+        }
+    }
+    m.fresh = false;
     // x <- H P D(z) H x
     transform (x);
     alignas (32) double z[kMaxLines][kBlock];
@@ -677,9 +764,16 @@ void FeedbackDelayNetwork::process (const double* inL, const double* inR, double
     }
 }
 
+void FeedbackDelayNetwork::feedBack (Mixer& m, double (*x)[kBlock]) noexcept
+{
+    mix (m, x);
+    for (int i = m.lines; i < activeLines; ++i) // lines that are not part of this matrix get nothing
+        std::fill (x[i], x[i] + kB, 0.0);
+}
+
 void FeedbackDelayNetwork::endBlock() noexcept
 {
-    const int n = numLines;
+    const int n = activeLines;
     auto* y = block.y;
     if (freezeOn && freezeMode == FreezeMode::Infinite)
     {
@@ -689,7 +783,7 @@ void FeedbackDelayNetwork::endBlock() noexcept
         for (int i = 0; i < n; ++i)
             for (int s = 0; s < kB; ++s)
                 power += y[i][s] * y[i][s];
-        power /= n * kB;
+        power /= numLines * kB;
         heldPower = power + aGovernor * (heldPower - power);
         governor = heldPower > kGovernorCeiling ? std::max (0.7, std::sqrt (kGovernorCeiling / heldPower)) : 1.0;
         for (int i = 0; i < n; ++i)
@@ -700,28 +794,53 @@ void FeedbackDelayNetwork::endBlock() noexcept
     {
         alignas (32) double old[kMaxLines][kBlock];
         std::memcpy (old, y, sizeof (old));
-        mix (mixers[(std::size_t) (1 - activeMixer)], old);
-        mix (mixers[(std::size_t) activeMixer], y);
+        feedBack (mixers[(std::size_t) (1 - activeMixer)], old);
+        feedBack (mixers[(std::size_t) activeMixer], y);
         for (int s = 0; s < kB; ++s)
         {
             mixerFade = std::min (1.0, mixerFade + mixerFadeStep);
+            const double f = smoothStep (mixerFade);
             for (int i = 0; i < n; ++i)
-                y[i][s] = old[i][s] + mixerFade * (y[i][s] - old[i][s]); // convex: still passive
+                y[i][s] = old[i][s] + f * (y[i][s] - old[i][s]); // convex: still passive
+        }
+        if (mixerFade >= 1.0 && mixerPending)
+        {
+            mixerPending = false;
+            changeMixer();
+            setDecay (decay); // the scattering delays are part of the line lengths
         }
     }
     else
     {
-        mix (mixers[(std::size_t) activeMixer], y);
+        feedBack (mixers[(std::size_t) activeMixer], y);
     }
 
+    // Input gains fade together with the output gains (gainFade), linear within the block.
+    const bool gliding = gainFade < 1.0;
+    const double gainAfter = std::min (1.0, gainFade + kB * lengthFadeStep), share = fadeShare (gainFade, gainAfter);
     const int first = (writeIndex + 1) & block.mask;
     const bool plain = first >= FdnBlock::kGuard && first + kB <= ringSize;
     for (int i = 0; i < n; ++i)
     {
         auto& l = lines[(std::size_t) i];
         double* r = ring.data() + (std::ptrdiff_t) i * (ringSize + FdnBlock::kGuard);
-        const double gl = l.inGainL, gr = l.inGainR;
-        if (plain)
+        const double gl = inGain[0][(std::size_t) i], gr = inGain[1][(std::size_t) i];
+        if (gliding)
+        {
+            const auto ui = (std::size_t) i;
+            const double dl = share * (inTarget[0][ui] - gl), dr = share * (inTarget[1][ui] - gr);
+            for (int s = 0; s < kB; ++s)
+            {
+                const double t = (s + 1.0) / kB;
+                const int at = (first + s) & block.mask;
+                r[at] = y[i][s] + inputGain[s] * ((gl + t * dl) * inBlock[0][s] + (gr + t * dr) * inBlock[1][s]);
+                if (at < FdnBlock::kGuard)
+                    r[ringSize + at] = r[at];
+            }
+            inGain[0][ui] = gl + dl;
+            inGain[1][ui] = gr + dr;
+        }
+        else if (plain)
         {
             double* w = r + first;
             for (int s = 0; s < kB; ++s)
@@ -741,6 +860,12 @@ void FeedbackDelayNetwork::endBlock() noexcept
             l.age += kB;
     }
     writeIndex = (writeIndex + kB) & block.mask;
+    if (gliding && (gainFade = gainAfter) >= 1.0)
+        for (int c = 0; c < 2; ++c)
+        {
+            outGain[c] = outTarget[c];
+            inGain[c] = inTarget[c];
+        }
 }
 
 } // namespace zygote::reverb

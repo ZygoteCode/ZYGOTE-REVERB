@@ -158,16 +158,20 @@ public:
     void prepareForDesign (double sampleRate, double maxDelaySeconds);
     void reset() noexcept;
 
-    /** 4, 8, 16 or 32 lines (a power of two, for the Hadamard matrix). */
+    /** 4, 8, 16 or 32 lines (a power of two, for the Hadamard matrix): the first one >= n. While
+        running, the matrix and the gains crossfade, new lines start empty and dropped lines ring
+        out unfed. Call setDecay() afterwards. */
     void setNumLines (int n) noexcept;
     [[nodiscard]] int getNumLines() const noexcept { return numLines; }
+    [[nodiscard]] static int supportedLines (int n) noexcept;
 
-    /** Nominal delay lengths in samples (>= kMinDelay), one per active line, in ascending order.
-        Takes effect at the next setDecay() for the attenuation filters. */
+    /** Nominal delay lengths in samples (>= kMinDelay), one per line, in ascending order; `count`
+        also sets the number of lines. Call setDecay() afterwards for the attenuation filters. */
     void setDelayLengths (const double* samples, int count) noexcept;
     [[nodiscard]] double getDelayLength (int line) const noexcept { return lines[(std::size_t) line].length; }
 
-    /** Matrix and slope changes crossfade (20 ms). Call setDecay() afterwards. */
+    /** Matrix and slope changes crossfade (20 ms), as do the attenuation filters whenever they
+        change. Call setDecay() afterwards. */
     void setStructure (const FdnStructure& s) noexcept;
     [[nodiscard]] const FdnStructure& getStructure() const noexcept { return structure; }
 
@@ -219,9 +223,16 @@ private:
         double length = 1000.0, previousLength = 1000.0; // the reads crossfade from the previous one
         int age = 1 << 30; // samples written since the line was switched on (older content is stale)
         int slope = 0;
-        double inGainL = 0.0, inGainR = 0.0;
         double maxGain = 0.0;
-        int stages = 0;
+        int stages = 0;          // decay-EQ stages of the newest design ...
+        int stagesRunning = 0;   // ... and those still processed while they fade out
+        double filterFade = 1.0; // 0 .. 1 from the previous filters to the newest design
+    };
+    struct Filters // attenuation filters of all lines as designed (the filter states are unused)
+    {
+        double gain[kMaxLines] {};
+        FdnBlock::Shelf low {}, high {};
+        FdnBlock::Stage stage[FdnBlock::kMaxStages] {};
     };
     /** One mixing matrix; two of them during a structure crossfade. */
     struct Mixer
@@ -231,7 +242,9 @@ private:
         std::array<int, FdnStructure::kMaxSlopes> first {}, size {};
         int longest = 0; // longest scattering delay in samples (0: plain matrix)
         std::array<int, kMaxLines> delay {}, target {};
-        std::array<double, kMaxLines> gain {}, sign {};
+        std::array<double, kMaxLines> gain {}, wantedGain {}, sign {};
+        bool fresh = true;      // not used yet: its gains may still jump
+        bool gliding = false;   // gain[] on the way to wantedGain[]
         std::vector<double> ring; // kMaxLines rings of scatterSize samples (+ one mirrored block)
         int write = 0;
     };
@@ -244,7 +257,9 @@ private:
     void beginBlock() noexcept;
     void endBlock() noexcept;
     void mix (Mixer& m, double (*x)[kBlock]) noexcept;
+    void feedBack (Mixer& m, double (*x)[kBlock]) noexcept;
     void configureMixer (Mixer& m) noexcept;
+    void changeMixer() noexcept;
     void assignLengths() noexcept;
     void updateGainVectors() noexcept;
     void updateHoldGains() noexcept;
@@ -256,7 +271,10 @@ private:
     void updateStageCount() noexcept;
     void setStage (int stage, int line, const SvfCoefficients& c) noexcept;
     void clearStage (int stage, int line) noexcept;
-    void glideOutputGains() noexcept;
+    void snapFilters (int line) noexcept;
+    void fadeFilters() noexcept;
+    [[nodiscard]] bool isSilent (const Line& l) const noexcept;
+    void fadeOutputGains() noexcept;
     [[nodiscard]] double effectiveLength (int line) const noexcept; // delay per pass, all paths included
     [[nodiscard]] double shimmerShare (int line) const noexcept;
     [[nodiscard]] double slopeRatio (int slope) const noexcept;
@@ -266,8 +284,10 @@ private:
     int maxDelaySamples = 0;
     std::array<Line, kMaxLines> lines {};
     std::array<double, kMaxLines> nominal {};
-    std::array<double, kMaxLines> outGain[2] {}, outTarget[2] {};
-    bool outSettled = true;
+    int activeLines = 16; // lines being processed: numLines, plus those still draining after a reduction
+    int drain = 0;        // samples until they are empty
+    std::array<double, kMaxLines> outGain[2] {}, outBefore[2] {}, outTarget[2] {}, inGain[2] {}, inTarget[2] {};
+    double gainFade = 1.0; // 0 .. 1 from the old gains to the targets (outBefore: at the start of the block)
     struct Tap
     {
         double place = 0.0, sign[2] { 1.0, 1.0 }; // position along the line (0 .. 1)
@@ -279,6 +299,8 @@ private:
     double tapFade = 1.0;
     bool tapsPending = false;
     FdnBlock block;
+    Filters designed;            // block.gain, .low, .high and .stage follow it within 20 ms
+    bool filtersFading = false;
     std::vector<double> ring; // delay-line buffers, kMaxLines x (size + guard)
     int ringSize = 0;
     const FdnKernels* kernels = nullptr;
@@ -289,6 +311,7 @@ private:
     int activeMixer = 0;
     int scatterSize = 0;
     double mixerFade = 1.0, mixerFadeStep = 0.0;
+    bool mixerPending = false;
 
     // Modulation: one control-rate LFO per line, evaluated together (as ControlRateLfo).
     std::array<Lfo, kMaxLines> lfos;
@@ -317,7 +340,8 @@ private:
     ShimmerSettings shimmer;
     std::array<PitchVoice, kMaxLines / 4> voices;
     bool voicesTuned = false;
-    double shimmerNow = 0.0, shimmerStep = 0.0;
+    std::array<double, kMaxLines / 4> voiceAmount {};
+    double shimmerStep = 0.0;
 
     double lengthFade = 1.0, lengthFadeStep = 0.0;
     bool lengthsPending = false;

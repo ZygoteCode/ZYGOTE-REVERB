@@ -84,6 +84,13 @@ public:
         }
     }
 
+    /** Fills the delay line without producing anything. */
+    void listen (const double* x, int count) noexcept
+    {
+        for (int n = 0; n < count; ++n)
+            line.push (lowpass.process (x[n]));
+    }
+
     /** Mean extra delay of the shifted path, and its mean power gain for noise-like signals (dB). */
     [[nodiscard]] double meanDelay() const noexcept { return 0.5 * grain; }
     [[nodiscard]] double meanLossDb() const noexcept { return 10.0 * std::log10 (scale * scale * 0.375 * 4.0 / heads); }

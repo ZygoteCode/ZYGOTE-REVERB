@@ -71,9 +71,13 @@ void FeedbackDelayNetwork::setDecay (const DecaySpec& spec) noexcept
         for (int k = 0; k < mixer.size[gi]; ++k)
         {
             const auto i = (std::size_t) (mixer.first[gi] + k);
-            mixer.gain[i] = std::pow (10.0, -3.0 * (mixer.delay[i] - mean) / (fs * t60));
+            mixer.wantedGain[i] = std::pow (10.0, -3.0 * (mixer.delay[i] - mean) / (fs * t60));
         }
     }
+    if (running && ! mixer.fresh)
+        mixer.gliding = true;
+    else
+        mixer.gain = mixer.wantedGain;
     updateTaps();
     bool stages = spec.hasDecayEq();
     for (int i = 0; i < numLines; ++i)
@@ -102,14 +106,14 @@ void FeedbackDelayNetwork::designAll() noexcept
 void FeedbackDelayNetwork::updateStageCount() noexcept
 {
     int n = 0;
-    for (int i = 0; i < numLines; ++i)
-        n = std::max (n, lines[(std::size_t) i].stages);
+    for (int i = 0; i < activeLines; ++i)
+        n = std::max (n, lines[(std::size_t) i].stagesRunning);
     block.stages = n;
 }
 
 void FeedbackDelayNetwork::setStage (int stage, int line, const SvfCoefficients& c) noexcept
 {
-    auto& s = block.stage[stage];
+    auto& s = designed.stage[stage];
     s.a1[line] = c.a1;
     s.a2[line] = c.a2;
     s.a3[line] = c.a3;
@@ -244,7 +248,7 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
     if (gain * worst > kLoopLimit)
         gain = kLoopLimit / worst;
 
-    block.gain[i] = gain;
+    designed.gain[i] = gain;
     auto store = [i] (FdnBlock::Shelf& s, const BiquadCoefficients& c) {
         s.b0[i] = c.b0;
         s.b1[i] = c.b1;
@@ -252,18 +256,109 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
         s.a1[i] = c.a1;
         s.a2[i] = c.a2;
     };
-    store (block.low, low);
-    store (block.high, high);
-    for (int e = count; e < std::max (l.stages, count); ++e) // stages no longer used: identity
-        clearStage (e, i);
+    store (designed.low, low);
+    store (designed.high, high);
+    for (int e = count; e < l.stagesRunning; ++e) // stages no longer used fade to a plain wire
+    {
+        designed.stage[e].m0[i] = 1.0;
+        designed.stage[e].m1[i] = designed.stage[e].m2[i] = 0.0;
+    }
     l.stages = count;
+    l.stagesRunning = std::max (l.stagesRunning, count);
     l.maxGain = gain * worst;
+    if (running && ! isSilent (l))
+    {
+        l.filterFade = fadeRestart (l.filterFade);
+        filtersFading = true;
+    }
+    else
+    {
+        snapFilters (i);
+    }
 }
 
 void FeedbackDelayNetwork::clearStage (int stage, int line) noexcept
 {
     setStage (stage, line, SvfCoefficients {});
-    block.stage[stage].ic1[line] = block.stage[stage].ic2[line] = 0.0;
+    auto& s = block.stage[stage];
+    const auto& w = designed.stage[stage];
+    s.a1[line] = w.a1[line];
+    s.a2[line] = w.a2[line];
+    s.a3[line] = w.a3[line];
+    s.m0[line] = w.m0[line];
+    s.m1[line] = w.m1[line];
+    s.m2[line] = w.m2[line];
+    s.ic1[line] = s.ic2[line] = 0.0;
+}
+
+namespace
+{
+    /** f(running coefficients, wanted ones) for every coefficient array of the filters. */
+    template <typename Filters, typename F>
+    void forEachCoefficient (FdnBlock& b, const Filters& w, int stages, F&& f) noexcept
+    {
+        f (b.gain, w.gain);
+        for (auto [s, t] : { std::pair { &b.low, &w.low }, std::pair { &b.high, &w.high } })
+        {
+            f (s->b0, t->b0);
+            f (s->b1, t->b1);
+            f (s->b2, t->b2);
+            f (s->a1, t->a1);
+            f (s->a2, t->a2);
+        }
+        for (int e = 0; e < stages; ++e)
+        {
+            auto& s = b.stage[e];
+            const auto& t = w.stage[e];
+            f (s.a1, t.a1);
+            f (s.a2, t.a2);
+            f (s.a3, t.a3);
+            f (s.m0, t.m0);
+            f (s.m1, t.m1);
+            f (s.m2, t.m2);
+        }
+    }
+} // namespace
+
+void FeedbackDelayNetwork::snapFilters (int line) noexcept
+{
+    auto& l = lines[(std::size_t) line];
+    forEachCoefficient (block, designed, l.stagesRunning, [line] (double* now, const double* target) { now[line] = target[line]; });
+    for (int e = l.stages; e < l.stagesRunning; ++e)
+        clearStage (e, line);
+    l.stagesRunning = l.stages;
+    l.filterFade = 1.0;
+}
+
+void FeedbackDelayNetwork::fadeFilters() noexcept
+{
+    // Every coefficient moves on a straight line from its old to its new value. Both ends are
+    // stable, and so is everything between them: the (a1, a2) of a stable biquad form a convex set,
+    // and the state matrix of an SVF stage is linear in its coefficients and never expands.
+    alignas (32) double keep[kMaxLines]; // part of the distance that remains after this block
+    bool more = false, ended = false;
+    for (int i = 0; i < activeLines; ++i)
+    {
+        auto& t = lines[(std::size_t) i].filterFade;
+        const double after = std::min (1.0, t + kBlock * lengthFadeStep);
+        keep[i] = 1.0 - fadeShare (t, after);
+        ended = ended || (t < 1.0 && after >= 1.0);
+        more = more || after < 1.0;
+        t = after;
+    }
+    const int n = activeLines;
+    forEachCoefficient (block, designed, block.stages, [&keep, n] (double* now, const double* target) {
+        for (int i = 0; i < n; ++i)
+            now[i] = target[i] - keep[i] * (target[i] - now[i]);
+    });
+    if (ended)
+    {
+        for (int i = 0; i < n; ++i)
+            if (auto& l = lines[(std::size_t) i]; l.filterFade >= 1.0 && l.stagesRunning > l.stages)
+                snapFilters (i);
+        updateStageCount();
+    }
+    filtersFading = more;
 }
 
 double FeedbackDelayNetwork::maxLoopGain() const noexcept
@@ -299,10 +394,10 @@ double FeedbackDelayNetwork::lineLoopGainDb (int line, double freqHz) const noex
     auto shelfAt = [&] (const FdnBlock::Shelf& s) {
         return SquaredResponse ({ s.b0[i], s.b1[i], s.b2[i], s.a1[i], s.a2[i] }).at (p0, p1, p2);
     };
-    double power = block.gain[i] * block.gain[i] * shelfAt (block.low) * shelfAt (block.high);
+    double power = designed.gain[i] * designed.gain[i] * shelfAt (designed.low) * shelfAt (designed.high);
     for (int e = 0; e < lines[(std::size_t) i].stages; ++e)
     {
-        const auto& s = block.stage[e];
+        const auto& s = designed.stage[e];
         SvfCoefficients c;
         c.g = s.a2[i] / s.a1[i];
         c.k = (1.0 / s.a1[i] - 1.0) / c.g - c.g;

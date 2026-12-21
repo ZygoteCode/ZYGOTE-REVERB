@@ -44,6 +44,21 @@ template <typename T>
     return t * t * (3.0 - 2.0 * t);
 }
 
+/** Crossfade curve on [0, 1]: no corner at either end, so a fade adds no audible tick. */
+[[nodiscard]] constexpr double smoothStep (double t) noexcept { return t * t * (3.0 - 2.0 * t); }
+
+/** A fade along smoothStep(t) that does not have to remember where it started: the share of the
+    distance still to go that is covered between t0 and t1. */
+[[nodiscard]] constexpr double fadeShare (double t0, double t1) noexcept
+{
+    const double s0 = smoothStep (t0);
+    return t1 >= 1.0 ? 1.0 : (smoothStep (t1) - s0) / (1.0 - s0);
+}
+
+/** Where such a fade continues when its target changes: one that is running keeps its pace (a
+    target that moves all the time is followed with a lag of a few steps). */
+[[nodiscard]] constexpr double fadeRestart (double t) noexcept { return t < 1.0 ? std::min (t, 0.5) : 0.0; }
+
 /** Replaces NaN / infinity by zero, so that one corrupt host sample cannot poison recursive state. */
 [[nodiscard]] inline double sanitise (double x) noexcept { return std::isfinite (x) ? x : 0.0; }
 

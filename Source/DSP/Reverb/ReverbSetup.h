@@ -41,15 +41,13 @@ namespace setup
         const int count = std::clamp (stages, 0, AllpassDiffuser::kMaxStages);
         for (int i = 0; i < count; ++i)
             delays[i] = nextPrime (std::max (2, (int) std::lround (kDiffuserShape[channel][i] * sizeMs * 1.0e-3 * fs)));
-        d.setDelays (delays, count);
-        d.setCoefficient (coefficient);
+        d.configure (delays, count, coefficient);
     }
 
     /** FDN line lengths: primes spread geometrically between minMs and maxMs (docs/FDN_THEORY.md). */
     inline void configureFdnLines (FeedbackDelayNetwork& fdn, int lines, double minMs, double maxMs, std::uint64_t seed, double fs) noexcept
     {
-        fdn.setNumLines (lines);
-        const int n = fdn.getNumLines();
+        const int n = FeedbackDelayNetwork::supportedLines (lines);
         double lengths[FeedbackDelayNetwork::kMaxLines];
         const double lo = std::max (1.0, minMs) * 1.0e-3 * fs;
         const double hi = std::max (maxMs, minMs + 1.0) * 1.0e-3 * fs;
