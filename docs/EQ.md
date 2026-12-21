@@ -82,6 +82,11 @@ forma |B|² = B0 φ0 + B1 φ1 + B2 φ2 (φ1 = sin²(ω/2), φ0 = 1 − φ1, φ2 
 
 La sezione è poi convertita nella stessa struttura SVF, quindi levigatura e automazione non cambiano.
 
+Shelf e tilt con Q > 1: dodici punti possono mancare una risonanza stretta, e vicino a Nyquist il modulo
+cercato può non avere una sezione a fase minima (un taglio ne farebbe un filtro instabile). Per questi si usa
+il progetto più vicino al prototipo fra matched e bilineare; se il matched non è realizzabile, il bilineare.
+Verifica: 60.000 progetti casuali di ogni tipo (Q 0,1–40, ±30 dB, 44,1–192 kHz) tutti stabili.
+
 | 44,1 kHz, errore massimo fino a 20 kHz (prototipo sopra −30 dB) | f0 4 kHz | 8 kHz | 10 kHz | 16 kHz |
 |---|---|---|---|---|
 | Bell (Q 0,5–8, ±12 dB) — matched / bilineare | 0,6 / 2,0 dB | 1,0 / 5,2 | 1,0 / 6,5 | 0,6 / 8,0 |
@@ -181,8 +186,10 @@ EQ cambia solo i tempi ("modo naturale"); la tonalità si regola con l'EQ LATE.
 Tre bande parametriche (predefinite: low shelf, bell, high shelf) dentro i loop di delay e ping-pong,
 insieme ai filtri low/high cut del feedback già presenti. Ogni ripetizione passa una volta in più dal
 filtro, quindi un boost si accumula: il guadagno di picco del loop |EQ·HP·LP| è calcolato su una griglia
-e il feedback effettivo è limitato a `min(feedback, 0,98 / picco)`; sopra 0 dB di picco si aggiunge un
-margine di min(0,5 dB, picco). Senza boost il limite resta il valore di sempre (0,98). Il bound γ dei
+di 160 frequenze e poi, dal punto migliore e dai poli di ogni banda, risalendo fino al massimo vero
+(`ParametricEqCurve::peak`): un picco può essere molto più stretto della griglia. Fino alla v0.3 mancava
+questo passo, e una campana di +24 dB con Q 18 faceva crescere il delay senza limite. Il feedback effettivo
+è limitato a `min(feedback, 0,98 / picco)`; sopra 0 dB di picco si aggiunge un margine di min(0,5 dB, picco). Senza boost il limite resta il valore di sempre (0,98). Il bound γ dei
 nodi DELAY e PING-PONG nell'analisi del grafo usa lo stesso guadagno di loop (`loopGainBound`).
 
 ## 7. Modulation EQ

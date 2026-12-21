@@ -12,7 +12,7 @@ FLANGER, DIFFUSER e, dalla v0.2, CONV (convoluzione / ibrido, [CONVOLUTION_ENGIN
 `er late dly pp cho fla dif conv`, più `in` e `out`), escluse le auto-mandate (ogni nodo ha il proprio
 feedback interno) e ingresso → uscita (è il controllo Dry): 9 × 9 − 8 − 1 = 72 mandate in tutto (56
 nella v0.1; gli ID esistenti non sono cambiati). Ogni nodo si accende/spegne con una dissolvenza di 20 ms; un nodo spento del tutto
-viene azzerato, così alla riaccensione riparte dal silenzio.
+viene azzerato a fette ([ARCHITECTURE.md](ARCHITECTURE.md) §2.5), così alla riaccensione riparte dal silenzio.
 
 Il grafo permette percorsi seriali, paralleli, send/return, split, merge, incroci e cicli di feedback.
 

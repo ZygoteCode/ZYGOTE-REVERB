@@ -162,6 +162,11 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   (trovato dal test); decadimento a 8 kHz della coda ibrida troppo lungo (trovato dalle misure); click di
   52 salti di parametro su 1087, già nella v0.3.0 (trovati muovendo ogni parametro su un tono, ora 3); stadi
   del ping-pong che ripetevano audio vecchio (v0.3.0).
+- **Due revisioni indipendenti del codice** prima del rilascio. La prima ha trovato 18 difetti, 17 corretti
+  (il diciottesimo, le liste di scelta allungate, è dichiarato nel changelog). I gravi: convoluzione muta dopo
+  una seconda `prepareToPlay` (dalla v0.2), feedback EQ stretto che faceva divergere il delay (v0.3), shelf
+  matched instabili a Q alto e bande di decadimento sovrapposte sopra il guadagno unitario (nuovi). Ogni
+  correzione ha un test, e ogni test è stato provato rimettendo il difetto.
 - **Scelte:** *Current* predefinito e *Classic 0.3* per sessioni e preset precedenti; nessun FMA nei kernel,
   così SSE2 e AVX2 danno gli stessi campioni; molla come IR calcolata e non come guida d'onda; morphing
   sugli inviluppi; livelli dei 250 preset compensati preset per preset con la differenza misurata.

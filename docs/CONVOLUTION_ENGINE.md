@@ -218,10 +218,16 @@ attraverso CONV richiede mandate basse.
 - **Consegna senza lock**: puntatore atomico unico (`exchange`); il thread audio lo prende, lo installa
   e ne conferma il numero di serie. Un oggetto viene liberato dal thread di lavoro solo quando un
   oggetto più recente è stato confermato **e** il motore dichiara il vecchio non più in uso (il suo
-  kernel può essere ancora in dissolvenza). Un oggetto mai preso dal thread audio è liberato subito.
-- `prepareToPlay` scarta i dati costruiti per un'altra frequenza; il thread li ricostruisce.
+  kernel può essere ancora in dissolvenza). Un oggetto mai installato è liberato subito. Mentre due IR
+  sono in dissolvenza la successiva aspetta, altrimenti la dissolvenza si interromperebbe con un salto.
+- `prepareToPlay` svuota il motore: l'oggetto più recente, se è della stessa frequenza, viene
+  **reinstallato** (`installLatest`, sotto lock: il thread audio è fermo). Gli host lo chiamano a ogni
+  attivazione; fino alla v0.3 dopo una seconda chiamata la convoluzione restava muta finché un controllo
+  dell'IR non si muoveva. Per un'altra frequenza il thread ricostruisce; in rendering offline
+  `prepareToPlay` aspetta il risultato (al massimo 30 s).
+- Chiudere il plug-in annulla una costruzione in corso (l'ibrido a 192 kHz richiede secondi).
 - Stato: il percorso del file IR dell'utente è salvato con la sessione (`convIrFile`); i preset utente
-  con sorgente "User IR File" salvano `irFile`. I preset di fabbrica usano solo le IR incorporate.
+  in cui il file è sorgente A, o sorgente B con morphing, salvano `irFile`. I preset di fabbrica usano solo le IR incorporate.
 - **Cattura**: il riverbero algoritmico corrente (tutti i nodi tranne CONV, solo wet, senza protezione
   d'uscita, e dalla v0.4 senza controlli intelligenti, ducking e freeze, che reagiscono al livello di un
   segnale e non a un impulso; lunghezza dal decadimento reale, decay EQ e pendenze compresi) è reso come IR true stereo LL, LR, RL, RR (≤ 10 s, tagliata a −100 dB) in

@@ -84,8 +84,9 @@ quindi i diffusori sono più corti (0,4 volte) e sbavano meno gli attacchi.
 
 Con `‖A‖₂ = 1` e `max_ω |H_i(e^{jω})| < 1` per ogni linea il guadagno d'anello è una contrazione e tutti
 i poli stanno dentro il cerchio unitario. `maxLoopGain()` misura questo massimo su una griglia
-logaritmica (20 Hz – Nyquist) ed è aggiornato linea per linea; una linea che un boost porterebbe a 1 è
-riportata a 0,9995. Letture, voci di shimmer, scattering e tutte le dissolvenze sono passivi (norma ≤ 1)
+logaritmica (20 Hz – Nyquist), affinata attorno alle bande parametriche del decay EQ (che possono essere più
+strette della griglia), ed è aggiornato linea per linea; comprende il guadagno massimo delle compensazioni
+dello scattering. Una linea che un boost porterebbe a 1 è riportata a 0,9995. Letture, voci di shimmer, scattering e tutte le dissolvenze sono passivi (norma ≤ 1)
 o combinazioni convesse di operatori passivi: la dimostrazione vale anche durante i cambi. Il bound del
 nodo per l'analisi del grafo è `‖c‖ · √K / (1 − max_i |H_i|)` con K prese per linea.
 
@@ -125,7 +126,8 @@ a ogni frazione. Perdita media a 16 kHz: 0,02 dB per passaggio contro 1,53 dB; T
 
 Passaggi in 50 ms. Con lo scattering attivo le compensazioni di guadagno vanno a 1 durante il freeze:
 l'anello tenuto è esattamente senza perdite (test: energia costante entro 0,2 dB). La lunghezza di coda
-comunicata all'host è infinita solo per i modi che tengono davvero la coda.
+comunicata all'host è infinita solo per i modi che tengono davvero la coda. Lo shimmer, che perde energia a
+ogni passaggio, esce dall'anello mentre la coda è tenuta: la coda resta com'era al momento del freeze.
 
 ## 9. Pendenze del decadimento
 

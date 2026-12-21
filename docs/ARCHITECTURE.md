@@ -96,6 +96,13 @@ rete, riflessioni, attacco della coda, bande bilineari e modalità ibrida della 
 `stateVersion` 1 e i preset con `schemaVersion` 1 si caricano con Classic: suonano come quando sono stati
 salvati (unica differenza: i segni fissi delle uscite della rete, FDN_THEORY §2).
 
+### 2.5 Spegnere senza carichi improvvisi (v0.4)
+
+Le memorie dei nodi sono grandi (23 MB a 48 kHz, 92 MB a 192 kHz con tutto acceso): azzerarle in un colpo dura
+2–10 ms, più di un blocco breve. Un nodo spento, o tutto il motore in bypass, tace subito e viene azzerato a
+fette di 2 kB per campione (`SlicedClear.h`); può suonare di nuovo appena è pulito, al più tardi un quarto di
+secondo dopo a 48 kHz. Fino alla v0.3 l'azzeramento era intero e poteva far saltare l'audio con blocchi brevi.
+
 ## 3. ZAEA — ZYGOTE Acoustic Evolution Architecture
 
 ZAEA è la parte che governa come il suono evolve nel tempo e nella frequenza. Stato attuale (v0.1):
