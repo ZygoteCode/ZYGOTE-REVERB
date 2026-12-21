@@ -7,7 +7,7 @@
 #include "DSP/Core/Smoothing.h"
 #include "DSP/Eq/EqBand.h"
 #include "DSP/Eq/GraphicEq.h"
-#include "DSP/Filters/Biquad.h"
+#include "DSP/Filters/FadingBiquad.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
 #include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
 
@@ -171,8 +171,8 @@ private:
     double tailGainTarget = 0.0, tailShelfMax = 1.0;
     bool tailActive = false;
 
-    Biquad lowCut[2], highCut[2];
-    bool lowCutOn = false, highCutOn = false;
+    void setCuts() noexcept;
+    FadingBiquad lowCut[2], highCut[2];
 };
 
 } // namespace zygote::reverb

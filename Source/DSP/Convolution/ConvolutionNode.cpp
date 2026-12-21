@@ -623,6 +623,8 @@ void ConvolutionNode::prepare (double sampleRate)
         preDelay[c].prepare ((int) std::ceil (kMaxPreDelayS * fs) + 4);
         tailDelay[c].prepare ((int) std::ceil (kSplitMaxS * fs) + 4);
         tailDiffuser[c].prepare (fs, 0.03);
+        lowCut[c].prepare (fs);
+        highCut[c].prepare (fs);
     }
     tail.prepare (fs, 0.1);
     HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic);
@@ -638,13 +640,7 @@ void ConvolutionNode::prepare (double sampleRate)
     tailGainTarget = 0.0;
     tailGain.snap (0.0);
 
-    lowCutOn = settings.lowCutHz > 20.5;
-    highCutOn = settings.highCutHz < 19999.0;
-    for (int c = 0; c < 2; ++c)
-    {
-        lowCut[c].setCoefficients (designCut (CutType::LowCut, std::max (settings.lowCutHz, 10.0), fs, settings.matching));
-        highCut[c].setCoefficients (designCut (CutType::HighCut, std::min (settings.highCutHz, 0.45 * fs), fs, settings.matching));
-    }
+    setCuts();
     level.setTarget (dbToAmplitude (settings.levelDb));
     widthSmoothed.setTarget (std::clamp (settings.width, 0.0, 2.0));
     preDelaySamples.setTarget (std::clamp (settings.preDelayS, 0.0, kMaxPreDelayS) * fs);
@@ -671,25 +667,24 @@ void ConvolutionNode::reset() noexcept
     tailActive = tailGainTarget > 0.0;
 }
 
+void ConvolutionNode::setCuts() noexcept
+{
+    for (auto& f : lowCut)
+        f.set (designCut (CutType::LowCut, std::max (settings.lowCutHz, 10.0), fs, settings.matching), settings.lowCutHz > 20.5);
+    for (auto& f : highCut)
+        f.set (designCut (CutType::HighCut, std::min (settings.highCutHz, 0.45 * fs), fs, settings.matching), settings.highCutHz < 19999.0);
+}
+
 void ConvolutionNode::setSettings (const ConvolutionSettings& s) noexcept
 {
-    if (s.lowCutHz != settings.lowCutHz || s.matching != settings.matching)
-    {
-        lowCutOn = s.lowCutHz > 20.5;
-        for (auto& f : lowCut)
-            f.setCoefficients (designCut (CutType::LowCut, std::max (s.lowCutHz, 10.0), fs, s.matching));
-    }
-    if (s.highCutHz != settings.highCutHz || s.matching != settings.matching)
-    {
-        highCutOn = s.highCutHz < 19999.0;
-        for (auto& f : highCut)
-            f.setCoefficients (designCut (CutType::HighCut, std::min (s.highCutHz, 0.45 * fs), fs, s.matching));
-    }
+    const bool cutsChanged = s.lowCutHz != settings.lowCutHz || s.highCutHz != settings.highCutHz || s.matching != settings.matching;
     const bool tailChanged = s.tailDecayScale != settings.tailDecayScale || s.tailLevelDb != settings.tailLevelDb;
     settings = s;
     level.setTarget (dbToAmplitude (s.levelDb));
     widthSmoothed.setTarget (std::clamp (s.width, 0.0, 2.0));
     preDelaySamples.setTarget (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) * fs);
+    if (cutsChanged)
+        setCuts();
     if (tailChanged)
         applyTail();
 }
@@ -824,19 +819,14 @@ void ConvolutionNode::process (const double* inL, const double* inR, double* out
         }
     }
 
+    for (int c = 0; c < 2; ++c)
+    {
+        lowCut[c].process (y[c], n);
+        highCut[c].process (y[c], n);
+    }
     for (int i = 0; i < n; ++i)
     {
-        double yL = y[0][i], yR = y[1][i];
-        if (lowCutOn)
-        {
-            yL = lowCut[0].process (yL);
-            yR = lowCut[1].process (yR);
-        }
-        if (highCutOn)
-        {
-            yL = highCut[0].process (yL);
-            yR = highCut[1].process (yR);
-        }
+        const double yL = y[0][i], yR = y[1][i];
         const double w = widthSmoothed.next();
         const double mid = 0.5 * (yL + yR), side = 0.5 * (yL - yR) * w;
         const double g = level.next();

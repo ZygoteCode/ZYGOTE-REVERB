@@ -1,7 +1,7 @@
 #pragma once
 
 #include "DSP/Core/DelayLine.h"
-#include "DSP/Filters/Biquad.h"
+#include "DSP/Filters/FadingBiquad.h"
 
 namespace zygote::reverb
 {
@@ -24,6 +24,7 @@ public:
         fs = sampleRate;
         grain = grainSeconds * fs;
         line.prepare ((int) std::ceil (grain) + 64);
+        lowpass.prepare (fs);
         reset();
         setRatio (2.0);
         setCutoff (8000.0);
@@ -104,11 +105,11 @@ private:
     void updateFilter() noexcept
     {
         const double limit = 0.42 * fs / std::max (1.0, ratio);
-        lowpass.setCoefficients (designBiquad (FilterType::LowPass, std::clamp (cutoff, 200.0, limit), 0.70710678118654752440, 0.0, fs));
+        lowpass.set (designBiquad (FilterType::LowPass, std::clamp (cutoff, 200.0, limit), 0.70710678118654752440, 0.0, fs));
     }
 
     DelayLine<double> line;
-    Biquad lowpass;
+    FadingBiquad lowpass;
     double fs = 48000.0, grain = 3840.0, ratio = 2.0, increment = 0.0, phase = 0.0, scale = 1.0, cutoff = 8000.0;
     int heads = 2;
 };

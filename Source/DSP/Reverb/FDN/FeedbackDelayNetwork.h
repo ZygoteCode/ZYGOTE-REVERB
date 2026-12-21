@@ -176,6 +176,7 @@ public:
     [[nodiscard]] const FdnStructure& getStructure() const noexcept { return structure; }
 
     void setDecay (const DecaySpec& spec) noexcept;
+    /** The depth glides to its new value while the network runs. */
     void setModulation (double depthSamples, double rateHz) noexcept;
     void setMatrixType (FeedbackMatrixType type) noexcept { matrix = type; }
     void setFreeze (bool shouldFreeze) noexcept { freezeOn = shouldFreeze; }
@@ -183,6 +184,8 @@ public:
     /** While fully frozen, hold the delay modulation still (v0.3 "Freeze Modulation"). */
     void setFreezeModulation (bool hold) noexcept { holdModulation = hold; }
     void setShimmer (const ShimmerSettings& s) noexcept;
+    /** Restarts the modulators from `seed`: at once before the network runs, otherwise at the next
+        reset() (a restart would make the modulated reads jump). */
     void setSeed (std::uint64_t seed) noexcept;
 
     void process (double inL, double inR, double& outL, double& outR) noexcept
@@ -263,6 +266,7 @@ private:
     void assignLengths() noexcept;
     void updateGainVectors() noexcept;
     void updateHoldGains() noexcept;
+    void restartModulators() noexcept;
     void updateTaps() noexcept;
     void addTaps (double freezeBefore) noexcept;
     void designLine (int line) noexcept;
@@ -317,8 +321,9 @@ private:
     std::array<Lfo, kMaxLines> lfos;
     std::array<double, kMaxLines> modCurrent {}, modStep {};
     int modCounter = 0;
-    double modDepth = 0.0;
-    bool holdModulation = false;
+    double modDepth = 0.0, modDepthNow = 0.0;
+    std::uint64_t modSeed = 0;
+    bool reseed = false, holdModulation = false;
 
     // Freeze
     bool freezeOn = false;

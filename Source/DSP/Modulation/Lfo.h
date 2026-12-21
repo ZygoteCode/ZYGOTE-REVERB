@@ -120,6 +120,15 @@ public:
         counter = 0;
     }
 
+    /** Goes to the value of the present phase and shape at once instead of within one interval;
+        for owners that smooth the step themselves. */
+    void jump() noexcept
+    {
+        current = lfo.next();
+        step = 0.0;
+        counter = 0;
+    }
+
     double next() noexcept
     {
         if (counter == 0)

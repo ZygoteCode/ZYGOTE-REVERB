@@ -2,7 +2,7 @@
 
 #include "DSP/Convolution/ConvolutionNode.h"
 #include "DSP/Delay/DelayEngine.h"
-#include "DSP/Filters/Biquad.h"
+#include "DSP/Filters/FadingBiquad.h"
 #include "DSP/Delay/PingPongEngine.h"
 #include "DSP/Dynamics/SmartControls.h"
 #include "DSP/Eq/GraphicEq.h"
@@ -164,7 +164,7 @@ private:
     struct Chunk
     {
         alignas (32) double in[2][kChunk], dry[2][kChunk], feed[2][kChunk], wet[2][kChunk];
-        double guard[kChunk], duck[kChunk];
+        double guard[kChunk], duck[kChunk], duckMove[kChunk];
         double inputGain[kChunk], dryGain[kChunk], wetGain[kChunk], outputGain[kChunk], width[kChunk];
         double earlyLevel[kChunk], lateLevel[kChunk], preEarly[kChunk], preLate[kChunk];
     };
@@ -177,11 +177,18 @@ private:
     {
         return j == (int) Node::EarlyReflections || j == (int) Node::LateTail || j == (int) Node::Convolution;
     }
-    /** Ducking of the reverb nodes (target 1) or of the late field only (target 2). */
-    [[nodiscard]] bool isDucked (int j) const noexcept
+    /** Ducking of the whole wet bus (target 0, `j` = kWetOutput), of the reverb nodes (1) or of the
+        late field only (2). */
+    [[nodiscard]] static constexpr bool isDucked (int target, int j) noexcept
     {
-        const int target = current.smart.duckTarget;
-        return (target == 1 && isReverbNode (j)) || (target == 2 && (j == (int) Node::LateTail || j == (int) Node::Convolution));
+        return target == 0 ? j == kWetOutput
+                           : (target == 1 && isReverbNode (j)) || (target == 2 && (j == (int) Node::LateTail || j == (int) Node::Convolution));
+    }
+    /** Ducking gain of place j at sample i of the chunk (it moves in 20 ms when the target changes). */
+    [[nodiscard]] double duckGain (const Chunk& c, int j, int i) const noexcept
+    {
+        const bool was = isDucked (duckTargetBefore, j), is = isDucked (duckTarget, j);
+        return was && is ? c.duck[i] : 1.0 + (is ? c.duckMove[i] : was ? 1.0 - c.duckMove[i] : 0.0) * (c.duck[i] - 1.0);
     }
     void applyLate (const LateSettings& s, bool force) noexcept;
     void updateGainBounds() noexcept;
@@ -218,8 +225,9 @@ private:
 
     // Output stage
     OnePoleSmoother inputGain, dryGain, wetGain, outputGain, widthSmoothed, earlyLevel, lateLevel;
-    Biquad wetLowCut[2], wetHighCut[2];
-    bool wetLowCutOn = false, wetHighCutOn = false;
+    FadingBiquad wetLowCut[2], wetHighCut[2];
+    int duckTarget = 0, duckTargetBefore = 0;
+    double duckTargetFade = 1.0;
 
     // Cycle Guard and output protection
     double guardMinGain = 1.0; // of the current process() call

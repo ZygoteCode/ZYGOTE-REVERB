@@ -90,6 +90,7 @@ private:
         DelayLine<float> line;
         OnePoleTpt lowCut, highCut;
         AllpassDiffuser diffuser;
+        int diffuserDelays[4] {};
         double readA = 0.0, readB = 0.0, glideTarget = 0.0;
         double speed = 0.0; // Tape: movement of the read head, samples per sample
         ReverseChunks backwards;
@@ -111,7 +112,8 @@ private:
     double reverseMix = 0.0, reverseStep = 0.0;
     bool reversing = false;
     double freezeMix = 0.0, freezeStep = 0.0;
-    OnePoleSmoother feedbackGain, crossGain, duckGain;
+    OnePoleSmoother feedbackGain, crossGain, duckGain, wowDepth, flutterDepth, monoMix, driveAmount, driveMix;
+    std::array<OnePoleSmoother, 4> tapGain;
     ParametricEq fbEq;
     ParametricEqSettings cachedEq;
     double cachedLowCut = -1.0, cachedHighCut = -1.0, loopPeak = 1.0, fbLimit = 0.98;

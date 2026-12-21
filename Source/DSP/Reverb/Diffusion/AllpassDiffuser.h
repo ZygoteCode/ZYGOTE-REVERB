@@ -135,7 +135,7 @@ private:
         before = now;
         now = next;
         for (int i = before.count; i < now.count; ++i)
-            lines[(std::size_t) i].reset(); // a stage switched on starts empty
+            lines[(std::size_t) i].reset(); // a stage switched on starts empty, and its input fades in
         fade = 0;
     }
 
@@ -152,7 +152,7 @@ private:
             if (was && is)
                 delayed += f * (line.read (now.delay[i] - 1) - delayed);
             const double v = y + g * delayed;
-            line.push (v);
+            line.push (was ? v : f * v);
             const double out = delayed - g * v;
             y = (was && is) ? out : y + (is ? f : 1.0 - f) * (out - y);
         }

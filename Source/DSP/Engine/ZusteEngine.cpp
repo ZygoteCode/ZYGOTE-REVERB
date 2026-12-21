@@ -31,6 +31,8 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
         diffusionNode[c].prepare (fs, 0.08);
         preEarly[c].prepare ((int) std::ceil (kMaxPreDelayS * fs) + 4);
         preLate[c].prepare ((int) std::ceil ((kMaxPreDelayS + kMaxLateOffsetS) * fs) + 4);
+        wetLowCut[c].prepare (fs);
+        wetHighCut[c].prepare (fs);
     }
     delay.prepare (fs);
     pingPong.prepare (fs);
@@ -108,6 +110,8 @@ void ZusteEngine::reset() noexcept
     guardPower = 0.0;
     guardGain = 1.0;
     protectGain = 1.0;
+    duckTarget = duckTargetBefore = current.smart.duckTarget;
+    duckTargetFade = 1.0;
     for (int c = 0; c < 2; ++c)
     {
         wetLowCut[c].reset();
@@ -216,17 +220,11 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     if (force || s.early.dampingHz != current.early.dampingHz)
         early.setDampingHz (s.early.dampingHz);
     if (force || s.wetLowCutHz != current.wetLowCutHz || s.matching != current.matching)
-    {
-        wetLowCutOn = s.wetLowCutHz > 20.5;
         for (auto& f : wetLowCut)
-            f.setCoefficients (designCut (CutType::LowCut, s.wetLowCutHz, fs, s.matching));
-    }
+            f.set (designCut (CutType::LowCut, s.wetLowCutHz, fs, s.matching), s.wetLowCutHz > 20.5);
     if (force || s.wetHighCutHz != current.wetHighCutHz || s.matching != current.matching)
-    {
-        wetHighCutOn = s.wetHighCutHz < 19999.0;
         for (auto& f : wetHighCut)
-            f.setCoefficients (designCut (CutType::HighCut, s.wetHighCutHz, fs, s.matching));
-    }
+            f.set (designCut (CutType::HighCut, s.wetHighCutHz, fs, s.matching), s.wetHighCutHz < 19999.0);
 
     delay.setSettings (s.delay);
     pingPong.setSettings (s.pingPong);
@@ -384,12 +382,12 @@ void ZusteEngine::runGraphInBlocks (Chunk& c, int n) noexcept
                     kernels.addScaled (u, y[i][ch], sendNow[i][j], n);
         }
         processNode (j, c, 0, n, y[j][0], y[j][1]);
-        const bool ducked = isDucked (j);
+        const bool ducked = isDucked (duckTarget, j) || isDucked (duckTargetBefore, j);
         for (int ch = 0; ch < 2; ++ch)
         {
             if (ducked)
                 for (int i = 0; i < n; ++i)
-                    y[j][ch][i] *= c.duck[i];
+                    y[j][ch][i] *= duckGain (c, j, i);
             if (sendNow[j][kWetOutput] != 0.0)
                 kernels.addScaled (c.wet[ch], y[j][ch], sendNow[j][kWetOutput], n);
             yPrev[j][ch] = y[j][ch][n - 1];
@@ -462,7 +460,7 @@ void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
             for (int ch = 0; ch < 2; ++ch)
                 u[ch] += guardGain * back[ch];
             processNode (j, c, n, 1, &u[0], &u[1]);
-            const double g = nodeGain[j] * (isDucked (j) ? c.duck[n] : 1.0);
+            const double g = nodeGain[j] * duckGain (c, j, n);
             y[j][0] = g * u[0];
             y[j][1] = g * u[1];
             if (inCycle[(std::size_t) j])
@@ -541,12 +539,20 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
                 smart.deEss (c.feed[0][i], c.feed[1][i]);
         for (int i = 0; i < n; ++i)
             c.guard[i] = smart.guardActive() ? smart.guardGain (c.dry[0][i], c.dry[1][i]) : 1.0;
+        if (duckTargetFade >= 1.0) // the ducking moves to another place of the graph
+        {
+            duckTargetBefore = duckTarget;
+            duckTarget = current.smart.duckTarget;
+            duckTargetFade = duckTarget != duckTargetBefore ? 0.0 : 1.0;
+        }
         for (int i = 0; i < n; ++i)
         {
             const int k = offset + i;
             c.duck[i] = ! smart.duckActive() ? 1.0
                         : useSidechain       ? smart.duckGain (sanitise ((double) sidechainL[k]), sanitise ((double) (sidechainR != nullptr ? sidechainR[k] : sidechainL[k])))
                                              : smart.duckGain (c.in[0][i], c.in[1][i]);
+            duckTargetFade = std::min (1.0, duckTargetFade + nodeStep);
+            c.duckMove[i] = smoothStep (duckTargetFade);
         }
 
         // 2. The graph of the eight nodes.
@@ -558,19 +564,15 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
         // 3. Wet bus: cuts, self-keyed dynamic cuts, output EQs, ducking, width, level.
         for (int ch = 0; ch < 2; ++ch)
         {
-            if (wetLowCutOn)
-                for (int i = 0; i < n; ++i)
-                    c.wet[ch][i] = wetLowCut[ch].process (c.wet[ch][i]);
-            if (wetHighCutOn)
-                for (int i = 0; i < n; ++i)
-                    c.wet[ch][i] = wetHighCut[ch].process (c.wet[ch][i]);
+            wetLowCut[ch].process (c.wet[ch], n);
+            wetHighCut[ch].process (c.wet[ch], n);
         }
         if (smart.wetActive())
             for (int i = 0; i < n; ++i)
                 smart.processWet (c.wet[0][i], c.wet[1][i]);
         geqOutput.process (c.wet[0], c.wet[1], n);
         eqOutput.process (c.wet[0], c.wet[1], n);
-        const bool duckWet = current.smart.duckTarget == 0;
+        const bool duckWet = duckTarget == 0 || duckTargetBefore == 0;
 
         // 4. Mix with the dry signal, output protection, meters.
         for (int i = 0; i < n; ++i)
@@ -578,8 +580,9 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             double wL = c.wet[0][i], wR = c.wet[1][i];
             if (duckWet)
             {
-                wL *= c.duck[i];
-                wR *= c.duck[i];
+                const double g = duckGain (c, kWetOutput, i);
+                wL *= g;
+                wR *= g;
             }
             const double mid = 0.5 * (wL + wR), side = 0.5 * (wL - wR) * c.width[i];
             wL = c.wetGain[i] * (mid + side);

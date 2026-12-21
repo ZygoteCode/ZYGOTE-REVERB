@@ -168,12 +168,21 @@ TEST_CASE ("Block versions of the diffuser and of the reflections equal the samp
         auto y = x;
         for (int i = 0; i < 3000;)
         {
+            if (rng.nextUniform() < 0.05) // new delays, stages and coefficient: 20 ms crossfades
+            {
+                const int stages = rng.nextInt (6);
+                const double g = 0.8 * rng.nextUniform();
+                for (int& d : delays)
+                    d = 1 + rng.nextInt (trial < 3 ? 40 : 700);
+                a.configure (delays, stages, g);
+                b.configure (delays, stages, g);
+            }
             const int n = std::min (3000 - i, 1 + rng.nextInt (64));
             a.process (y.data() + i, n);
+            for (int k = i; k < i + n; ++k)
+                REQUIRE (b.process (x[(std::size_t) k]) == y[(std::size_t) k]);
             i += n;
         }
-        for (std::size_t i = 0; i < x.size(); ++i)
-            REQUIRE (b.process (x[i]) == y[i]);
     }
 
     RoomGeometry room;

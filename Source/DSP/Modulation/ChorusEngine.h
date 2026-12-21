@@ -23,6 +23,8 @@ struct ChorusSettings
     // Modulation EQ (v0.3): depth below the crossover, as a fraction of the depth above it.
     double lowDepth = 1.0;       // 0 .. 1
     double crossoverHz = 300.0;
+
+    [[nodiscard]] bool operator== (const ChorusSettings&) const = default;
 };
 
 /** Multi-voice chorus (docs/MODULATION.md section 5). Voice v (0 .. V-1):
@@ -39,7 +41,10 @@ struct ChorusSettings
     voice count. (Feeding back the panned output instead would be unsafe: with 8 voices the
     panned sum reaches sum_v cos(.) / sqrt(8) ~ 2 at low frequencies, i.e. a loop gain of 1.4 at
     fb = 0.7 — found by the gain-bound analysis of the routing graph, docs/ROUTING.md.)
-    Wet output only. */
+    Wet output only.
+    Changes while running never make a read jump: every voice keeps the delay it had, and the
+    distance to its new delay (whatever moved: delay, spread, shape, randomness, phases) dies out
+    with a time constant of 50 ms. Voices and pans fade with 20 ms. */
 class ChorusEngine
 {
 public:
@@ -55,12 +60,20 @@ private:
     {
         ControlRateLfo lfo, random;
         double centre = 0.0;
-        double panL = 0.7071, panR = 0.7071;
         int source = 0;
+        double left = 0.0, right = 0.0, share = 0.0;                   // output gains, part of the feedback average
+        double leftTarget = 0.0, rightTarget = 0.0, shareTarget = 0.0;
+        double tau = 0.0, tauLow = 0.0;                                // delays of the last sample
+        double lag = 0.0, lagLow = 0.0;                                // distance to where they should be
     };
 
+    void settle() noexcept;
+
     double fs = 48000.0;
-    ChorusSettings settings;
+    ChorusSettings settings, requested;
+    bool configured = false, running = false, rejoin = false;
+    int voicesRunning = 0, moving = 0; // samples until every fade has ended
+    double aLag = 0.0, aGain = 0.0;
     DelayLine<double> lineL, lineR;       // band above the modulation crossover (all of it at low depth 100 %)
     DelayLine<double> lowL, lowR;         // band below the crossover
     SvfState splitLoL[2], splitLoR[2], splitHiL[2], splitHiR[2]; // Linkwitz-Riley 4th order (two stages each)

@@ -166,7 +166,7 @@ struct ReferenceNetwork
 //==================================================================================================
 TEST_CASE ("Vector kernels give the same samples on every instruction set", "[fdn][simd]")
 {
-    const auto* avx2 = fdnKernelsAvx2();
+    const auto* avx2 = cpuHasAvx2() ? fdnKernelsAvx2() : nullptr;
     if (avx2 == nullptr)
     {
         WARN ("no AVX2 on this machine: only the baseline kernels ran");

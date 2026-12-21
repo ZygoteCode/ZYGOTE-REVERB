@@ -27,6 +27,8 @@ struct FlangerSettings
     // classic comb; 0 = the bass passes unflanged while the band above is flanged).
     double lowDepth = 1.0;       // 0 .. 1
     double crossoverHz = 300.0;
+
+    [[nodiscard]] bool operator== (const FlangerSettings&) const = default;
 };
 
 /** Flanger (docs/MODULATION.md section 6): a comb filter whose delay is swept.
@@ -59,10 +61,15 @@ private:
     double fbHigh[2] {};
     SvfState splitLo[2][2], splitHi[2][2]; // [channel][stage], Linkwitz-Riley 4th order
     SvfCoefficients splitLp, splitHp;
-    double lowDepth = 1.0;
+    bool splitting = false;      // the modulation EQ runs
     ControlRateLfo lfo[2];
     double fbState[2] {};
-    OnePoleSmoother manual, depth, feedback, mix;
+    OnePoleSmoother manual, depth, feedback, mix, throughZero, lowDepth;
+    // A new shape or stereo phase moves the sweep: each channel keeps its place and the distance to
+    // the new one dies out.
+    FlangerSettings requested;
+    bool configured = false, running = false, rejoin = false;
+    double sweep[2] {}, lag[2] {}, aLag = 0.0;
 };
 
 } // namespace zygote::reverb

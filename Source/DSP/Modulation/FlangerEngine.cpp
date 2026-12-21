@@ -11,9 +11,11 @@ void FlangerEngine::prepare (double sampleRate)
         high[c].prepare ((int) std::ceil (0.025 * fs) + 8);
         lfo[c].prepare (fs);
     }
-    for (OnePoleSmoother* s : { &manual, &depth, &feedback, &mix })
+    for (OnePoleSmoother* s : { &manual, &depth, &feedback, &mix, &throughZero, &lowDepth })
         s->setTimeConstant (0.030, fs);
-    setSettings (settings);
+    aLag = onePoleCoefficient (0.050, fs);
+    configured = false;
+    setSettings (requested);
     reset();
 }
 
@@ -33,42 +35,60 @@ void FlangerEngine::reset() noexcept
     }
     lfo[0].reset (0.0);
     lfo[1].reset (settings.stereoPhase);
-    for (OnePoleSmoother* s : { &manual, &depth, &feedback, &mix })
+    for (OnePoleSmoother* s : { &manual, &depth, &feedback, &mix, &throughZero, &lowDepth })
         s->snapToTarget();
+    lag[0] = lag[1] = 0.0;
+    running = rejoin = splitting = false;
 }
 
 void FlangerEngine::setSettings (const FlangerSettings& in) noexcept
 {
-    const double previousPhase = settings.stereoPhase;
-    settings = in;
+    if (configured && in == requested)
+        return;
+    const bool newSweep = ! configured || in.shape != requested.shape || in.stereoPhase != requested.stereoPhase;
+    configured = true;
+    requested = settings = in;
     for (int c = 0; c < 2; ++c)
     {
         lfo[c].setShape (in.shape);
         lfo[c].setRate (std::clamp (in.rateHz, 0.0, 20.0));
     }
-    if (in.stereoPhase != previousPhase)
+    if (newSweep)
+    {
         lfo[1].setPhase (lfo[0].getPhase() + in.stereoPhase);
+        lfo[0].jump();
+        lfo[1].jump();
+        rejoin = running;
+    }
+    throughZero.setTarget (in.mode == FlangerMode::ThroughZero ? 1.0 : 0.0);
     manual.setTarget (std::clamp (in.manualMs, 0.1, 10.0) * 1.0e-3 * fs);
     depth.setTarget (clamp01 (in.depth));
     feedback.setTarget (std::clamp (in.feedback, -0.95, 0.95));
     mix.setTarget (std::clamp (in.mix, -1.0, 1.0));
     splitLp = svfLowPass (std::clamp (in.crossoverHz, 20.0, 0.45 * fs), 0.70710678118654752440, fs);
     splitHp = svfHighPass (std::clamp (in.crossoverHz, 20.0, 0.45 * fs), 0.70710678118654752440, fs);
-    lowDepth = clamp01 (in.lowDepth);
+    lowDepth.setTarget (in.lowDepth >= 0.999 ? 1.0 : clamp01 (in.lowDepth));
 }
 
 double FlangerEngine::processChannel (int c, double x, double lfoValue) noexcept
 {
+    if (rejoin)
+        lag[c] = sweep[c] - lfoValue;
+    else if (lag[c] != 0.0)
+        lag[c] = std::abs (lag[c]) < 1.0e-7 ? 0.0 : aLag * lag[c];
+    sweep[c] = lfoValue + lag[c];
     const double d0 = manual.value();
-    const double tau = std::max (1.0, d0 * (1.0 + depth.value() * lfoValue));
-    const double d0r = std::max (1.0, d0);
-    // Full-band flanger: feedback from the swept path into the delay line.
+    const double tau = std::max (1.0, d0 * (1.0 + depth.value() * sweep[c]));
+    const double d0r = std::max (1.0, d0), zero = throughZero.value();
+    // Full-band flanger: feedback from the swept path into the delay line. The reference is the input
+    // itself, or for through-zero flanging the input delayed by D0.
     line[c].push (x + feedback.value() * fbState[c]);
     const double swept = line[c].readHermite (tau);
     fbState[c] = swept;
-    const double reference = (settings.mode == FlangerMode::ThroughZero) ? line[c].readHermite (d0r) : x;
+    const double reference = zero > 0.0 ? x + zero * (line[c].readHermite (d0r) - x) : x;
     const double full = reference + mix.value() * swept;
-    if (lowDepth >= 0.999)
+    const double low = lowDepth.value();
+    if (low == 1.0)
         return full; // exactly the classic comb
     // Modulation EQ: the band below the crossover passes unflanged, the band above it is flanged on
     // its own (same delays and feedback); blended with the full-band flanger by the low depth. A
@@ -78,19 +98,36 @@ double FlangerEngine::processChannel (int c, double x, double lfoValue) noexcept
     high[c].push (hi + feedback.value() * fbHigh[c]);
     const double sweptHigh = high[c].readHermite (tau);
     fbHigh[c] = sweptHigh;
-    const double referenceHigh = (settings.mode == FlangerMode::ThroughZero) ? high[c].readHermite (d0r) : hi;
+    const double referenceHigh = zero > 0.0 ? hi + zero * (high[c].readHermite (d0r) - hi) : hi;
     const double split = lo + referenceHigh + mix.value() * sweptHigh;
-    return lowDepth * full + (1.0 - lowDepth) * split;
+    return low * full + (1.0 - low) * split;
 }
 
 void FlangerEngine::process (double inL, double inR, double& outL, double& outR) noexcept
 {
+    running = true;
     manual.next();
     depth.next();
     feedback.next();
     mix.next();
+    throughZero.next();
+    lowDepth.next();
+    const bool split = lowDepth.value() != 1.0;
+    if (split && ! splitting) // it was idle: start from silence, at no weight
+        for (int c = 0; c < 2; ++c)
+        {
+            high[c].reset();
+            fbHigh[c] = 0.0;
+            for (int k = 0; k < 2; ++k)
+            {
+                splitLo[c][k].reset();
+                splitHi[c][k].reset();
+            }
+        }
+    splitting = split;
     outL = processChannel (0, inL, lfo[0].next());
     outR = processChannel (1, inR, lfo[1].next());
+    rejoin = false;
 }
 
 } // namespace zygote::reverb

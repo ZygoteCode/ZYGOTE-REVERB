@@ -30,10 +30,8 @@ void DelayEngine::prepare (double sampleRate)
         k.line.prepare ((int) std::ceil (kMaxTimeS * fs) + 64);
         k.backwards.prepare (fs, kMaxTimeS);
         k.diffuser.prepare (fs, 0.02);
-        int delays[4];
         for (int s = 0; s < 4; ++s)
-            delays[s] = std::max (1, (int) std::lround (kDiffuserMs10[c][s] * 1.0e-4 * fs));
-        k.diffuser.setDelays (delays, 4);
+            k.diffuserDelays[s] = std::max (1, (int) std::lround (kDiffuserMs10[c][s] * 1.0e-4 * fs));
     }
     wow.prepare (fs);
     wow.setShape (LfoShape::SmoothRandom);
@@ -44,8 +42,12 @@ void DelayEngine::prepare (double sampleRate)
     freezeStep = 1.0 / (kFreezeFadeS * fs);
     reverseStep = 1.0 / (kReverseFadeS * fs);
     aTape = onePoleCoefficient (kTapeInertiaS, fs);
-    for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &duckGain })
+    for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &duckGain, &monoMix, &driveAmount, &driveMix })
         s->setTimeConstant (0.020, fs);
+    for (auto& g : tapGain)
+        g.setTimeConstant (0.020, fs);
+    wowDepth.setTimeConstant (0.050, fs);
+    flutterDepth.setTimeConstant (0.050, fs);
     setSettings (settings);
     reset();
 }
@@ -77,8 +79,10 @@ void DelayEngine::reset() noexcept
     reversing = settings.reverse;
     xfade = 1.0;
     freezeMix = settings.freeze ? 1.0 : 0.0;
-    feedbackGain.snapToTarget();
-    crossGain.snapToTarget();
+    for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &wowDepth, &flutterDepth, &monoMix, &driveAmount, &driveMix })
+        s->snapToTarget();
+    for (auto& g : tapGain)
+        g.snapToTarget();
     duckGain.snap (1.0);
     duckDetector.reset();
     wow.reset();
@@ -107,8 +111,18 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
     {
         k.lowCut.setCutoff (std::clamp (s.lowCutHz, 10.0, 2000.0), fs);
         k.highCut.setCutoff (std::clamp (s.highCutHz, 500.0, 0.45 * fs), fs);
-        k.diffuser.setCoefficient (settings.diffusion);
+        // Without diffusion the allpasses blend out completely (at g = 0 they would still delay).
+        const bool diffuse = settings.diffusion > 0.0;
+        k.diffuser.configure (k.diffuserDelays, diffuse ? 4 : 0, settings.diffusion);
     }
+    wowDepth.setTarget (1.0e-3 * fs * s.wowDepthMs);
+    flutterDepth.setTarget (1.0e-3 * fs * s.flutterDepthMs);
+    monoMix.setTarget (s.mode == DelayMode::Mono ? 1.0 : 0.0);
+    driveMix.setTarget (settings.drive > 0.0 ? 1.0 : 0.0);
+    if (settings.drive > 0.0) // switched off, the saturation blends out at the drive it had
+        driveAmount.setTarget (settings.drive);
+    for (std::size_t t = 0; t < tapGain.size(); ++t)
+        tapGain[t].setTarget (s.mode == DelayMode::MultiTap ? std::max (s.tapLevel[t], 0.0) : 0.0);
     wow.setRate (std::clamp (s.wowRateHz, 0.05, 5.0));
     flutter.setRate (std::clamp (s.flutterRateHz, 2.0, 30.0));
     duckDetector.setTimes (std::max (s.duckAttackS, 0.0005), std::max (s.duckReleaseS, 0.005), fs);
@@ -153,8 +167,6 @@ void DelayEngine::startCrossfade (double seconds) noexcept
 
 double DelayEngine::saturate (double x, double drive) noexcept
 {
-    if (drive <= 0.0)
-        return x;
     const double k = 1.0 + 4.0 * drive; // tanh(k x) / k: unit slope at 0, slope <= 1 everywhere
     return std::tanh (k * x) / k;
 }
@@ -197,7 +209,7 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     else if (freezeMix > freezeTarget)
         freezeMix = std::max (freezeTarget, freezeMix - freezeStep);
 
-    const double modulation = 1.0e-3 * fs * (settings.wowDepthMs * wow.next() + settings.flutterDepthMs * flutter.next());
+    const double modulation = wowDepth.next() * wow.next() + flutterDepth.next() * flutter.next();
     const double rL = readChannel (ch[0], modulation);
     const double rR = readChannel (ch[1], modulation);
 
@@ -215,12 +227,12 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
 
     // Multi-tap outputs (read-only taps, they do not feed back).
     double tapsL = 0.0, tapsR = 0.0;
-    if (settings.mode == DelayMode::MultiTap)
     {
         const double maxRead = (double) ch[0].line.getMaxDelay() - 3.0;
         for (std::size_t t = 0; t < 4; ++t)
         {
-            if (settings.tapLevel[t] <= 0.0)
+            const double level = tapGain[t].next();
+            if (level <= 0.0)
                 continue;
             const double posA = std::clamp (settings.tapTime[t] * ch[0].readA, 1.0, maxRead);
             double v = 0.5 * (ch[0].line.readHermite (posA) + ch[1].line.readHermite (posA));
@@ -232,8 +244,8 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
             }
             const double pan = std::clamp (settings.tapPan[t], -1.0, 1.0);
             const double angle = 0.25 * kPi * (pan + 1.0); // constant-power pan law
-            tapsL += settings.tapLevel[t] * std::cos (angle) * v;
-            tapsR += settings.tapLevel[t] * std::sin (angle) * v;
+            tapsL += level * std::cos (angle) * v;
+            tapsR += level * std::sin (angle) * v;
         }
     }
     if (xfade < 1.0)
@@ -250,22 +262,21 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     for (int c = 0; c < 2; ++c)
     {
         auto& k = ch[(std::size_t) c];
-        double x = (settings.diffusion > 0.0) ? k.diffuser.process (reads[c]) : reads[c];
-        x = k.highCut.process (x);
+        const double x = k.highCut.process (k.diffuser.process (reads[c]));
         v[c] = x - k.lowCut.process (x);
     }
     fbEq.process (v[0], v[1]);
+    const double drive = driveAmount.next(), driven = driveMix.next();
     for (int c = 0; c < 2; ++c)
     {
-        const double sat = saturate (v[c], settings.drive);
+        const double sat = driven > 0.0 ? v[c] + driven * (saturate (v[c], drive) - v[c]) : v[c];
         fbOut[c] = sat + freezeMix * (reads[c] - sat);
     }
     const double fb = feedbackGain.next() * (1.0 - freezeMix) + kFreezeGain * freezeMix;
     const double kx = crossGain.next();
     const double inGain = 1.0 - freezeMix;
-    double xL = inL, xR = inR;
-    if (settings.mode == DelayMode::Mono)
-        xL = xR = 0.5 * (inL + inR);
+    const double toMono = monoMix.next(), mono = 0.5 * (inL + inR);
+    const double xL = (1.0 - toMono) * inL + toMono * mono, xR = (1.0 - toMono) * inR + toMono * mono;
     const double w[2] = { inGain * xL + fb * ((1.0 - kx) * fbOut[0] + kx * fbOut[1]),
                           inGain * xR + fb * ((1.0 - kx) * fbOut[1] + kx * fbOut[0]) };
     ch[0].line.push (w[0]);

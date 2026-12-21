@@ -19,8 +19,25 @@ void ChorusEngine::prepare (double sampleRate)
     }
     depthSmoothed.setTimeConstant (0.050, fs);
     feedbackSmoothed.setTimeConstant (0.050, fs);
-    setSettings (settings);
+    aLag = onePoleCoefficient (0.050, fs);
+    aGain = onePoleCoefficient (0.020, fs);
+    configured = false;
+    setSettings (requested);
     reset();
+}
+
+void ChorusEngine::settle() noexcept
+{
+    moving = 0;
+    rejoin = false;
+    voicesRunning = settings.voices;
+    for (auto& v : voices)
+    {
+        v.left = v.leftTarget;
+        v.right = v.rightTarget;
+        v.share = v.shareTarget;
+        v.lag = v.lagLow = 0.0;
+    }
 }
 
 void ChorusEngine::reset() noexcept
@@ -40,20 +57,31 @@ void ChorusEngine::reset() noexcept
     }
     depthSmoothed.snapToTarget();
     feedbackSmoothed.snapToTarget();
+    running = false;
+    settle();
 }
 
 void ChorusEngine::setSettings (const ChorusSettings& in) noexcept
 {
+    if (configured && in == requested)
+        return;
+    const bool newShape = ! configured || in.shape != requested.shape;
     const int previousVoices = settings.voices;
-    settings = in;
+    configured = true;
+    requested = settings = in;
     settings.voices = std::clamp (in.voices, 1, kMaxVoices);
     settings.feedback = std::clamp (in.feedback, -0.7, 0.7);
     settings.randomness = clamp01 (in.randomness);
     const int V = settings.voices;
-    const double maxCentreMs = 70.0 - std::max (in.depthMs, 0.0);
-    for (int v = 0; v < V; ++v)
+    const double maxCentreMs = 70.0 - std::max (in.depthMs, 0.0), norm = 1.0 / std::sqrt ((double) V);
+    for (int v = 0; v < kMaxVoices; ++v)
     {
         auto& voice = voices[(std::size_t) v];
+        if (v >= V) // fades out where it is
+        {
+            voice.leftTarget = voice.rightTarget = voice.shareTarget = 0.0;
+            continue;
+        }
         const double pos = (V > 1) ? (double) v / (V - 1) - 0.5 : 0.0;
         voice.centre = std::clamp (in.delayMs + in.spreadMs * pos, 1.0, maxCentreMs) * 1.0e-3 * fs;
         voice.lfo.setShape (in.shape);
@@ -62,10 +90,13 @@ void ChorusEngine::setSettings (const ChorusSettings& in) noexcept
         voice.source = v % 2;
         const double p = (V > 1) ? (2.0 * v / (V - 1) - 1.0) * clamp01 (in.stereoSpread) : 0.0;
         const double angle = 0.25 * kPi * (p + 1.0);
-        voice.panL = std::cos (angle);
-        voice.panR = std::sin (angle);
+        voice.leftTarget = norm * std::cos (angle);
+        voice.rightTarget = norm * std::sin (angle);
+        voice.shareTarget = 1.0 / V;
         if (V != previousVoices)
             voice.lfo.setPhase ((double) v / V); // keep the phases evenly spread
+        if (V != previousVoices || newShape)
+            voice.lfo.jump();
     }
     depthSmoothed.setTarget (std::clamp (in.depthMs, 0.0, 20.0) * 1.0e-3 * fs);
     feedbackSmoothed.setTarget (settings.feedback);
@@ -74,10 +105,21 @@ void ChorusEngine::setSettings (const ChorusSettings& in) noexcept
     splitLp = svfLowPass (std::clamp (in.crossoverHz, 20.0, 0.45 * fs), 0.70710678118654752440, fs);
     splitHp = svfHighPass (std::clamp (in.crossoverHz, 20.0, 0.45 * fs), 0.70710678118654752440, fs);
     lowDepth = clamp01 (in.lowDepth);
+    if (running)
+    {
+        voicesRunning = std::max (voicesRunning, V);
+        moving = (int) (0.8 * fs); // 16 time constants
+        rejoin = true;
+    }
+    else
+    {
+        settle();
+    }
 }
 
 void ChorusEngine::process (double inL, double inR, double& outL, double& outR) noexcept
 {
+    running = true;
     const double fb = feedbackSmoothed.next();
     const double wL = inL + fb * fbSignal, wR = inR + fb * fbSignal;
     lowL.push (splitLoL[1].process (splitLp, splitLoL[0].process (splitLp, wL)));
@@ -87,23 +129,44 @@ void ChorusEngine::process (double inL, double inR, double& outL, double& outR) 
 
     const double depth = depthSmoothed.next();
     const double rho = settings.randomness;
-    const int V = settings.voices;
-    const double norm = 1.0 / std::sqrt ((double) V);
-    double l = 0.0, r = 0.0, sum = 0.0;
-    for (int v = 0; v < V; ++v)
+    double l = 0.0, r = 0.0, average = 0.0;
+    for (int v = 0; v < voicesRunning; ++v)
     {
         auto& voice = voices[(std::size_t) v];
         const double m = (1.0 - rho) * voice.lfo.next() + rho * voice.random.next();
-        const double tau = std::max (1.0, voice.centre + depth * m);
-        const double tauLow = std::max (1.0, voice.centre + lowDepth * depth * m);
-        const double y = (voice.source == 0 ? lineL : lineR).readHermite (tau) + (voice.source == 0 ? lowL : lowR).readHermite (tauLow);
-        l += voice.panL * y;
-        r += voice.panR * y;
-        sum += y;
+        double tau = voice.centre + depth * m, tauLow = voice.centre + lowDepth * depth * m;
+        if (moving > 0)
+        {
+            if (rejoin && voice.share > 0.0)
+            {
+                voice.lag = voice.tau - tau;
+                voice.lagLow = voice.tauLow - tauLow;
+            }
+            else
+            {
+                voice.lag = rejoin ? 0.0 : aLag * voice.lag;
+                voice.lagLow = rejoin ? 0.0 : aLag * voice.lagLow;
+            }
+            tau += voice.lag;
+            tauLow += voice.lagLow;
+            voice.left = voice.leftTarget + aGain * (voice.left - voice.leftTarget);
+            voice.right = voice.rightTarget + aGain * (voice.right - voice.rightTarget);
+            voice.share = voice.shareTarget + aGain * (voice.share - voice.shareTarget);
+        }
+        voice.tau = tau;
+        voice.tauLow = tauLow;
+        const double y = (voice.source == 0 ? lineL : lineR).readHermite (std::max (1.0, tau))
+                         + (voice.source == 0 ? lowL : lowR).readHermite (std::max (1.0, tauLow));
+        l += voice.left * y;
+        r += voice.right * y;
+        average += voice.share * y; // the shares add up to 1 at every moment
     }
-    outL = norm * l;
-    outR = norm * r;
-    fbSignal = sum / V;
+    rejoin = false;
+    if (moving > 0 && --moving == 0)
+        settle();
+    outL = l;
+    outR = r;
+    fbSignal = average;
 }
 
 } // namespace zygote::reverb

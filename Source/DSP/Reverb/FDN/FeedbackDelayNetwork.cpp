@@ -149,6 +149,9 @@ void FeedbackDelayNetwork::reset() noexcept
     position = 0;
     writeIndex = 0;
     running = false;
+    modDepthNow = modDepth;
+    if (reseed)
+        restartModulators();
     updateGainVectors(); // no lines left to drain, gains at their targets
     lengthFade = 1.0;
     tapFade = 1.0;
@@ -183,7 +186,16 @@ void FeedbackDelayNetwork::reset() noexcept
 
 void FeedbackDelayNetwork::setSeed (std::uint64_t seed) noexcept
 {
-    Random r (seed);
+    reseed = running && seed != modSeed;
+    modSeed = seed;
+    if (! running)
+        restartModulators();
+}
+
+void FeedbackDelayNetwork::restartModulators() noexcept
+{
+    reseed = false;
+    Random r (modSeed);
     for (std::size_t i = 0; i < lfos.size(); ++i)
     {
         lfos[i].setSeed (r.nextUInt() | ((std::uint64_t) r.nextUInt() << 32));
@@ -223,7 +235,7 @@ void FeedbackDelayNetwork::setNumLines (int n) noexcept
         for (int i = p; i < std::max (activeLines, numLines); ++i)
             longest = std::max (longest, lines[(std::size_t) i].length);
         if (p < numLines)
-            drain = (int) (longest + modDepth) + 3 * kB + FdnBlock::kTaps + (int) (2.0 * kStructureFadeS * fs); // two fades: one may be pending
+            drain = (int) (longest + std::max (modDepth, modDepthNow)) + 3 * kB + FdnBlock::kTaps + (int) (2.0 * kStructureFadeS * fs); // two fades: one may be pending
         activeLines = std::max (activeLines, p);
     }
     else
@@ -398,6 +410,8 @@ void FeedbackDelayNetwork::updateGainVectors() noexcept
 void FeedbackDelayNetwork::setModulation (double depthSamples, double rateHz) noexcept
 {
     modDepth = std::clamp (depthSamples, 0.0, 200.0);
+    if (! running)
+        modDepthNow = modDepth;
     Random spread (0x6D0Du);
     for (auto& l : lfos)
         l.setRate (rateHz * (0.8 + 0.4 * spread.nextUniform())); // decorrelated rates
@@ -521,7 +535,7 @@ void FeedbackDelayNetwork::addTaps (double freezeBefore) noexcept
 bool FeedbackDelayNetwork::isSilent (const Line& l) const noexcept
 {
     // Switched on recently: what the reads reach was written before that.
-    return l.age < (int) (std::max (l.length, l.previousLength) + modDepth) + 2 * kB + FdnBlock::kTaps;
+    return l.age < (int) (std::max (l.length, l.previousLength) + std::max (modDepth, modDepthNow)) + 2 * kB + FdnBlock::kTaps;
 }
 
 void FeedbackDelayNetwork::beginBlock() noexcept
@@ -572,7 +586,11 @@ void FeedbackDelayNetwork::beginBlock() noexcept
     }
 
     // Read positions: length + smooth random modulation (control-rate targets, linear in between).
-    const bool still = modDepth <= 0.0 || (holdModulation && freezeMix >= 1.0);
+    const double depthBefore = modDepthNow;
+    modDepthNow += kB * lengthFadeStep * (modDepth - modDepthNow);
+    if (std::abs (modDepth - modDepthNow) < 1.0e-6)
+        modDepthNow = modDepth;
+    const bool still = (modDepthNow <= 0.0 && depthBefore <= 0.0) || (holdModulation && freezeMix >= 1.0);
     const double lo = kMinDelay - 2.0, hi = (double) maxDelaySamples - 4.0;
     b.crossfading = lengthFade < 1.0;
     for (int s = 0; s < kB; ++s)
@@ -589,13 +607,14 @@ void FeedbackDelayNetwork::beginBlock() noexcept
             for (int i = 0; i < n; ++i)
                 modCurrent[(std::size_t) i] += modStep[(std::size_t) i];
         }
+        const double depth = depthBefore + (modDepthNow - depthBefore) * (s + 1) / kB;
         double* p = b.position[s];
         if (b.crossfading)
         {
             double* q = b.positionB[s];
             for (int i = 0; i < n; ++i)
             {
-                const double offset = modDepth * modCurrent[(std::size_t) i];
+                const double offset = depth * modCurrent[(std::size_t) i];
                 p[i] = std::clamp (lines[(std::size_t) i].previousLength + offset, lo, hi);
                 q[i] = std::clamp (lines[(std::size_t) i].length + offset, lo, hi);
             }
@@ -605,7 +624,7 @@ void FeedbackDelayNetwork::beginBlock() noexcept
         else
         {
             for (int i = 0; i < n; ++i)
-                p[i] = std::clamp (lines[(std::size_t) i].length + modDepth * modCurrent[(std::size_t) i], lo, hi);
+                p[i] = std::clamp (lines[(std::size_t) i].length + depth * modCurrent[(std::size_t) i], lo, hi);
         }
     }
 

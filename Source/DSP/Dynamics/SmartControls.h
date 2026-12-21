@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Core/Smoothing.h"
 #include "DSP/Dynamics/EnvelopeFollower.h"
 #include "DSP/Eq/EqBand.h"
 
@@ -72,9 +73,10 @@ public:
     /** Dynamic cuts on the wet bus in place. */
     void processWet (double& l, double& r) noexcept;
 
-    [[nodiscard]] bool guardActive() const noexcept { return settings.guardDb > 0.0; }
-    [[nodiscard]] bool deEssActive() const noexcept { return settings.deEssDb > 0.0; }
-    [[nodiscard]] bool duckActive() const noexcept { return settings.duckRangeDb > 0.0; }
+    // A stage that is switched off keeps running until its range has come down to zero (20 ms).
+    [[nodiscard]] bool guardActive() const noexcept { return isOn (guardRange); }
+    [[nodiscard]] bool deEssActive() const noexcept { return isOn (deEssRange); }
+    [[nodiscard]] bool duckActive() const noexcept { return isOn (duckRange); }
     [[nodiscard]] bool wetActive() const noexcept { return settings.lowMidDb > 0.0 || settings.dampDepthDb > 0.0 || lowMid.gr > 1.0e-4 || damp.gr > 1.0e-4; }
 
     /** Largest reductions since the last call (audio thread, once per block). */
@@ -92,8 +94,11 @@ private:
     void configureBand (DynamicBand& b, double freqHz, double q, double attackS, double releaseS) noexcept;
     double runBand (DynamicBand& b, double mono, double maxDb, double thresholdDb) noexcept;
 
+    [[nodiscard]] static bool isOn (const OnePoleSmoother& range) noexcept { return range.getTarget() > 0.0 || range.value() > 0.0; }
+
     double fs = 48000.0;
     SmartSettings settings;
+    OnePoleSmoother guardRange, deEssRange, duckRange; // dB
     // Transient guard
     double fastEnv = 0.0, slowEnv = 0.0, aFastAtt = 0.0, aFastRel = 0.0, aSlowAtt = 0.0, aSlowRel = 0.0;
     double guardGr = 0.0, aGuardRelease = 0.0;

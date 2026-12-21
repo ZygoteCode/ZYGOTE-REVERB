@@ -42,7 +42,8 @@ struct PingPongSettings
     (F_k are |H| <= 1 filters/allpasses). With a boosting feedback EQ in F_k, fb is limited to
     0.98 / max|F_k| (feedbackLimit()), so every hop stays a contraction. Mono compatibility blends the pan law from constant power
     (cos/sin) to linear ((1 - p)/2, (1 + p)/2), whose L + R sum is the same for every pan position,
-    so repeats keep their relative levels when the mix is folded to mono. */
+    so repeats keep their relative levels when the mix is folded to mono. Pans, input weights and the
+    size of the ring change in 20 ms; a stage that joins the ring starts empty. */
 class PingPongEngine
 {
 public:
@@ -64,17 +65,24 @@ private:
         DelayLine<float> line;
         OnePoleTpt lowCut, highCut;
         AllpassDiffuser diffuser;
+        int diffuserDelays[3] {};
         double readA = 0.0, readB = 0.0;
-        double panL = 1.0, panR = 0.0;
+        OnePoleSmoother panL, panR, fromL, fromR; // output pan, weights of the two inputs
+        int age = kSettledAge;                    // samples written since the stage joined the ring
     };
+    static constexpr int kSettledAge = 1 << 30;
+    double readStage (const Stage& s, double position) const noexcept;
 
     double fs = 48000.0;
     PingPongSettings settings;
     std::array<Stage, kMaxStages> stages;
     ControlRateLfo lfo;
     double xfade = 1.0, xfadeStep = 0.0;
+    int ring = 2, ringBefore = 2;                 // stages now, and before the running change
+    double ringFade = 1.0, ringStep = 0.0;
+    bool running = false;
     double freezeMix = 0.0, freezeStep = 0.0;
-    OnePoleSmoother feedbackGain;
+    OnePoleSmoother feedbackGain, modDepth;
     std::array<ParametricEq, 2> fbEq; // stage pairs (0,1) and (2,3)
     ParametricEqSettings cachedEq;
     double cachedLowCut = -1.0, cachedHighCut = -1.0, loopPeak = 1.0, fbLimit = 0.98;

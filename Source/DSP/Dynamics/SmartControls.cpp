@@ -33,6 +33,8 @@ void SmartProcessor::prepare (double sampleRate) noexcept
     aDeEssAtt = coefficient (0.0005, fs);
     aDeEssRel = coefficient (0.040, fs);
     aDuckSmooth = coefficient (0.003, fs);
+    for (OnePoleSmoother* r : { &guardRange, &deEssRange, &duckRange })
+        r->setTimeConstant (0.020, fs);
     const auto s = settings;
     settings = SmartSettings {};
     settings.deEssHz = -1.0; // force the coefficient set-up
@@ -42,6 +44,8 @@ void SmartProcessor::prepare (double sampleRate) noexcept
 
 void SmartProcessor::reset() noexcept
 {
+    for (OnePoleSmoother* r : { &guardRange, &deEssRange, &duckRange })
+        r->snapToTarget();
     fastEnv = slowEnv = 0.0;
     guardGr = 0.0;
     for (auto& st : deEssSplit)
@@ -86,6 +90,9 @@ void SmartProcessor::setSettings (const SmartSettings& s) noexcept
     const bool dampChanged = s.dampHz != settings.dampHz || s.dampQ != settings.dampQ || s.dampAttackS != settings.dampAttackS
                              || s.dampReleaseS != settings.dampReleaseS;
     settings = s;
+    guardRange.setTarget (std::max (s.guardDb, 0.0));
+    deEssRange.setTarget (std::max (s.deEssDb, 0.0));
+    duckRange.setTarget (std::max (s.duckRangeDb, 0.0));
     if (deEssChanged)
         deEssHp = svfHighPass (std::clamp (s.deEssHz, 1000.0, 0.45 * fs), 0.70710678118654752440, fs);
     if (lowMidChanged || lowMid.aAttack == 0.0)
@@ -106,7 +113,8 @@ double SmartProcessor::guardGain (double xL, double xR) noexcept
     const double x = std::max (std::abs (xL), std::abs (xR));
     fastEnv = x + ((x > fastEnv) ? aFastAtt : aFastRel) * (fastEnv - x);
     slowEnv = x + ((x > slowEnv) ? aSlowAtt : aSlowRel) * (slowEnv - x);
-    if (settings.guardDb <= 0.0)
+    const double range = guardRange.next();
+    if (range <= 0.0)
     {
         guardGr = 0.0;
         return 1.0;
@@ -114,8 +122,9 @@ double SmartProcessor::guardGain (double xL, double xR) noexcept
     const double threshold = 12.0 - 9.0 * clamp01 (settings.guardSensitivity);
     double target = 0.0;
     if (fastEnv > 1.0e-5 && fastEnv > 1.4 * slowEnv) // the threshold is at least 3 dB
-        target = settings.guardDb * std::clamp ((levelDb (fastEnv) - levelDb (slowEnv) - threshold) / 6.0, 0.0, 1.0);
+        target = range * std::clamp ((levelDb (fastEnv) - levelDb (slowEnv) - threshold) / 6.0, 0.0, 1.0);
     guardGr = (target > guardGr) ? target : target + aGuardRelease * (guardGr - target); // instant attack, set recovery
+    guardGr = std::min (guardGr, range);
     if (guardGr < 1.0e-3)
         guardGr = 0.0; // fully recovered: exactly transparent again
     activity.guardDb = std::max (activity.guardDb, (float) guardGr);
@@ -124,7 +133,8 @@ double SmartProcessor::guardGain (double xL, double xR) noexcept
 
 void SmartProcessor::deEss (double& l, double& r) noexcept
 {
-    if (settings.deEssDb <= 0.0)
+    const double range = deEssRange.next();
+    if (range <= 0.0)
         return;
     const double hl = deEssSplit[0].process (deEssHp, l);
     const double hr = deEssSplit[1].process (deEssHp, r);
@@ -136,7 +146,7 @@ void SmartProcessor::deEss (double& l, double& r) noexcept
     // meaningless); below the threshold share the logarithm is not needed.
     deEssGr = 0.0;
     if (envFull > 1.0e-5 && envHigh > deEssShare * envFull)
-        deEssGr = std::clamp (1.5 * (2.0 * fastPowerRatioToDb ((envHigh + kTiny) / (envFull + kTiny)) - kDeEssShareDb), 0.0, settings.deEssDb);
+        deEssGr = std::clamp (1.5 * (2.0 * fastPowerRatioToDb ((envHigh + kTiny) / (envFull + kTiny)) - kDeEssShareDb), 0.0, range);
     if (deEssGr <= 0.0)
         return; // the complementary split adds up to the input
     activity.deEssDb = std::max (activity.deEssDb, (float) deEssGr);
@@ -147,7 +157,8 @@ void SmartProcessor::deEss (double& l, double& r) noexcept
 
 double SmartProcessor::duckGain (double dL, double dR) noexcept
 {
-    if (settings.duckRangeDb <= 0.0)
+    const double range = duckRange.next();
+    if (range <= 0.0)
     {
         duckGrSmoothed = 0.0;
         return 1.0;
@@ -162,7 +173,7 @@ double SmartProcessor::duckGain (double dL, double dR) noexcept
         duckHoldLeft -= 1.0;
     else
         duckEnv = x + aDuckRel * (duckEnv - x);
-    const double gr = duckEnv > duckFloor ? duckingGainReductionDb (levelDb (duckEnv), settings.duckThresholdDb, settings.duckRangeDb, kDuckSpanDb, kDuckKneeDb) : 0.0;
+    const double gr = duckEnv > duckFloor ? duckingGainReductionDb (levelDb (duckEnv), settings.duckThresholdDb, range, kDuckSpanDb, kDuckKneeDb) : 0.0;
     duckGrSmoothed = gr + aDuckSmooth * (duckGrSmoothed - gr);
     if (duckGrSmoothed < 1.0e-3)
         duckGrSmoothed = 0.0; // released: exactly transparent again
