@@ -226,6 +226,8 @@ std::vector<double> energyDecayCurveDb (const std::vector<float>& h)
     return edc;
 }
 
+double measureDecayTime (const std::vector<float>& h, double fs) { return h.size() < 64 ? 0.0 : decayTime (energyDecayCurveDb (h), fs); }
+
 IrAnalysis analyseImpulseResponse (const IrData& ir)
 {
     IrAnalysis a;

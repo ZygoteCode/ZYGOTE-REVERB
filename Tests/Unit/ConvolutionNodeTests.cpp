@@ -7,6 +7,7 @@
 #include "Support/AllocationCounter.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <complex>
@@ -134,15 +135,20 @@ TEST_CASE ("Hybrid mode matches the IR's late energy per band and its decay", "[
     build.processing.normalize = true;
     build.mode = ConvolutionMode::Hybrid;
     build.splitS = 0.080;
+    build.classic = GENERATE (false, true);
+    INFO ("classic " << build.classic);
     auto p = prepareConvolution (ir, build, kFs);
     REQUIRE (p != nullptr);
     REQUIRE (p->mode == ConvolutionMode::Hybrid);
-    REQUIRE (p->kernel->length == (int) std::lround (0.080 * kFs));
+    if (build.classic)
+        REQUIRE (p->kernel->length == (int) std::lround (0.080 * kFs));
+    else
+        REQUIRE (p->kernel->length < (int) std::lround (0.170 * kFs)); // until the tail has built up
     REQUIRE (p->tail.gain > 0.0);
     for (double e : p->tail.matchErrorDb)
         REQUIRE (std::abs (e) < 0.5); // iterative 3-band match converged
     REQUIRE_THAT (p->tail.decay.t60Mid, WithinAbs (2.2, 0.25));
-    REQUIRE_THAT (p->tail.decay.t60High, WithinAbs (1.3, 0.15));
+    REQUIRE_THAT (p->tail.decay.t60High * p->tail.decay.graphicScale[8], WithinAbs (1.3, 0.15)); // 8 kHz
 
     ConvolutionNode node;
     node.prepare (kFs);

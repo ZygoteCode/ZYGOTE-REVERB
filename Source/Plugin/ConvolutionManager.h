@@ -4,6 +4,7 @@
 #include <juce_events/juce_events.h>
 
 #include "DSP/Convolution/ConvolutionNode.h"
+#include "DSP/Convolution/IrRecipe.h"
 #include "GUI/IrDisplay.h"
 #include "Plugin/ParameterLayout.h"
 
@@ -20,8 +21,8 @@ namespace zygote::reverb::plugin
 /** Builds the convolution node's data off the audio thread and hands it over without locks
     (docs/CONVOLUTION_ENGINE.md section 8).
 
-    A worker thread watches the kernel-affecting parameters (IR source, start, length, reverse,
-    mode, split, 4-channel order), the user's IR file and the sample rate. When they settle
+    A worker thread watches the kernel-affecting parameters (IR sources, morph, spring, start,
+    length, reverse, mode, split, 4-channel order), the user's IR file and the sample rate. When they settle
     (120 ms), it loads or generates the IR, runs prepareConvolution() and publishes the result
     through one atomic pointer. The audio thread takes it with takePending(), installs it in the
     engine and acknowledges its serial number. An object is freed by the worker only when a newer
@@ -75,7 +76,7 @@ public:
 private:
     struct Key
     {
-        int source = -1;
+        IrRecipe recipe { -1, -1, 0.0, {} };
         juce::String file;
         juce::int64 fileTime = 0;
         ConvolutionBuildSpec spec;
@@ -83,7 +84,7 @@ private:
 
         [[nodiscard]] bool operator== (const Key& o) const noexcept
         {
-            return source == o.source && file == o.file && fileTime == o.fileTime && spec == o.spec && sampleRate == o.sampleRate;
+            return recipe == o.recipe && file == o.file && fileTime == o.fileTime && spec == o.spec && sampleRate == o.sampleRate;
         }
     };
     struct CaptureRequest
@@ -118,9 +119,16 @@ private:
     juce::uint32 wantedSince = 0;
     Key cachedFileKey;
     IrData cachedFile;
-    int cachedSynthetic = -1;
-    double cachedSyntheticRate = 0.0;
-    IrData cachedSyntheticIr;
+    struct Generated
+    {
+        int source = -1;
+        double sampleRate = 0.0;
+        SpringSettings spring;
+        IrData ir;
+        std::uint64_t used = 0;
+    };
+    std::array<Generated, 2> generated;
+    std::uint64_t generatedCounter = 0;
 
     mutable std::mutex fileMutex;
     juce::String userFile;

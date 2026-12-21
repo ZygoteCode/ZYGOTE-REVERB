@@ -128,7 +128,7 @@ struct Spec
     X (difSize,        "difSize",        "Diffuser Size",    Float,    2.0f,  60.0f,   18.0f,  15.0f, "ms",  "Diffusion") \
     /* convolution node (v0.2): source / order / start / length / reverse / mode / split rebuild the kernel off the audio thread */ \
     X (convMode,       "convMode",       "Conv Mode",        Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Convolution") \
-    X (convSource,     "convSource",     "IR Source",        Choice,   0.0f,  12.0f,    2.0f,   0.0f, "",    "Convolution") \
+    X (convSource,     "convSource",     "IR Source",        Choice,   0.0f,  13.0f,    2.0f,   0.0f, "",    "Convolution") \
     X (convOrder,      "convOrder",      "4-Channel Order",  Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Convolution") \
     X (convLevel,      "convLevel",      "Conv Level",       Float,  -24.0f,  12.0f,    0.0f,   0.0f, "dB",  "Convolution") \
     X (convPreDelay,   "convPreDelay",   "Conv Pre-Delay",   Float,    0.0f, 500.0f,    0.0f,  60.0f, "ms",  "Convolution") \
@@ -210,8 +210,14 @@ struct Spec
     /* reverse delay */ \
     X (dlyReverse,     "dlyReverse",     "Reverse",          Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Delay") \
     /* IR morphing: second source and position between the two */ \
-    X (convSourceB,    "convSourceB",    "IR Source B",      Choice,   0.0f,  12.0f,    4.0f,   0.0f, "",    "Convolution") \
-    X (convMorph,      "convMorph",      "IR Morph",         Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Convolution")
+    X (convSourceB,    "convSourceB",    "IR Source B",      Choice,   0.0f,  13.0f,    4.0f,   0.0f, "",    "Convolution") \
+    X (convMorph,      "convMorph",      "IR Morph",         Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Convolution") \
+    /* spring tank (IR source "Spring Tank", generated from its physics) */ \
+    X (sprDecay,       "sprDecay",       "Spring Decay",     Float,    0.3f,   6.0f,    2.2f,   2.0f, "s",   "Convolution") \
+    X (sprEcho,        "sprEcho",        "Spring Echo Time", Float,   15.0f,  90.0f,   42.0f,   0.0f, "ms",  "Convolution") \
+    X (sprTone,        "sprTone",        "Spring Transition",Float, 1500.0f, 6000.0f, 4200.0f, 3500.0f, "Hz", "Convolution") \
+    X (sprCount,       "sprCount",       "Springs",          Int,      1.0f,   3.0f,    3.0f,   0.0f, "",    "Convolution") \
+    X (sprWash,        "sprWash",        "Spring Wash",      Float,    0.0f, 100.0f,   50.0f,   0.0f, "%",   "Convolution")
 // clang-format on
 
 enum Index : int

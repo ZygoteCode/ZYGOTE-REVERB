@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Convolution/IrRecipe.h"
 #include "DSP/Engine/AlgorithmModels.h"
 #include "DSP/Engine/ParameterSpecs.h"
 
@@ -20,7 +21,7 @@ std::vector<float> defaultValues();
     order). The owner rebuilds the node data off the audio thread when this changes. */
 ConvolutionBuildSpec convolutionBuildSpec (const float* values) noexcept;
 
-/** IR source of the convolution node: 0 = the user's file, n >= 1 = builtInSyntheticIrs()[n - 1]. */
-int convolutionSource (const float* values) noexcept;
+/** Sources, morph position and spring settings of the convolution node's IR. */
+IrRecipe irRecipe (const float* values) noexcept;
 
 } // namespace zygote::reverb::params

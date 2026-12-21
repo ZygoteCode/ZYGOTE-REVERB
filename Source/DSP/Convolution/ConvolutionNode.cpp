@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
+#include <numeric>
 
 namespace zygote::reverb
 {
@@ -136,7 +138,7 @@ namespace
         fdn.prepare (fs, 0.1);
         for (auto& d : dif)
             d.prepare (fs, 0.03);
-        HybridTailStructure::configure (fdn, dif, fs);
+        HybridTailStructure::configure (fdn, dif, fs, true);
         fdn.setDecay (m.decay);
         fdn.reset();
         const double longest = std::max ({ m.decay.t60Low, m.decay.t60Mid, m.decay.t60High });
@@ -183,6 +185,250 @@ namespace
             v = (float) (v * g);
         const int delay = (int) std::lround (m.delayS * fs);
         p.tailEnvelopeDb = envelopeDb (s.l, s.r, fs, delay, (int) p.envelopeDb.size());
+    }
+
+    using BandValues = std::array<double, HybridTailMatch::kBands>;
+
+    /** Energies of a stereo signal in the ten octave bands (|B|^2 of octaveBand(): fourth-order
+        Butterworth edges at fc / sqrt 2 and fc sqrt 2), optionally behind an equaliser. */
+    class OctaveEnergies
+    {
+    public:
+        OctaveEnergies (const std::vector<float>& l, const std::vector<float>& r, double sampleRate) : fs (sampleRate)
+        {
+            const int length = (int) std::max (l.size(), r.size());
+            int order = 10;
+            while ((1 << order) < length && order < kMaxFftOrder)
+                ++order;
+            const int n = 1 << order;
+            RealFft<float> fft;
+            fft.prepare (order);
+            std::vector<float> frame ((std::size_t) n);
+            std::vector<std::complex<float>> spectrum ((std::size_t) (n / 2 + 1));
+            // Averaged into 1/24-octave cells: the equaliser and the bands are smooth over them.
+            cells.assign ((std::size_t) kCells, 0.0);
+            for (const auto* x : { &l, &r })
+            {
+                std::fill (frame.begin(), frame.end(), 0.0f);
+                std::copy (x->begin(), x->begin() + std::min (n, (int) x->size()), frame.begin());
+                fft.forward (frame.data(), spectrum.data());
+                for (int i = 1; i < n / 2; ++i)
+                {
+                    const int c = (int) std::floor (24.0 * std::log2 (i * fs / n / kFrom));
+                    if (c >= 0 && c < kCells)
+                        cells[(std::size_t) c] += 2.0 * std::norm (std::complex<double> (spectrum[(std::size_t) i])) / n;
+                }
+            }
+        }
+
+        [[nodiscard]] BandValues bands (const GraphicEq* eq = nullptr) const
+        {
+            BandValues e {};
+            for (int c = 0; c < kCells; ++c)
+            {
+                const double f = kFrom * std::exp2 ((c + 0.5) / 24.0);
+                if (f >= 0.49 * fs)
+                    break;
+                const double p = cells[(std::size_t) c] * (eq != nullptr ? std::norm (eq->response (f)) : 1.0);
+                for (int k = 0; k < HybridTailMatch::kBands; ++k)
+                {
+                    const double lo = DecaySpec::kGraphicCentres[k] / std::sqrt (2.0), hi = lo * 2.0;
+                    e[(std::size_t) k] += p / ((1.0 + std::pow (lo / f, 8.0)) * (1.0 + std::pow (f / hi, 8.0)));
+                }
+            }
+            return e;
+        }
+
+    private:
+        static constexpr int kCells = 240; // 20 Hz .. 20 kHz
+        static constexpr double kFrom = 20.0;
+        double fs;
+        std::vector<double> cells;
+    };
+
+    /** Hybrid hand-over and matching since v0.4 (docs/CONVOLUTION_ENGINE.md section 7). Returns the
+        window of the IR's early part (from its first sample until it closes). */
+    std::vector<double> matchTailInOctaves (PreparedConvolution& p, const StereoSignal& y, double fs, double splitS)
+    {
+        constexpr int B = HybridTailMatch::kBands;
+        auto& m = p.tail;
+        m = {};
+        m.classic = false;
+        m.splitS = splitS;
+        m.fadeS = std::min (0.5 * splitS, kFadeMaxS);
+
+        // Decay times of the IR per octave; bands without a usable decay take their neighbour's.
+        std::vector<float> mono (y.l.size());
+        for (std::size_t i = 0; i < mono.size(); ++i)
+            mono[i] = 0.5f * (y.l[i] + y.r[i]);
+        BandValues t60 {};
+        for (int k = 0; k < B; ++k)
+            if (DecaySpec::kGraphicCentres[k] * 1.42 < 0.5 * fs)
+                t60[(std::size_t) k] = measureDecayTime (octaveBand (mono, DecaySpec::kGraphicCentres[k], fs), fs);
+        const double middle = t60[5] > 0.0 ? t60[5] : (p.analysis.t30 > 0.0 ? p.analysis.t30 : 1.0);
+        const double base = std::clamp (middle, 0.1, 30.0);
+        double previous = base;
+        for (int k = 5; k >= 0; --k)
+            previous = t60[(std::size_t) k] = t60[(std::size_t) k] > 0.0 ? std::clamp (t60[(std::size_t) k], 0.05, 30.0) : previous;
+        previous = base;
+        for (int k = 6; k < B; ++k)
+            previous = t60[(std::size_t) k] = t60[(std::size_t) k] > 0.0 ? std::clamp (t60[(std::size_t) k], 0.05, 30.0) : previous;
+        m.decay.t60Low = m.decay.t60Mid = m.decay.t60High = base;
+        for (int k = 0; k < B; ++k)
+            m.decay.graphicScale[(std::size_t) k] = std::clamp (t60[(std::size_t) k] / base, 0.1, 8.0);
+
+        // Render the tail as the node runs it.
+        FeedbackDelayNetwork fdn;
+        AllpassDiffuser dif[2];
+        fdn.prepare (fs, 0.1);
+        for (auto& d : dif)
+            d.prepare (fs, 0.03);
+        HybridTailStructure::configure (fdn, dif, fs, false);
+        fdn.setDecay (m.decay);
+        fdn.reset();
+        const double longest = *std::max_element (t60.begin(), t60.end());
+        const int n = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((1.2 * longest + 0.2) * fs));
+        StereoSignal r;
+        r.l.resize ((std::size_t) n);
+        r.r.resize ((std::size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            const double x = (i == 0) ? 1.0 : 0.0;
+            double oL = 0.0, oR = 0.0;
+            fdn.process (dif[0].process (x), dif[1].process (x), oL, oR);
+            r.l[(std::size_t) i] = (float) oL;
+            r.r[(std::size_t) i] = (float) oR;
+        }
+
+        // Build-up of the tail: its energy in 1 ms steps against the exponential it settles into,
+        // made monotone without changing its integral (isotonic regression).
+        const int step = std::max (1, (int) std::lround (0.001 * fs));
+        std::vector<double> build;
+        {
+            std::vector<double> e;
+            for (int i = 0; i + step <= n && i < (int) (0.6 * fs); i += step)
+            {
+                double sum = 0.0;
+                for (int j = i; j < i + step; ++j)
+                    sum += (double) r.l[(std::size_t) j] * r.l[(std::size_t) j] + (double) r.r[(std::size_t) j] * r.r[(std::size_t) j];
+                e.push_back (sum);
+            }
+            // Line through the logarithm between 80 ms and the end of the piece (or 45 dB down).
+            const double rate = -13.8155 / (base * fs) * step; // expected slope per step of ln(energy)
+            const int from = std::min ((int) e.size() / 2, (int) (0.080 * fs / step));
+            double level = 0.0;
+            int count = 0;
+            for (int i = from; i < (int) e.size() && rate * i > -10.0; ++i, ++count)
+                level += std::log (std::max (e[(std::size_t) i], 1.0e-300)) - rate * i;
+            level = std::exp (level / std::max (1, count));
+            struct Pool
+            {
+                double energy, weight; // of the tail and of the exponential
+                int steps;
+            };
+            std::vector<Pool> pools;
+            for (int i = 0; i < (int) e.size() && i * step < (int) (0.080 * fs); ++i)
+            {
+                pools.push_back ({ e[(std::size_t) i], level * std::exp (rate * i), 1 });
+                while (pools.size() > 1 && pools[pools.size() - 2].energy * pools.back().weight >= pools.back().energy * pools[pools.size() - 2].weight)
+                {
+                    const auto last = pools.back();
+                    pools.pop_back();
+                    pools.back().energy += last.energy;
+                    pools.back().weight += last.weight;
+                    pools.back().steps += last.steps;
+                }
+            }
+            for (const auto& q : pools)
+                build.insert (build.end(), (std::size_t) q.steps, std::min (1.0, q.energy / std::max (q.weight, 1.0e-300)));
+        }
+        auto buildUp = [&] (double sample) { // 0 .. 1 at a sample of the rendered tail
+            const auto i = (std::size_t) std::max (0.0, sample / step);
+            return i < build.size() ? build[i] : 1.0;
+        };
+        int first = 0;
+        while (first < (int) build.size() && build[(std::size_t) first] < 0.02)
+            ++first;
+        m.delayS = std::max (0.0, m.splitS - m.fadeS - first * step / fs);
+
+        // The window closes as the tail takes over.
+        const double start = m.delayS * fs;
+        std::vector<double> window;
+        for (int i = 0; i < (int) y.l.size(); ++i)
+        {
+            const double left = i < start ? 1.0 : 1.0 - buildUp (i - start);
+            if (left <= 1.0e-4)
+                break;
+            window.push_back (std::sqrt (left));
+        }
+        // The steps of the window become 2 ms ramps.
+        {
+            const int half = std::max (1, (int) std::lround (0.001 * fs));
+            const auto raw = window;
+            double sum = 0.0;
+            auto at = [&raw] (int i) { return i < 0 ? 1.0 : (i < (int) raw.size() ? raw[(std::size_t) i] : 0.0); };
+            window.resize (std::min (raw.size() + (std::size_t) half, y.l.size()));
+            for (int i = -half; i <= half; ++i)
+                sum += at (i);
+            for (int i = 0; i < (int) window.size(); ++i)
+            {
+                window[(std::size_t) i] = sum / (2 * half + 1);
+                sum += at (i + half + 1) - at (i - half);
+            }
+        }
+
+        // Levels: the energy the window leaves out against the energy of the tail, per octave.
+        StereoSignal rest;
+        for (const auto* c : { &y.l, &y.r })
+        {
+            auto& out = c == &y.l ? rest.l : rest.r;
+            out = *c;
+            for (std::size_t i = 0; i < std::min (window.size(), out.size()); ++i)
+                out[i] = (float) (out[i] * std::sqrt (std::max (0.0, 1.0 - window[i] * window[i])));
+        }
+        const auto target = OctaveEnergies (rest.l, rest.r, fs).bands();
+        const double total = std::accumulate (target.begin(), target.end(), 0.0);
+        if (total < 1.0e-20)
+        {
+            m.gain = 0.0;
+            return window;
+        }
+        const OctaveEnergies tail (r.l, r.r, fs);
+        GraphicEq eq;
+        eq.prepare (fs);
+        BandValues e = tail.bands();
+        const int bandsUsed = (int) std::count_if (std::begin (DecaySpec::kGraphicCentres), std::end (DecaySpec::kGraphicCentres),
+                                                  [fs] (double f) { return f * 1.42 < 0.5 * fs; });
+        m.gain = std::sqrt (total / std::max (std::accumulate (e.begin(), e.end(), 0.0), 1.0e-30));
+        for (int iteration = 0; iteration < 6; ++iteration)
+        {
+            for (int k = 0; k < bandsUsed; ++k)
+            {
+                const auto i = (std::size_t) k;
+                const double wanted = 10.0 * std::log10 (std::max (target[i], 1.0e-9 * total) / std::max (m.gain * m.gain * e[i], 1.0e-30));
+                m.bandDb[i] = std::clamp (m.bandDb[i] + 0.8 * wanted, -24.0, 24.0);
+            }
+            for (int k = bandsUsed; k < B; ++k)
+                m.bandDb[(std::size_t) k] = m.bandDb[(std::size_t) bandsUsed - 1];
+            eq.setSettings (HybridTailStructure::equaliser (m));
+            e = tail.bands (&eq);
+        }
+        for (int b = 0; b < 3; ++b)
+        {
+            const auto i = (std::size_t) (b == 0 ? 2 : (b == 1 ? 5 : 8)); // 125 Hz, 1 kHz, 8 kHz
+            m.matchErrorDb[b] = 10.0 * std::log10 (std::max (target[i], 1.0e-30) / std::max (m.gain * m.gain * e[i], 1.0e-30));
+        }
+
+        eq.reset();
+        std::vector<double> dl (r.l.begin(), r.l.end()), dr (r.r.begin(), r.r.end());
+        eq.process (dl.data(), dr.data(), n);
+        for (int i = 0; i < n; ++i)
+        {
+            r.l[(std::size_t) i] = (float) (m.gain * dl[(std::size_t) i]);
+            r.r[(std::size_t) i] = (float) (m.gain * dr[(std::size_t) i]);
+        }
+        p.tailEnvelopeDb = envelopeDb (r.l, r.r, fs, (int) std::lround (m.delayS * fs), (int) p.envelopeDb.size());
+        return window;
     }
 } // namespace
 
@@ -246,14 +492,32 @@ double estimateKernelGainBound (const std::vector<std::vector<float>>& channels,
     return peak * dbToAmplitude (1.0);
 }
 
-void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double fs) noexcept
+GraphicEqSettings HybridTailStructure::equaliser (const HybridTailMatch& m) noexcept
 {
+    GraphicEqSettings g;
+    g.bands = 10;
+    g.rangeDb = 24.0;
+    for (int k = 0; k < HybridTailMatch::kBands; ++k)
+        g.sliders[(std::size_t) (3 * k + 2)] = m.bandDb[(std::size_t) k] / g.rangeDb; // octave slots
+    return g;
+}
+
+void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double fs, bool classic) noexcept
+{
+    FdnStructure structure;
+    if (! classic)
+    {
+        structure.polyphase = true;
+        structure.scatterMs = kScatterMs;
+        structure.outputTaps = FdnStructure::kMaxTaps;
+    }
+    fdn.setStructure (structure);
     setup::configureFdnLines (fdn, kLines, kMinDelayMs, kMaxDelayMs, kSeed, fs);
     fdn.setMatrixType (FeedbackMatrixType::Hadamard);
     fdn.setModulation (kModDepthMs * 1.0e-3 * fs, kModRateHz);
     fdn.setDecay (DecaySpec {});
     for (int c = 0; c < 2; ++c)
-        setup::configureDiffuser (diffusers[c], c, kDiffuserStages, kDiffuserSizeMs, kDiffuserCoefficient, fs);
+        setup::configureDiffuser (diffusers[c], c, kDiffuserStages, classic ? kDiffuserSizeMs : 0.4 * kDiffuserSizeMs, kDiffuserCoefficient, fs);
 }
 
 std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const ConvolutionBuildSpec& spec, double fs)
@@ -294,27 +558,39 @@ std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const
         return p;
     }
 
-    // Hybrid: early part of the IR with a raised-cosine fade ending at the split time.
+    // Hybrid: early part of the IR, closing where the tail takes over.
+    const double splitS = std::clamp (spec.splitS, kSplitMinS, kSplitMaxS);
+    std::vector<double> window;
     HybridTailMatch timing;
-    timing.splitS = std::clamp (spec.splitS, kSplitMinS, kSplitMaxS);
-    timing.fadeS = std::min (0.5 * timing.splitS, kFadeMaxS);
-    timing.delayS = std::max (0.0, timing.splitS - timing.fadeS - HybridTailStructure::kMinDelayMs * 1.0e-3);
-    const int splitN = std::min (processed.length(), (int) std::lround (timing.splitS * fs));
-    const int fadeN = std::max (1, (int) std::lround (timing.fadeS * fs));
-    const int fadeStart = std::max (0, splitN - fadeN);
-    std::vector<double> window ((std::size_t) splitN, 1.0);
-    for (int i = fadeStart; i < splitN; ++i)
-        window[(std::size_t) i] = 0.5 + 0.5 * std::cos (kPi * (i - fadeStart + 0.5) / fadeN);
+    if (spec.classic)
+    {
+        // v0.3: a raised-cosine fade that ends at the split time.
+        timing.splitS = splitS;
+        timing.fadeS = std::min (0.5 * timing.splitS, kFadeMaxS);
+        timing.delayS = std::max (0.0, timing.splitS - timing.fadeS - HybridTailStructure::kMinDelayMs * 1.0e-3);
+        const int splitN = std::min (processed.length(), (int) std::lround (timing.splitS * fs));
+        const int fadeN = std::max (1, (int) std::lround (timing.fadeS * fs));
+        const int fadeStart = std::max (0, splitN - fadeN);
+        window.assign ((std::size_t) splitN, 1.0);
+        for (int i = fadeStart; i < splitN; ++i)
+            window[(std::size_t) i] = 0.5 + 0.5 * std::cos (kPi * (i - fadeStart + 0.5) / fadeN);
+    }
+    else
+    {
+        window = matchTailInOctaves (*p, y, fs, splitS);
+    }
+    const int kept = std::min (processed.length(), (int) window.size());
     std::vector<std::vector<float>> early (processed.channels.size());
     for (std::size_t c = 0; c < early.size(); ++c)
     {
-        early[c].resize ((std::size_t) splitN);
-        for (int i = 0; i < splitN; ++i)
+        early[c].resize ((std::size_t) std::max (1, kept));
+        for (int i = 0; i < kept; ++i)
             early[c][(std::size_t) i] = (float) (processed.channels[c][(std::size_t) i] * window[(std::size_t) i]);
     }
     p->kernel = buildConvolutionKernel (early, spec.order, fs);
     p->kernelGainBound = estimateKernelGainBound (early, spec.order, maxLength);
-    matchTail (*p, y, window, fs, timing);
+    if (spec.classic)
+        matchTail (*p, y, window, fs, timing);
     return p;
 }
 
@@ -331,7 +607,8 @@ void ConvolutionNode::prepare (double sampleRate)
         tailDiffuser[c].prepare (fs, 0.03);
     }
     tail.prepare (fs, 0.1);
-    HybridTailStructure::configure (tail, tailDiffuser, fs);
+    HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic);
+    tailEq.prepare (fs);
     preDelaySamples.setTimeConstant (0.050, fs);
     tailDelaySamples.setTimeConstant (0.050, fs);
     for (OnePoleSmoother* s : { &level, &widthSmoothed, &tailGain })
@@ -370,6 +647,7 @@ void ConvolutionNode::reset() noexcept
         highCut[c].reset();
     }
     tail.reset();
+    tailEq.reset();
     for (OnePoleSmoother* s : { &preDelaySamples, &tailDelaySamples, &level, &widthSmoothed, &tailGain })
         s->snapToTarget();
     tailActive = tailGainTarget > 0.0;
@@ -403,18 +681,33 @@ void ConvolutionNode::applyTail() noexcept
     if (prepared != nullptr && prepared->mode == ConvolutionMode::Hybrid && prepared->tail.gain > 0.0)
     {
         const auto& m = prepared->tail;
+        if (m.classic != tailClassic)
+        {
+            tailClassic = m.classic;
+            HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic);
+        }
         DecaySpec d = m.decay;
         const double k = std::clamp (settings.tailDecayScale, 0.1, 10.0);
         d.t60Low = std::clamp (d.t60Low * k, 0.1, 60.0);
         d.t60Mid = std::clamp (d.t60Mid * k, 0.1, 60.0);
         d.t60High = std::clamp (d.t60High * k, 0.1, 60.0);
         tail.setDecay (d);
-        for (int c = 0; c < 2; ++c)
+        if (tailClassic)
         {
-            tailLowShelf[c].setCoefficients (designBiquad (FilterType::LowShelf, kShelfLowHz, kButterQ, m.lowShelfDb, fs));
-            tailHighShelf[c].setCoefficients (designBiquad (FilterType::HighShelf, kShelfHighHz, kButterQ, m.highShelfDb, fs));
+            for (int c = 0; c < 2; ++c)
+            {
+                tailLowShelf[c].setCoefficients (designBiquad (FilterType::LowShelf, kShelfLowHz, kButterQ, m.lowShelfDb, fs));
+                tailHighShelf[c].setCoefficients (designBiquad (FilterType::HighShelf, kShelfHighHz, kButterQ, m.highShelfDb, fs));
+            }
+            tailShelfMax = std::max ({ 1.0, dbToAmplitude (m.lowShelfDb), dbToAmplitude (m.highShelfDb) });
         }
-        tailShelfMax = std::max ({ 1.0, dbToAmplitude (m.lowShelfDb), dbToAmplitude (m.highShelfDb) });
+        else
+        {
+            tailEq.setSettings (HybridTailStructure::equaliser (m));
+            if (! tailActive)
+                tailEq.reset();
+            tailShelfMax = tailEq.maxGain();
+        }
         tailGainTarget = m.gain * dbToAmplitude (settings.tailLevelDb);
         tailDelaySamples.setTarget (m.delayS * fs);
         if (! tailActive)
@@ -452,7 +745,7 @@ double ConvolutionNode::gainBound() const noexcept
 {
     double g = (prepared != nullptr) ? prepared->kernelGainBound : 0.0;
     if (tailActive || tailGainTarget > 0.0)
-        g += std::max (tailGainTarget, tailGain.value()) * tailShelfMax / std::max (1.0 - tail.maxLoopGain(), 1.0e-6);
+        g += std::max (tailGainTarget, tailGain.value()) * tailShelfMax * tail.outputNorm() / std::max (1.0 - tail.maxLoopGain(), 1.0e-6);
     // Butterworth cuts have |H| <= 1; the M/S width matrix has singular values 1 and w.
     return g * dbToAmplitude (settings.levelDb) * std::max (1.0, std::clamp (settings.width, 0.0, 2.0));
 }
@@ -483,12 +776,18 @@ void ConvolutionNode::process (const double* inL, const double* inR, double* out
         for (int c = 0; c < 2; ++c)
             tailDiffuser[c].process (u[c], n);
         tail.process (u[0], u[1], u[0], u[1], n);
+        if (tailClassic)
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < n; ++i)
+                    u[c][i] = tailHighShelf[c].process (tailLowShelf[c].process (u[c][i]));
+        else
+            tailEq.process (u[0], u[1], n);
         bool fadedOut = false;
         for (int i = 0; i < n; ++i)
         {
             const double g = tailGain.next();
             for (int c = 0; c < 2; ++c)
-                y[c][i] += g * tailHighShelf[c].process (tailLowShelf[c].process (u[c][i]));
+                y[c][i] += g * u[c][i];
             fadedOut = tailGainTarget == 0.0 && g < 1.0e-7;
         }
         if (fadedOut)
@@ -496,6 +795,7 @@ void ConvolutionNode::process (const double* inL, const double* inR, double* out
             // Faded out: stop and clear, so a later hybrid IR starts from silence.
             tailActive = false;
             tail.reset();
+            tailEq.reset();
             for (int c = 0; c < 2; ++c)
             {
                 tailDelay[c].reset();

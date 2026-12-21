@@ -65,6 +65,7 @@ void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     bypassStep = 1.0 / (kBypassFadeS * sampleRate);
     bypassMix = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
     engineIdle = bypassMix >= 1.0;
+    tailRecorder.prepare (sampleRate);
     setLatencySamples (engine.getLatencySamples());
 }
 
@@ -104,8 +105,13 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             if (auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
                 lastTempo.store (*bpm, std::memory_order_relaxed);
 
+    float loudestInput = 0.0f;
     for (int c = 0; c < 2; ++c)
-        MeterState::raise (meters.inputPeak[c], buffer.getMagnitude (c, 0, n));
+    {
+        const float peak = buffer.getMagnitude (c, 0, n);
+        MeterState::raise (meters.inputPeak[c], peak);
+        loudestInput = std::max (loudestInput, peak);
+    }
 
     const double bypassTarget = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
     if (bypassTarget >= 1.0 && bypassMix >= 1.0)
@@ -156,6 +162,7 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
     }
     publishMeters();
+    tailRecorder.process (loudestInput, buffer.getReadPointer (0), buffer.getReadPointer (1), n);
     for (int c = 0; c < 2; ++c)
         MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
 }

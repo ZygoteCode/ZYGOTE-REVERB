@@ -10,6 +10,7 @@
 #include "GUI/Meters.h"
 #include "GUI/Panels.h"
 #include "GUI/PresetBar.h"
+#include "GUI/ShapePanel.h"
 #include "GUI/SmartPanel.h"
 #include "GUI/ZygoteLookAndFeel.h"
 #include "Plugin/ParameterLayout.h"
@@ -32,7 +33,7 @@ public:
     void resized() override;
 
     /** Selects the analysis display (0 decay, 1 early, 2 graph, 3 EQ) and the module panel (tab
-        order: reverb, early, delay, ping-pong, chorus, flanger, diffuser, convolution, EQ, smart,
+        order: reverb, shape, early, delay, ping-pong, chorus, flanger, diffuser, convolution, EQ, smart,
         routing, output). */
     void showView (int display, int panel)
     {
@@ -56,6 +57,8 @@ public:
         refreshModel (true);
         if (eqPanel != nullptr)
             eqPanel->refresh();
+        if (shapePanel != nullptr)
+            shapePanel->refresh();
         for (auto* p : panels)
             if (auto* conv = dynamic_cast<ui::ConvolutionPanel*> (p))
                 conv->refresh();
@@ -84,6 +87,7 @@ private:
     int currentDisplay = 0;
     ui::EqPanel* eqPanel = nullptr;       // owned by panels
     ui::SmartPanel* smartPanel = nullptr; // owned by panels
+    ui::ShapePanel* shapePanel = nullptr; // owned by panels
     int eqPanelIndex = -1;
 
     ui::LevelMeter inMeter { "IN", ui::LevelMeter::Kind::Level }, outMeter { "OUT", ui::LevelMeter::Kind::Level },

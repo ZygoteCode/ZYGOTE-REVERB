@@ -1,7 +1,7 @@
 // zygote_reverb_ui_snapshot - renders the plugin editor off-screen to a PNG after processing a short
 // test signal, so the interface can be reviewed without a host.
 //
-//   zygote_reverb_ui_snapshot <out.png> [display 0..3] [panel 0..11] [routing preset 0..9]
+//   zygote_reverb_ui_snapshot <out.png> [display 0..3] [panel 0..12] [routing preset 0..9]
 //                             [conv mode 0..1] [conv source 0..12] [id=value ...]
 //
 // Arguments of the form id=value (plain parameter values) are applied after the positional ones,

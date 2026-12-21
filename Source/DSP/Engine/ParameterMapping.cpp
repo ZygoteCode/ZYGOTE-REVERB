@@ -1,6 +1,5 @@
 #include "DSP/Engine/ParameterMapping.h"
 
-#include "DSP/Convolution/SyntheticIr.h"
 
 #include <algorithm>
 
@@ -255,6 +254,7 @@ ConvolutionBuildSpec convolutionBuildSpec (const float* v) noexcept
     b.mode = (choice (v, convMode) == 1) ? ConvolutionMode::Hybrid : ConvolutionMode::Convolution;
     b.order = (choice (v, convOrder) == 1) ? TrueStereoOrder::LL_RL_LR_RR : TrueStereoOrder::LL_LR_RL_RR;
     b.splitS = v[convSplit] * 1.0e-3;
+    b.classic = b.mode == ConvolutionMode::Hybrid && choice (v, engine) == 1; // (irrelevant without a tail)
     b.processing.trimOnset = true;
     b.processing.startMs = v[convStart];
     b.processing.lengthFraction = std::clamp (pct (v, convLength), 0.01, 1.0);
@@ -264,9 +264,22 @@ ConvolutionBuildSpec convolutionBuildSpec (const float* v) noexcept
     return b;
 }
 
-int convolutionSource (const float* v) noexcept
+IrRecipe irRecipe (const float* v) noexcept
 {
-    return std::clamp (choice (v, convSource), 0, (int) builtInSyntheticIrs().size());
+    IrRecipe r;
+    r.sourceA = std::clamp (choice (v, convSource), 0, numIrSources() - 1);
+    r.sourceB = std::clamp (choice (v, convSourceB), 0, numIrSources() - 1);
+    r.morph = std::clamp (pct (v, convMorph), 0.0, 1.0);
+    // What is not heard must not trigger a new build.
+    if (! r.usesB())
+        r.sourceB = r.sourceA;
+    if (! r.usesA())
+        r.sourceA = r.sourceB;
+    if (r.sourceA == r.sourceB)
+        r.morph = 0.0;
+    if (r.uses (springSource()))
+        r.spring = { v[sprDecay], v[sprEcho], v[sprTone], std::clamp (choice (v, sprCount), 1, 3), pct (v, sprWash) };
+    return r;
 }
 
 } // namespace zygote::reverb::params

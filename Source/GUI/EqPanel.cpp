@@ -424,9 +424,26 @@ namespace
             : state (s), host (std::move (h)), onResult (std::move (notify))
         {
             analyseButton.setTooltip ("Renders the impulse response of the current setting on a worker thread (wet bus, convolution node "
-                                      "excluded) and looks for frequencies that ring louder or longer than their neighbourhood.");
+                                      "included) and looks for frequencies that ring louder or longer than their neighbourhood.");
             analyseButton.onClick = [this] { start(); };
             addAndMakeVisible (analyseButton);
+            const char* names[] = { "LIVE OFF", "SETTING", "AUDIO" };
+            const char* tips[] = { "Analyses only when you ask for it.",
+                                   "Analyses the setting again each time it has changed.",
+                                   "Records the tail that rings on whenever the input falls silent and analyses what was really heard." };
+            for (int i = 0; i < 3; ++i)
+            {
+                auto* b = liveButtons.add (new juce::TextButton (names[i]));
+                b->setTooltip (tips[i]);
+                b->setColour (juce::TextButton::buttonOnColourId, colours::warning.withAlpha (0.35f));
+                b->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+                b->onClick = [this, i] {
+                    if (host.setLive)
+                        host.setLive (i);
+                    poll();
+                };
+                addAndMakeVisible (b);
+            }
             for (int i = 0; i < reverb::TailAnalysis::kMaxResonances; ++i)
             {
                 auto* c = cutButtons.add (new juce::TextButton ("CUT IN LATE EQ"));
@@ -447,6 +464,11 @@ namespace
 
         void poll()
         {
+            if (host.updateLive)
+                host.updateLive();
+            const int live = host.getLive ? host.getLive() : 0;
+            for (int i = 0; i < liveButtons.size(); ++i)
+                liveButtons[i]->setToggleState (i == live, juce::dontSendNotification);
             if (host.analysisSerial && host.analysisResult)
                 if (const auto s = host.analysisSerial(); s != seenSerial)
                 {
@@ -485,7 +507,7 @@ namespace
         {
             auto r = getLocalBounds().reduced (10, 6);
             auto top = r.removeFromTop (24);
-            top.removeFromLeft (150);
+            top.removeFromLeft (400);
             g.setColour (colours::warning);
             g.setFont (font (12.0f, true));
             g.drawText ("TAIL ANALYSIS", top.removeFromLeft (120), juce::Justification::centredLeft);
@@ -534,7 +556,11 @@ namespace
         void resized() override
         {
             auto r = getLocalBounds().reduced (10, 6);
-            analyseButton.setBounds (r.removeFromTop (24).removeFromLeft (140));
+            auto top = r.removeFromTop (24);
+            analyseButton.setBounds (top.removeFromLeft (140));
+            top.removeFromLeft (10);
+            for (auto* b : liveButtons)
+                b->setBounds (top.removeFromLeft (78));
             r.removeFromTop (6 + 16);
             rowHeight = juce::jlimit (18, 26, r.getHeight() / reverb::TailAnalysis::kMaxResonances);
             for (int i = 0; i < cutButtons.size(); ++i)
@@ -570,7 +596,7 @@ namespace
                 s = "The tail is too short to analyse (it must last well beyond the 80 ms mixing time).";
             else
             {
-                s << "Analysed " << juce::String (result.fromS, 2) << " - " << juce::String (result.toS, 2) << " s ("
+                s << (host.isFromAudio && host.isFromAudio() ? "Heard: " : "Setting: ") << juce::String (result.fromS, 2) << " - " << juce::String (result.toS, 2) << " s ("
                   << juce::String (result.resolutionHz, 1) << " Hz resolution): ";
                 if (result.resonances.empty())
                     s << "no persistent resonance found.";
@@ -578,7 +604,7 @@ namespace
                     s << (int) result.resonances.size() << (result.resonances.size() == 1 ? " persistent resonance." : " persistent resonances.");
             }
             if (stale)
-                s << "  The setting has changed since: analyse again.";
+                s << "  The setting has changed since.";
             status = s;
         }
 
@@ -662,7 +688,7 @@ namespace
         EqPanelHost host;
         std::function<void (const reverb::TailAnalysis&, bool)> onResult;
         juce::TextButton analyseButton { "ANALYSE TAIL" };
-        juce::OwnedArray<juce::TextButton> cutButtons, decayButtons;
+        juce::OwnedArray<juce::TextButton> liveButtons, cutButtons, decayButtons;
         reverb::TailAnalysis result;
         bool haveResult = false, stale = false;
         std::uint64_t seenSerial = 0;

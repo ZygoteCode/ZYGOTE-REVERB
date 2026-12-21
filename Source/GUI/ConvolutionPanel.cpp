@@ -1,5 +1,6 @@
 #include "GUI/ConvolutionPanel.h"
 
+#include "DSP/Convolution/IrRecipe.h"
 #include "DSP/Engine/ParameterSpecs.h"
 #include "GUI/Panels.h"
 #include "GUI/Theme.h"
@@ -10,6 +11,7 @@ namespace
 {
     const char* const kKnobIds[] = { "convLevel", "convPreDelay", "convStart",   "convLength",    "convWidth",
                                      "convLowCut", "convHighCut", "convSplit",   "convTailDecay", "convTailLevel" };
+    const char* const kSpringIds[] = { "sprDecay", "sprEcho", "sprTone", "sprCount", "sprWash" };
 
     juce::String specName (const char* id)
     {
@@ -31,14 +33,18 @@ ConvolutionPanel::ConvolutionPanel (juce::AudioProcessorValueTreeState& s, Convo
     : state (s),
       host (std::move (h)),
       source (s, "convSource", "IR Source", parameterTooltip ("convSource", "IR Source")),
+      sourceB (s, "convSourceB", "Morph To", parameterTooltip ("convSourceB", "IR Source B")),
       order (s, "convOrder", "4-Channel Order", parameterTooltip ("convOrder", "4-Channel Order")),
+      morph (s, "convMorph", "Morph", colours::convolution, parameterTooltip ("convMorph", "IR Morph")),
       mode (s, "convMode", "Convolution Mode", modeTooltip),
       reverse (s, "convReverse", "REVERSE", parameterTooltip ("convReverse", "Reverse"))
 {
-    for (auto* c : std::initializer_list<juce::Component*> { &source, &order, &mode, &reverse, &loadButton, &captureButton, &display })
+    for (auto* c : std::initializer_list<juce::Component*> { &source, &sourceB, &morph, &order, &mode, &reverse, &loadButton, &captureButton, &display })
         addAndMakeVisible (c);
     for (const char* id : kKnobIds)
         addAndMakeVisible (knobs.add (new Knob (s, id, specName (id), colours::convolution, parameterTooltip (id, specName (id)))));
+    for (const char* id : kSpringIds)
+        addChildComponent (springKnobs.add (new Knob (s, id, specName (id).replace ("Spring ", ""), colours::diffusion, parameterTooltip (id, specName (id)))));
 
     loadButton.setTooltip ("Loads a WAV / AIFF / FLAC impulse response (1 channel: mono, 2: stereo, 4: true stereo; up to 10 s). "
                            "Switches the convolution node on and, if it has no routes, connects input > CONV > output.");
@@ -70,8 +76,26 @@ ConvolutionPanel::~ConvolutionPanel()
     stopTimer();
 }
 
+bool ConvolutionPanel::usesSpring() const
+{
+    std::array<float, 3> v {};
+    const char* const ids[3] = { "convSource", "convSourceB", "convMorph" };
+    for (std::size_t i = 0; i < 3; ++i)
+        if (const auto* p = state.getRawParameterValue (ids[i]))
+            v[i] = p->load();
+    const auto spring = (float) reverb::springSource();
+    return (v[2] < 100.0f && v[0] == spring) || (v[2] > 0.0f && v[1] == spring);
+}
+
 void ConvolutionPanel::refresh()
 {
+    if (const bool spring = usesSpring(); spring != springShown)
+    {
+        springShown = spring;
+        for (auto* k : springKnobs)
+            k->setVisible (spring);
+        resized();
+    }
     if (! host.getInfoSerial || ! host.getInfo)
         return;
     const auto serial = host.getInfoSerial();
@@ -134,18 +158,22 @@ void ConvolutionPanel::resized()
 {
     auto r = getLocalBounds().reduced (10, 8);
     auto left = r.removeFromLeft (230);
-    source.setBounds (left.removeFromTop (46));
-    left.removeFromTop (6);
-    auto buttons = left.removeFromTop (28);
+    source.setBounds (left.removeFromTop (44));
+    left.removeFromTop (4);
+    auto morphRow = left.removeFromTop (78);
+    morph.setBounds (morphRow.removeFromRight (84));
+    sourceB.setBounds (morphRow.withSizeKeepingCentre (morphRow.getWidth(), 44));
+    left.removeFromTop (4);
+    auto buttons = left.removeFromTop (26);
     loadButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 - 3));
     buttons.removeFromLeft (6);
     captureButton.setBounds (buttons);
-    left.removeFromTop (10);
-    mode.setBounds (left.removeFromTop (28));
-    left.removeFromTop (8);
-    order.setBounds (left.removeFromTop (46));
     left.removeFromTop (6);
-    reverse.setBounds (left.removeFromTop (24));
+    mode.setBounds (left.removeFromTop (26));
+    left.removeFromTop (6);
+    auto last = left.removeFromTop (44);
+    reverse.setBounds (last.removeFromRight (92).withSizeKeepingCentre (92, 24));
+    order.setBounds (last);
 
     r.removeFromLeft (10);
     auto right = r.removeFromRight (470);
@@ -157,6 +185,13 @@ void ConvolutionPanel::resized()
         knobs[i]->setBounds (cell.withSizeKeepingCentre (juce::jmin (cell.getWidth(), 92), cell.getHeight()));
     }
     r.removeFromRight (8);
+    if (springShown)
+    {
+        auto row = r.removeFromBottom (juce::jmin (96, r.getHeight() / 2));
+        const int w = row.getWidth() / springKnobs.size();
+        for (auto* k : springKnobs)
+            k->setBounds (row.removeFromLeft (w).withSizeKeepingCentre (juce::jmin (w - 6, 92), row.getHeight()));
+    }
     display.setBounds (r);
 }
 

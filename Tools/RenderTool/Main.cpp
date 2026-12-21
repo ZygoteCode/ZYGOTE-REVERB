@@ -14,7 +14,6 @@
 #include "../Common/WavReader.h"
 #include "../Common/WavWriter.h"
 
-#include "DSP/Convolution/SyntheticIr.h"
 #include "DSP/Core/Random.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
@@ -104,19 +103,20 @@ int main (int argc, char** argv)
     std::unique_ptr<PreparedConvolution> conv;
     if (values[(std::size_t) params::onConv] >= 0.5f)
     {
-        IrData ir;
-        const int source = params::convolutionSource (values.data());
-        if (source > 0)
-            ir = generateSyntheticIr (builtInSyntheticIrs()[(std::size_t) (source - 1)], fs);
-        else if (irFile.empty() || ! zygote::tools::readWav (irFile, ir.channels, ir.sampleRate))
+        const auto recipe = params::irRecipe (values.data());
+        IrData file;
+        if (recipe.uses (0) && (irFile.empty() || ! zygote::tools::readWav (irFile, file.channels, file.sampleRate)))
         {
-            std::fprintf (stderr, "convSource=0 needs a readable --ir file\n");
+            std::fprintf (stderr, "the IR source \"User IR File\" needs a readable --ir file\n");
             return 2;
         }
-        if (ir.channels.size() == 3)
-            ir.channels.resize (2);
-        else if (ir.channels.size() > 4)
-            ir.channels.resize (4);
+        if (file.channels.size() == 3)
+            file.channels.resize (2);
+        else if (file.channels.size() > 4)
+            file.channels.resize (4);
+        auto source = [&] (int index) { return index == 0 ? file : generateIrSource (index, recipe.spring, fs); };
+        const IrData ir = recipe.morph > 0.0 ? morphIrSources (source (recipe.sourceA), source (recipe.sourceB), recipe.morph, fs)
+                                             : source (recipe.sourceA);
         conv = prepareConvolution (ir, params::convolutionBuildSpec (values.data()), fs);
         engine.setConvolution (conv.get());
     }

@@ -1,7 +1,7 @@
 #include "Plugin/ConvolutionManager.h"
 
 #include "DSP/Analysis/TailEstimate.h"
-#include "DSP/Convolution/SyntheticIr.h"
+#include "DSP/Convolution/IrRecipe.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
 #include "Presets/PresetManager.h"
@@ -25,7 +25,7 @@ namespace
 ConvolutionManager::ConvolutionManager (const ParameterReader& r, InUseQuery query)
     : juce::Thread ("ZYGOTE REVERB IR builder"), reader (r), inUse (std::move (query))
 {
-    (void) builtInSyntheticIrs(); // static table initialised here, not on the audio thread
+    (void) numIrSources(); // static table initialised here, not on the audio thread
     // Normal priority: on Windows Priority::low is THREAD_PRIORITY_LOWEST, which normal-priority
     // threads of other processes can starve for tens of seconds when every core is busy (seen in
     // the preset regression test while other builds ran). The audio thread is real-time anyway.
@@ -143,10 +143,10 @@ void ConvolutionManager::setStatus (bool busy, bool error, const juce::String& m
 ConvolutionManager::Key ConvolutionManager::desiredKey (const std::array<float, kMaxParameters>& v) const
 {
     Key k;
-    k.source = params::convolutionSource (v.data());
+    k.recipe = params::irRecipe (v.data());
     k.spec = params::convolutionBuildSpec (v.data());
     k.sampleRate = sampleRate.load();
-    if (k.source == 0)
+    if (k.recipe.uses (0))
     {
         k.file = getUserIrFile();
         if (k.file.isNotEmpty())
@@ -192,54 +192,64 @@ void ConvolutionManager::run()
 void ConvolutionManager::build (const Key& key)
 {
     const double fs = key.sampleRate;
-    IrData ir;
-    juce::String name, problem;
-    double fileRate = 0.0;
-    int channels = 0;
-    if (key.source == 0)
-    {
+    juce::String problem;
+    // One source of the recipe: the user's file (cached until it changes) or a generated IR (the
+    // last two are cached, so moving the morph slider only morphs).
+    auto fetch = [&] (int source) -> IrData {
+        if (source != 0)
+        {
+            const auto spring = source == springSource() ? key.recipe.spring : SpringSettings {};
+            for (auto& c : generated)
+                if (c.source == source && c.sampleRate == fs && c.spring == spring)
+                {
+                    c.used = ++generatedCounter;
+                    return c.ir;
+                }
+            setStatus (true, false, "Generating " + juce::String (irSourceNames()[(std::size_t) source]) + "...");
+            auto& oldest = generated[0].used <= generated[1].used ? generated[0] : generated[1];
+            oldest = { source, fs, spring, generateIrSource (source, spring, fs), ++generatedCounter };
+            return oldest.ir;
+        }
         if (key.file.isEmpty())
         {
             problem = "No IR file loaded: load a WAV / AIFF / FLAC file or choose a built-in IR.";
-            name = "User IR File";
+            return {};
         }
-        else
+        if (cachedFileKey.file != key.file || cachedFileKey.fileTime != key.fileTime || cachedFile.length() == 0)
         {
             const juce::File file (key.file);
-            name = file.getFileName();
-            if (cachedFileKey.file == key.file && cachedFileKey.fileTime == key.fileTime && cachedFile.length() > 0)
-                ir = cachedFile;
-            else
+            setStatus (true, false, "Loading " + file.getFileName() + "...");
+            IrData loaded;
+            if (const auto r = loadIrFile (file, loaded); r.failed())
             {
-                setStatus (true, false, "Loading " + name + "...");
-                const auto r = loadIrFile (file, ir);
-                if (r.failed())
-                    problem = r.getErrorMessage();
-                else
-                {
-                    cachedFileKey = key;
-                    cachedFile = ir;
-                }
+                problem = r.getErrorMessage();
+                return {};
             }
+            cachedFileKey = key;
+            cachedFile = std::move (loaded);
         }
-    }
-    else
+        return cachedFile;
+    };
+    auto nameOf = [&] (int source) {
+        if (source != 0)
+            return juce::String (irSourceNames()[(std::size_t) source]) + (key.recipe.morph > 0.0 ? "" : source == springSource() ? " (modelled)" : " (synthetic)");
+        return key.file.isEmpty() ? juce::String ("User IR File") : juce::File (key.file).getFileName();
+    };
+    const auto& recipe = key.recipe;
+    IrData ir = fetch (recipe.sourceA);
+    juce::String name = nameOf (recipe.sourceA);
+    const double fileRate = ir.sampleRate;
+    const int channels = (int) ir.channels.size();
+    if (recipe.morph > 0.0 && problem.isEmpty())
     {
-        const auto& spec = builtInSyntheticIrs()[(std::size_t) (key.source - 1)];
-        name = juce::String (spec.name) + " (synthetic)";
-        if (cachedSynthetic == key.source && cachedSyntheticRate == fs)
-            ir = cachedSyntheticIr;
-        else
+        const auto other = fetch (recipe.sourceB);
+        name = nameOf (recipe.sourceA) + " > " + nameOf (recipe.sourceB) + ", " + juce::String (juce::roundToInt (100.0 * recipe.morph)) + " %";
+        if (problem.isEmpty())
         {
-            setStatus (true, false, "Generating " + juce::String (spec.name) + "...");
-            ir = generateSyntheticIr (spec, fs);
-            cachedSynthetic = key.source;
-            cachedSyntheticRate = fs;
-            cachedSyntheticIr = ir;
+            setStatus (true, false, "Morphing " + name + "...");
+            ir = morphIrSources (ir, other, recipe.morph, fs);
         }
     }
-    fileRate = ir.sampleRate;
-    channels = (int) ir.channels.size();
 
     std::unique_ptr<PreparedConvolution> p;
     if (problem.isEmpty())
@@ -259,7 +269,7 @@ void ConvolutionManager::build (const Key& key)
 
     ui::IrInfo i;
     i.hasIr = ok;
-    i.error = ! ok && key.source == 0 && key.file.isNotEmpty();
+    i.error = ! ok && recipe.uses (0) && key.file.isNotEmpty();
     i.sourceName = name;
     i.channels = channels;
     i.fileSampleRate = fileRate;
@@ -275,7 +285,9 @@ void ConvolutionManager::build (const Key& key)
         i.tailEnvelopeDb = p->tailEnvelopeDb;
         juce::String m;
         m << describeChannels (channels);
-        if (std::abs (fileRate - fs) > 0.5)
+        if (recipe.morph > 0.0)
+            m << ", designed between two IRs (envelopes and decay times in between)";
+        else if (std::abs (fileRate - fs) > 0.5)
             m << ", resampled " << juce::String (fileRate / 1000.0, 1) << " -> " << juce::String (fs / 1000.0, 1) << " kHz";
         m << (p->mode == ConvolutionMode::Hybrid ? ".  Hybrid: IR to " + juce::String ((int) std::lround (p->tail.splitS * 1000.0))
                                                          + " ms, then a matched algorithmic tail."

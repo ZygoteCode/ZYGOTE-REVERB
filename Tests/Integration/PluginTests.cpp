@@ -408,6 +408,93 @@ TEST_CASE ("Plug-in sidechain bus keys the reverb ducking", "[plugin][smart]")
     CHECK (fallback < quiet - 6.0);
 }
 
+TEST_CASE ("Capture renders the space, not the intelligent controls, freezes or ducking", "[plugin][convolution][capture]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    std::array<float, kMaxParameters> plain {};
+    p.readParameters (plain);
+    auto level = [] (const std::array<float, kMaxParameters>& v) {
+        const auto ir = zygote::reverb::plugin::ConvolutionManager::renderCapture (v, 120.0, 48000.0);
+        double e = 0.0;
+        for (float x : ir.channels[0])
+            e += (double) x * x;
+        return std::pair { 10.0 * std::log10 (e), ir.length() / 48000.0 };
+    };
+    const auto [db, seconds] = level (plain);
+    namespace P = zygote::reverb::params;
+    auto smart = plain;
+    smart[P::tgAmount] = 12.0f; // v0.3: a 12 dB quieter impulse response
+    smart[P::duckRange] = 24.0f;
+    smart[P::clrDeEss] = 12.0f;
+    smart[P::freeze] = 1.0f; // v0.3: a silent one
+    const auto [db2, seconds2] = level (smart);
+    REQUIRE (std::abs (db2 - db) < 0.01);
+    REQUIRE (std::abs (seconds2 - seconds) < 0.01);
+    auto longer = plain; // v0.3: cut after the plain decay time
+    for (int k = 0; k < 10; ++k)
+        longer[(std::size_t) (P::decEq01 + k)] = 2.5f;
+    REQUIRE (level (longer).second > 1.9 * seconds);
+}
+
+TEST_CASE ("Spring, morph and the tail analysis with the convolution node", "[plugin][convolution][analysis]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    p.setPlayConfigDetails (2, 2, 48000.0, 512);
+    p.prepareToPlay (48000.0, 512);
+    auto& manager = p.getConvolutionManager();
+    setPlain (p, "onConv", 1.0f);
+    setPlain (p, "onLate", 0.0f);
+    setPlain (p, "onEarly", 0.0f);
+    setPlain (p, "snd_in_conv", 100.0f);
+    setPlain (p, "snd_conv_out", 100.0f);
+    setPlain (p, "convSource", 13.0f); // Spring Tank
+    REQUIRE (manager.waitUntilIdle (30000));
+    auto info = manager.getInfo();
+    REQUIRE (info.hasIr);
+    REQUIRE (info.sourceName.contains ("Spring"));
+    const auto spring = manager.getLatest();
+    REQUIRE (spring != nullptr);
+
+    setPlain (p, "convMorph", 50.0f); // towards IR source B
+    REQUIRE (manager.waitUntilIdle (30000));
+    info = manager.getInfo();
+    REQUIRE (info.hasIr);
+    REQUIRE (info.sourceName.contains ("50 %"));
+    REQUIRE (manager.getLatest() != spring);
+    REQUIRE (manager.getLatest()->serial > spring->serial); // (and the old data stays valid while held)
+
+    // The analysis hears the convolution node, and its hash follows the IR.
+    std::array<float, kMaxParameters> v {};
+    p.readParameters (v);
+    const auto conv = manager.getLatest();
+    REQUIRE (TailAnalyzer::analyse (v, 120.0, 48000.0).tooShort);             // nothing else sounds
+    REQUIRE_FALSE (TailAnalyzer::analyse (v, 120.0, 48000.0, conv.get()).tooShort);
+    REQUIRE (TailAnalyzer::hashValues (v, conv) != TailAnalyzer::hashValues (v, spring));
+
+    // A tail recorded from the audio is analysed too.
+    auto& recorder = p.getTailRecorder();
+    recorder.setEnabled (true);
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    juce::Random rng (3);
+    for (int block = 0; block < 300; ++block)
+    {
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 512; ++i)
+                buffer.setSample (c, i, block < 40 || block > 280 ? 0.3f * (rng.nextFloat() * 2.0f - 1.0f) : 0.0f);
+        p.processBlock (buffer, midi);
+    }
+    auto& analyzer = p.getTailAnalyzer();
+    REQUIRE (analyzer.requestRecorded (recorder, 42u));
+    for (int i = 0; i < 600 && analyzer.isBusy(); ++i)
+        juce::Thread::sleep (20);
+    REQUIRE (analyzer.isFromAudio());
+    REQUIRE (analyzer.getAnalysedHash() == 42u);
+    REQUIRE_FALSE (analyzer.getResult().tooShort);
+}
+
 TEST_CASE ("Tail analysis of a rendered setting runs off the audio thread and reports sane values", "[plugin][analysis]")
 {
     juce::ScopedJuceInitialiser_GUI juce;

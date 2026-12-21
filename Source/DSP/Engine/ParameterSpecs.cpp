@@ -1,6 +1,6 @@
 #include "DSP/Engine/ParameterSpecs.h"
 
-#include "DSP/Convolution/SyntheticIr.h"
+#include "DSP/Convolution/IrRecipe.h"
 #include "DSP/Eq/EqBand.h"
 
 #include <algorithm>
@@ -40,14 +40,7 @@ namespace
             case duckSource:  return { "Input", "Sidechain" };
             case duckTarget:  return { "Wet", "Reverb", "Late" };
             case convSource:
-            case convSourceB:
-            {
-                // Index 0 is the user's file; built-in IRs follow and are only ever appended.
-                std::vector<std::string> v { "User IR File" };
-                for (const auto& ir : builtInSyntheticIrs())
-                    v.push_back (ir.name);
-                return v;
-            }
+            case convSourceB: return irSourceNames(); // sources are only ever appended
             default:          return {};
         }
     }

@@ -19,6 +19,13 @@ struct EqPanelHost
     std::function<reverb::TailAnalysis()> analysisResult;
     std::function<std::uint64_t()> settingHash;      // hash of the current parameter values
     std::function<std::uint64_t()> analysedHash;     // hash of the values the result comes from
+    /** Continuous analysis: Off, of the setting (again whenever it changes), or of the tails heard
+        when the input falls silent. */
+    enum Live : int { LiveOff = 0, LiveSetting, LiveAudio };
+    std::function<int()> getLive;
+    std::function<void (int)> setLive;
+    std::function<void()> updateLive;                // called regularly while the page is on screen
+    std::function<bool()> isFromAudio;               // the result comes from recorded audio
 };
 
 /** EQ editor (docs/EQ.md): one page per EQ location. The parametric pages (input, early, late,

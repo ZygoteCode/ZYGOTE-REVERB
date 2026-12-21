@@ -8,6 +8,8 @@ namespace c = zygote::ui::colours;
 
 namespace
 {
+    constexpr const char* kTailLiveProperty = "tailLive"; // continuous tail analysis (saved with the session)
+
     const char* const kAlgorithmHelp[] = {
         "Room: small to large rooms, dense early reflections, short to medium decays.",
         "Chamber: hard-walled echo chamber, strong early reflections, smooth medium decays.",
@@ -59,7 +61,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         const char* group;
         juce::Colour colour;
     };
-    const PanelDef defs[] = { { "REVERB", "Reverb", c::late },      { "EARLY", "Early", c::early },      { "DELAY", "Delay", c::delay },
+    const PanelDef defs[] = { { "REVERB", "Reverb", c::late },      { "SHAPE", "Shape", c::late },      { "EARLY", "Early", c::early },      { "DELAY", "Delay", c::delay },
                               { "PING-PONG", "PingPong", c::pingPong }, { "CHORUS", "Chorus", c::chorus }, { "FLANGER", "Flanger", c::flanger },
                               { "DIFFUSER", "Diffusion", c::diffusion }, { "CONVOLUTION", "Convolution", c::convolution },
                               { "EQ", "EQ", c::eqCurve }, { "SMART", "Smart", c::accent },
@@ -83,13 +85,49 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
                 p.readParameters (v);
                 return v;
             };
-            host.startAnalysis = [&p, &analyzer, currentValues] {
-                return analyzer.request (currentValues(), p.getLastTempo(), p.getCurrentSampleRate());
+            // The IR in use while the convolution node is on (its tail is part of the sound).
+            const auto convolutionOf = [&p] (const std::array<float, kMaxParameters>& v) {
+                return v[(std::size_t) params::onConv] >= 0.5f ? p.getConvolutionManager().getLatest() : TailAnalyzer::Convolution {};
             };
+            const auto currentHash = [currentValues, convolutionOf] {
+                const auto v = currentValues();
+                return TailAnalyzer::hashValues (v, convolutionOf (v));
+            };
+            host.startAnalysis = [&p, &analyzer, currentValues, convolutionOf] {
+                const auto v = currentValues();
+                return analyzer.request (v, p.getLastTempo(), p.getCurrentSampleRate(), convolutionOf (v));
+            };
+            host.getLive = [&state] { return juce::jlimit (0, 2, (int) state.state.getProperty (kTailLiveProperty, 0)); };
+            host.setLive = [&p, &state] (int mode) {
+                state.state.setProperty (kTailLiveProperty, mode, nullptr);
+                p.getTailRecorder().setEnabled (mode == ui::EqPanelHost::LiveAudio);
+            };
+            p.getTailRecorder().setEnabled (host.getLive() == ui::EqPanelHost::LiveAudio);
+            host.updateLive = [&p, &analyzer, currentHash, getLive = host.getLive, start = host.startAnalysis, last = std::uint64_t {},
+                               since = juce::uint32 {}] () mutable {
+                const int mode = getLive();
+                if (mode == ui::EqPanelHost::LiveAudio)
+                {
+                    p.getTailRecorder().setEnabled (true); // (a loaded session may have changed the mode)
+                    analyzer.requestRecorded (p.getTailRecorder(), currentHash());
+                }
+                if (mode != ui::EqPanelHost::LiveSetting)
+                    return;
+                const auto hash = currentHash();
+                const auto now = juce::Time::getMillisecondCounter();
+                if (hash != last)
+                {
+                    last = hash;
+                    since = now;
+                }
+                if (now - since > 350 && ! analyzer.isBusy() && (hash != analyzer.getAnalysedHash() || analyzer.isFromAudio()))
+                    start(); // the setting has rested: analyse it
+            };
+            host.isFromAudio = [&analyzer] { return analyzer.isFromAudio(); };
             host.isAnalysing = [&analyzer] { return analyzer.isBusy(); };
             host.analysisSerial = [&analyzer] { return analyzer.getSerial(); };
             host.analysisResult = [&analyzer] { return analyzer.getResult(); };
-            host.settingHash = [currentValues] { return TailAnalyzer::hashValues (currentValues()); };
+            host.settingHash = currentHash;
             host.analysedHash = [&analyzer] { return analyzer.getAnalysedHash(); };
             eqPanel = new ui::EqPanel (state, std::move (host));
             eqPanel->onAnalysis = [this] (const reverb::TailAnalysis& a, bool stale) { eqDisplay.setTailAnalysis (a, stale); };
@@ -104,6 +142,8 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
             };
             panel = eqPanel;
         }
+        else if (juce::String (defs[i].group) == "Shape")
+            panel = shapePanel = new ui::ShapePanel (state);
         else if (juce::String (defs[i].group) == "Smart")
             panel = smartPanel = new ui::SmartPanel (state);
         else if (juce::String (defs[i].group) == "Convolution")

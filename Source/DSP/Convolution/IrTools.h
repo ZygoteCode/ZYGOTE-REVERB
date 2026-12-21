@@ -65,6 +65,9 @@ struct IrAnalysis
 
 IrAnalysis analyseImpulseResponse (const IrData& ir);
 
+/** Decay time of a signal by Schroeder integration (T30, T20 when it is too short; 0 if neither fits). */
+double measureDecayTime (const std::vector<float>& h, double sampleRate);
+
 /** Energy decay curve (Schroeder backward integration, dB, 0 dB at the start). */
 std::vector<double> energyDecayCurveDb (const std::vector<float>& h);
 

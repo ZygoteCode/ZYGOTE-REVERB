@@ -6,6 +6,7 @@
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Core/Smoothing.h"
 #include "DSP/Eq/EqBand.h"
+#include "DSP/Eq/GraphicEq.h"
 #include "DSP/Filters/Biquad.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
 #include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
@@ -31,26 +32,33 @@ struct ConvolutionBuildSpec
     IrProcessOptions processing; // trim / start / length / reverse / normalise (targetRate is set by the builder)
     double splitS = 0.080;       // hybrid: IR -> tail transition time (40 .. 500 ms)
     TrueStereoOrder order = TrueStereoOrder::LL_LR_RL_RR;
+    bool classic = false;        // hybrid: the tail and the hand-over of v0.3
 
     [[nodiscard]] bool operator== (const ConvolutionBuildSpec& o) const noexcept
     {
         const auto& a = processing;
         const auto& b = o.processing;
-        return mode == o.mode && splitS == o.splitS && order == o.order && a.trimOnset == b.trimOnset && a.startMs == b.startMs
+        return mode == o.mode && splitS == o.splitS && order == o.order && classic == o.classic && a.trimOnset == b.trimOnset && a.startMs == b.startMs
                && a.lengthFraction == b.lengthFraction && a.fadeOutMs == b.fadeOutMs && a.reverse == b.reverse
                && a.normalize == b.normalize && a.gainDb == b.gainDb;
     }
 };
 
 /** The algorithmic tail of the hybrid mode, matched offline to the IR (docs/CONVOLUTION_ENGINE.md
-    section 7): decay from the IR's octave-band T30, level from the energy the IR's early window
-    leaves out, in three bands (broadband gain + 250 Hz / 4 kHz shelves, refined iteratively on a
-    rendered tail). */
+    section 7). Decay times from the T30 of the IR in ten octave bands (decay EQ of the network),
+    levels from the energy the IR's early window leaves out in the same bands (ten-band equaliser),
+    and a window that closes exactly as fast as the energy of the rendered tail builds up:
+    w^2(t) = 1 - F(t) / F_exp(t). With `classic` as in v0.3: three bands (broadband gain + 250 Hz /
+    4 kHz shelves) and a 30 ms raised-cosine window. */
 struct HybridTailMatch
 {
+    static constexpr int kBands = DecaySpec::kGraphicBands;
+
+    bool classic = true;
     DecaySpec decay;
     double gain = 0.0;
-    double lowShelfDb = 0.0, highShelfDb = 0.0;
+    double lowShelfDb = 0.0, highShelfDb = 0.0;  // classic
+    std::array<double, kBands> bandDb {};        // level of each octave (graphic EQ)
     double delayS = 0.0;              // input delay of the tail (its first output lands at split - fade)
     double splitS = 0.0, fadeS = 0.0;
     double matchErrorDb[3] {};        // residual energy error at 125 Hz / 1 kHz / 8 kHz (reported)
@@ -97,7 +105,8 @@ struct ConvolutionSettings
 };
 
 /** The fixed structure of the hybrid tail, shared by the node and the offline matching: 16-line
-    Hadamard FDN (20 .. 65 ms, prime lengths), 4-stage input diffusers, gentle modulation. */
+    Hadamard FDN (20 .. 65 ms, prime lengths), 4-stage input diffusers, gentle modulation; since v0.4
+    with scattering, passive interpolation and output taps, and smaller diffusers. */
 struct HybridTailStructure
 {
     static constexpr int kLines = 16;
@@ -107,7 +116,11 @@ struct HybridTailStructure
     static constexpr double kDiffuserSizeMs = 8.0, kDiffuserCoefficient = 0.6;
     static constexpr double kModDepthMs = 0.15, kModRateHz = 0.37;
 
-    static void configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double sampleRate) noexcept;
+    static constexpr double kScatterMs = 2.5;
+
+    static void configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double sampleRate, bool classic) noexcept;
+    /** The levels of `m` as settings of the tail's graphic EQ. */
+    static GraphicEqSettings equaliser (const HybridTailMatch& m) noexcept;
 };
 
 /** CONV node of the ZUEIM graph: pre-delay -> partitioned convolution (+ hybrid tail) -> low/high
@@ -152,7 +165,9 @@ private:
     AllpassDiffuser tailDiffuser[2];
     DelayLine<float> tailDelay[2];
     OnePoleSmoother tailDelaySamples, tailGain;
-    Biquad tailLowShelf[2], tailHighShelf[2];
+    Biquad tailLowShelf[2], tailHighShelf[2]; // classic
+    GraphicEq tailEq;
+    bool tailClassic = true;
     double tailGainTarget = 0.0, tailShelfMax = 1.0;
     bool tailActive = false;
 

@@ -87,6 +87,8 @@ public:
     ConvolutionManager& getConvolutionManager() noexcept { return *convolution; }
     /** Background analysis of the tail of the current setting (EQ panel, TAIL page). */
     TailAnalyzer& getTailAnalyzer() noexcept { return tailAnalyzer; }
+    /** Records tails from the audio for it (switched on by the TAIL page). */
+    TailRecorder& getTailRecorder() noexcept { return tailRecorder; }
 
 protected:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
@@ -107,6 +109,7 @@ private:
     juce::AudioParameterBool* bypassParameter = nullptr;
     std::unique_ptr<presets::PresetManager> presetManager;
     std::unique_ptr<ConvolutionManager> convolution; // after the engine: destroyed first
+    TailRecorder tailRecorder;
     TailAnalyzer tailAnalyzer;                       // worker joined on destruction
 
     // Soft bypass (20 ms crossfade) with a pre-allocated dry copy.

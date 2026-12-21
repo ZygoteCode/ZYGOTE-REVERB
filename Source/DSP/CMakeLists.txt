@@ -10,6 +10,9 @@ add_library(zygote_reverb_dsp STATIC
     Convolution/ConvolutionEngine.cpp
     Convolution/IrTools.cpp
     Convolution/SyntheticIr.cpp
+    Convolution/SpringIr.cpp
+    Convolution/IrMorph.cpp
+    Convolution/IrRecipe.cpp
     Convolution/ConvolutionNode.cpp
     Eq/EqBand.cpp
     Eq/ParametricEq.cpp
@@ -17,6 +20,7 @@ add_library(zygote_reverb_dsp STATIC
     Dynamics/SmartControls.cpp
     Analysis/TailAnalysis.cpp
     Analysis/TailEstimate.cpp
+    Analysis/DecayFit.cpp
     Reverb/FDN/FdnKernel.cpp
     Reverb/FDN/FractionalInterpolator.cpp
     Reverb/FDN/FdnDesign.cpp

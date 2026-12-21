@@ -33,6 +33,7 @@ target_sources(zygote_reverb_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/ConvolutionPanel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/EqDisplay.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/EqPanel.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/ShapePanel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/SmartPanel.cpp"
 )
 

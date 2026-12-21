@@ -39,15 +39,18 @@ private:
     void chooseFile();
     void useUserFile();
     void setParameter (const char* id, float plainValue);
+    [[nodiscard]] bool usesSpring() const;
 
     juce::AudioProcessorValueTreeState& state;
     ConvolutionPanelHost host;
-    ChoiceBox source, order;
+    ChoiceBox source, sourceB, order;
+    Knob morph;
     SegmentedSelector mode;
     Toggle reverse;
     juce::TextButton loadButton { "LOAD IR FILE..." }, captureButton { "CAPTURE REVERB" };
     IrDisplay display;
-    juce::OwnedArray<Knob> knobs;
+    juce::OwnedArray<Knob> knobs, springKnobs;
+    bool springShown = false;
     std::unique_ptr<juce::FileChooser> chooser;
     std::uint64_t shownSerial = ~std::uint64_t {};
 };

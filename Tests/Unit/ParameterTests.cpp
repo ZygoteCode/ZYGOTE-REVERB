@@ -84,7 +84,8 @@ TEST_CASE ("Convolution parameters: real-time controls and kernel build spec", "
     REQUIRE (specs()[(std::size_t) sendIndex ((int) Node::EarlyReflections, kWetOutput)].name == "Send Early Reflections > Output");
     REQUIRE (specs()[(std::size_t) sendIndex (kInputSource, (int) Node::Convolution)].name == "Send Input > Convolution");
     REQUIRE_FALSE (mapToEngine (v.data(), 120.0, 48000.0).routing.enabled[(std::size_t) Node::Convolution]);
-    REQUIRE (convolutionSource (v.data()) == 2); // Velvet Hall
+    REQUIRE (irRecipe (v.data()).sourceA == 2); // Velvet Hall
+    REQUIRE (irRecipe (v.data()).morph == 0.0);
     REQUIRE (specs()[(std::size_t) convSource].choices[0] == "User IR File");
 
     v[(std::size_t) onConv] = 1.0f;
