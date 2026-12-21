@@ -117,17 +117,33 @@ void ZusteEngine::reset() noexcept
     telemetry.protectionReductionDb = 0.0f;
 }
 
+void configureLateNetwork (FeedbackDelayNetwork& fdn, const LateSettings& s, double fs) noexcept
+{
+    fdn.setStructure (s.structure);
+    setup::configureFdnLines (fdn, s.lines, s.minDelayMs, s.maxDelayMs, s.seed, fs);
+    fdn.setMatrixType (s.matrix);
+    fdn.setModulation (s.modDepthMs * 1.0e-3 * fs, s.modRateHz);
+    fdn.setShimmer (s.shimmer);
+    fdn.setDecay (s.decay);
+}
+
 void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
 {
     const auto& c = current.late;
     const bool structure = force || s.lines != c.lines || s.minDelayMs != c.minDelayMs || s.maxDelayMs != c.maxDelayMs
                            || s.seed != c.seed;
+    const bool layout = force || ! (s.structure == c.structure);
+    if (layout)
+        fdn.setStructure (s.structure);
     if (structure)
         setup::configureFdnLines (fdn, s.lines, s.minDelayMs, s.maxDelayMs, s.seed, fs);
-    if (structure || s.decay != c.decay)
-        fdn.setDecay (s.decay);
+    // The modulation goes first: the loss of the modulated reads is part of the decay design.
     if (force || s.modDepthMs != c.modDepthMs || s.modRateHz != c.modRateHz)
         fdn.setModulation (s.modDepthMs * 1.0e-3 * fs, s.modRateHz);
+    if (structure || layout || s.decay != c.decay || (s.modDepthMs > 0.0) != (c.modDepthMs > 0.0))
+        fdn.setDecay (s.decay);
+    fdn.setShimmer (s.shimmer);
+    fdn.setFreezeMode (s.freezeMode);
     fdn.setMatrixType (s.matrix);
     fdn.setFreeze (s.freeze);
     fdn.setFreezeModulation (current.smart.freezeModulation);
@@ -143,8 +159,9 @@ void ZusteEngine::updateGainBounds() noexcept
     g[(std::size_t) Node::EarlyReflections] = earlyPatternGain * dbToAmplitude (s.earlyLevelDb) * eqEarly.maxGain();
     // ||D(z) A|| <= max_i |H_i| for an orthogonal A: the bound is set by the line that loses least
     // per pass, i.e. the shortest line at the longest band decay (conservative, never optimistic).
-    const double loop = s.late.freeze ? 1.0 - 1.0 / kFrozenGainBound : fdn.maxLoopGain();
-    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) / std::max (1.0 - loop, 1.0 / kFrozenGainBound) * eqLate.maxGain();
+    const bool held = s.late.freeze && s.late.freezeMode != FreezeMode::KillInput;
+    const double loop = held ? 1.0 - 1.0 / kFrozenGainBound : fdn.maxLoopGain();
+    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) * fdn.outputNorm() / std::max (1.0 - loop, 1.0 / kFrozenGainBound) * eqLate.maxGain();
 
     double taps = 0.0;
     if (s.delay.mode == DelayMode::MultiTap)
@@ -194,17 +211,17 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     }
     if (force || s.early.dampingHz != current.early.dampingHz)
         early.setDampingHz (s.early.dampingHz);
-    if (force || s.wetLowCutHz != current.wetLowCutHz)
+    if (force || s.wetLowCutHz != current.wetLowCutHz || s.matching != current.matching)
     {
         wetLowCutOn = s.wetLowCutHz > 20.5;
         for (auto& f : wetLowCut)
-            f.setCoefficients (designBiquad (FilterType::HighPass, s.wetLowCutHz, 0.70710678118654752440, 0.0, fs));
+            f.setCoefficients (designCut (CutType::LowCut, s.wetLowCutHz, fs, s.matching));
     }
-    if (force || s.wetHighCutHz != current.wetHighCutHz)
+    if (force || s.wetHighCutHz != current.wetHighCutHz || s.matching != current.matching)
     {
         wetHighCutOn = s.wetHighCutHz < 19999.0;
         for (auto& f : wetHighCut)
-            f.setCoefficients (designBiquad (FilterType::LowPass, s.wetHighCutHz, 0.70710678118654752440, 0.0, fs));
+            f.setCoefficients (designCut (CutType::HighCut, s.wetHighCutHz, fs, s.matching));
     }
 
     delay.setSettings (s.delay);

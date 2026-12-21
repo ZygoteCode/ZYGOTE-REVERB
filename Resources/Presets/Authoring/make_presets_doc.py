@@ -67,7 +67,7 @@ def main() -> None:
         by_cat[p["category"]].append(p)
     lines = ["# ZYGOTE REVERB — Libreria di preset", "",
              "Generato da `Resources/Presets/Authoring/make_presets_doc.py`. Ogni preset è un file JSON versionato",
-             "(`schema: zygote-reverb-preset`, `schemaVersion: 1`) con nome, categoria, descrizione, caso d'uso",
+             "(`schema: zygote-reverb-preset`, `schemaVersion: 2`) con nome, categoria, descrizione, caso d'uso",
              "(*intendedSource*), risultato previsto (*intendedResult*), limiti (*limitations*), autore, versione e",
              "**tutti** i parametri (algoritmo, decadimento, EQ, tempi e sincronizzazione, stereo, grafo di routing",
              "completo con le 72 mandate e gli interruttori degli 8 nodi). I valori mancanti in un file prendono il default;",

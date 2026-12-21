@@ -82,7 +82,7 @@ struct Spec
     X (dlyFlutter,     "dlyFlutter",     "Flutter",          Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Delay") \
     X (dlyDuck,        "dlyDuck",        "Delay Ducking",    Float,    0.0f,  24.0f,    0.0f,   0.0f, "dB",  "Delay") \
     X (dlyDuckThresh,  "dlyDuckThresh",  "Duck Threshold",   Float,  -60.0f,   0.0f,  -30.0f,   0.0f, "dB",  "Delay") \
-    X (dlyTimeMode,    "dlyTimeMode",    "Time Change",      Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Delay") \
+    X (dlyTimeMode,    "dlyTimeMode",    "Time Change",      Choice,   0.0f,   4.0f,    0.0f,   0.0f, "",    "Delay") \
     X (dlyFreeze,      "dlyFreeze",      "Delay Freeze",     Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Delay") \
     X (dlyTap1,        "dlyTap1",        "Tap 1/4",          Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Delay") \
     X (dlyTap2,        "dlyTap2",        "Tap 1/2",          Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Delay") \
@@ -193,7 +193,25 @@ struct Spec
     X (adSensitivity,  "adSensitivity",  "Damping Sensitivity",Float,  0.0f, 100.0f,   50.0f,   0.0f, "%",   "Smart") \
     X (adAttack,       "adAttack",       "Damping Attack",   Float,    1.0f, 200.0f,   20.0f,  20.0f, "ms",  "Smart") \
     X (adRelease,      "adRelease",      "Damping Release",  Float,   20.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Smart") \
-    X (freezeMod,      "freezeMod",      "Freeze Modulation",Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb")
+    X (freezeMod,      "freezeMod",      "Freeze Modulation",Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb") \
+    /* v0.4: sound engine (sessions saved by earlier versions load as Classic), freeze modes */ \
+    X (engine,         "engine",         "Sound Engine",     Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb") \
+    X (freezeMode,     "freezeMode",     "Freeze Mode",      Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Reverb") \
+    /* decay slopes: times relative to Decay, levels relative to the first slope */ \
+    X (slopes,         "slopes",         "Decay Slopes",     Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Shape") \
+    X (slope2Time,     "slope2Time",     "Slope 2 Time",     Float,   0.05f,  10.0f,    2.5f,   1.0f, "x",   "Shape") \
+    X (slope2Level,    "slope2Level",    "Slope 2 Level",    Float,  -60.0f,   6.0f,  -15.0f,   0.0f, "dB",  "Shape") \
+    X (slope3Time,     "slope3Time",     "Slope 3 Time",     Float,   0.05f,  10.0f,   0.35f,   1.0f, "x",   "Shape") \
+    X (slope3Level,    "slope3Level",    "Slope 3 Level",    Float,  -60.0f,   6.0f,   -6.0f,   0.0f, "dB",  "Shape") \
+    /* shimmer: pitch-shifted recirculation inside the late network */ \
+    X (shimAmount,     "shimAmount",     "Shimmer",          Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Shape") \
+    X (shimPitch,      "shimPitch",      "Shimmer Pitch",    Int,    -24.0f,  24.0f,   12.0f,   0.0f, "st",  "Shape") \
+    X (shimTone,       "shimTone",       "Shimmer Tone",     Float, 1000.0f, 16000.0f, 7000.0f, 5000.0f, "Hz", "Shape") \
+    /* reverse delay */ \
+    X (dlyReverse,     "dlyReverse",     "Reverse",          Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Delay") \
+    /* IR morphing: second source and position between the two */ \
+    X (convSourceB,    "convSourceB",    "IR Source B",      Choice,   0.0f,  12.0f,    4.0f,   0.0f, "",    "Convolution") \
+    X (convMorph,      "convMorph",      "IR Morph",         Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Convolution")
 // clang-format on
 
 enum Index : int

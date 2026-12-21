@@ -81,6 +81,7 @@ juce::Result PresetManager::parse (const juce::String& text, PresetInfo& info, j
     info.intendedResult = root["intendedResult"].toString();
     info.limitations    = root["limitations"].toString();
     info.irFile         = root["irFile"].toString();
+    info.schemaVersion  = (int) root["schemaVersion"];
     if (info.category.isEmpty())
         info.category = "User";
     parameters = root["parameters"];
@@ -175,6 +176,10 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
                 const auto range = ranged->getNormalisableRange();
                 normalised = ranged->convertTo0to1 (juce::jlimit (range.start, range.end, (float) (double) value));
             }
+        }
+        else if (info.schemaVersion < 2 && pid == "engine")
+        {
+            normalised = ranged->convertTo0to1 (1.0f); // made with the v0.3 engine: sounds as it did
         }
         ranged->beginChangeGesture();
         ranged->setValueNotifyingHost (normalised);

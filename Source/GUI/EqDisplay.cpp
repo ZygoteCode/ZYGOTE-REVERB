@@ -98,14 +98,14 @@ void EqDisplay::recompute()
     {
         geqIn.prepare (fs);
         geqOut.prepare (fs);
-        decayNet.prepare (fs, 0.35);
+        decayNet.prepareForDesign (fs, 0.35);
         preparedFs = fs;
     }
     const auto& st = model.settings;
     geqIn.setSettings (st.geqInput);
     geqOut.setSettings (st.geqOutput);
-    const auto lc = reverb::designBiquad (reverb::FilterType::HighPass, st.wetLowCutHz, 0.70710678, 0.0, fs);
-    const auto hc = reverb::designBiquad (reverb::FilterType::LowPass, st.wetHighCutHz, 0.70710678, 0.0, fs);
+    const auto lc = reverb::designCut (reverb::CutType::LowCut, st.wetLowCutHz, fs, st.matching);
+    const auto hc = reverb::designCut (reverb::CutType::HighCut, st.wetHighCutHz, fs, st.matching);
 
     using reverb::EqStereoMode;
     const auto onA = [] (EqStereoMode m) { return m == EqStereoMode::Stereo || m == EqStereoMode::Mid || m == EqStereoMode::Left; };
@@ -123,7 +123,7 @@ void EqDisplay::recompute()
         if (p != nullptr && p->on)
             for (int b = 0; b < params::eqSlotBands (v); ++b)
                 if (const auto& band = p->bands[(std::size_t) b]; band.on)
-                    bands.emplace_back (reverb::designEqBand (band.type, band.freqHz, band.q, band.gainDb, fs), band.stereo);
+                    bands.emplace_back (reverb::designEqBand (band.type, band.freqHz, band.q, band.gainDb, fs, p->matching), band.stereo);
         const bool on = ! bands.empty() || geq != nullptr || cuts;
         bool alt = geq != nullptr && ! onA (geqMode);
         for (const auto& b : bands)
@@ -174,26 +174,20 @@ void EqDisplay::recompute()
     decayCurve.assign (kPoints, 1.0f);
     if (decayActive)
     {
-        reverb::setup::configureFdnLines (decayNet, late.lines, late.minDelayMs, late.maxDelayMs, late.seed, fs);
-        const int n = decayNet.getNumLines();
-        const double target = std::sqrt (late.minDelayMs * late.maxDelayMs) * 1.0e-3 * fs;
-        int line = 0;
-        for (int i = 1; i < n; ++i)
-            if (std::abs (decayNet.getDelayLength (i) - target) < std::abs (decayNet.getDelayLength (line) - target))
-                line = i;
+        reverb::configureLateNetwork (decayNet, late, fs);
         auto base = late.decay;
         base.graphicScale.fill (1.0);
         for (auto& b : base.bands)
             b.on = false;
         decayNet.setDecay (base);
-        std::vector<double> baseDb ((std::size_t) kPoints);
+        std::vector<double> plain ((std::size_t) kPoints);
         for (int i = 0; i < kPoints; ++i)
-            baseDb[(std::size_t) i] = decayNet.lineLoopGainDb (line, std::min (freqAtIndex (i, kPoints), 0.49 * fs));
+            plain[(std::size_t) i] = decayNet.reverberationTime (std::min (freqAtIndex (i, kPoints), 0.49 * fs));
         decayNet.setDecay (late.decay);
         for (int i = 0; i < kPoints; ++i)
         {
-            const double eq = decayNet.lineLoopGainDb (line, std::min (freqAtIndex (i, kPoints), 0.49 * fs));
-            decayCurve[(std::size_t) i] = (float) std::clamp (eq < -1.0e-9 ? baseDb[(std::size_t) i] / eq : kMaxScale, kMinScale * 0.5, kMaxScale * 2.0);
+            const double equalised = decayNet.reverberationTime (std::min (freqAtIndex (i, kPoints), 0.49 * fs));
+            decayCurve[(std::size_t) i] = (float) std::clamp (equalised / plain[(std::size_t) i], kMinScale * 0.5, kMaxScale * 2.0);
         }
     }
 }

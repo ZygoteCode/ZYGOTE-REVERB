@@ -33,10 +33,17 @@ struct LateSettings
     double modDepthMs = 0.25;
     double modRateHz = 0.5;
     bool freeze = false;
+    FreezeMode freezeMode = FreezeMode::Freeze;
     std::uint64_t seed = 1;
+    FdnStructure structure;       // v0.4: interpolator, scattering, output taps, decay slopes
+    ShimmerSettings shimmer;
 
     [[nodiscard]] bool operator== (const LateSettings&) const = default;
 };
+
+/** Sets every design parameter of a late network at once (displays and tools; the engine applies
+    changes one by one). */
+void configureLateNetwork (FeedbackDelayNetwork& fdn, const LateSettings& s, double sampleRate) noexcept;
 
 struct EarlySettings
 {
@@ -49,6 +56,7 @@ struct EarlySettings
         const auto& b = o.room;
         return a.lx == b.lx && a.ly == b.ly && a.lz == b.lz && a.sx == b.sx && a.sy == b.sy && a.sz == b.sz && a.rx == b.rx
                && a.ry == b.ry && a.rz == b.rz && a.micSpacing == b.micSpacing && a.reflectivity == b.reflectivity
+               && a.balance == b.balance
                && a.maxOrder == b.maxOrder && a.maxTimeSeconds == b.maxTimeSeconds;
     }
 };
@@ -88,6 +96,7 @@ struct EngineSettings
     double width = 1.0;         // 0 .. 2 Mid/Side width of the wet bus
     double wetLowCutHz = 20.0;  // wet-bus 2nd-order high-pass (bypassed at <= 20 Hz)
     double wetHighCutHz = 20000.0; // wet-bus 2nd-order low-pass (bypassed at >= 20 kHz)
+    EqMatching matching = EqMatching::Bilinear; // design of the wet-bus cuts (the EQs carry their own)
     bool cycleGuard = true;
     bool outputProtection = true;
 };

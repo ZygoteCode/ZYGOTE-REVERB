@@ -9,6 +9,7 @@ function(zygote_apply_compiler_options target)
             /Zc:__cplusplus # report the real language level
             /Zc:preprocessor
             /fp:precise     # deterministic floating point; no fast-math reassociation
+            /wd4324         # padding added by alignas is intended (vector kernels)
             /bigobj)
         target_compile_definitions(${target} PRIVATE _USE_MATH_DEFINES NOMINMAX)
     else()

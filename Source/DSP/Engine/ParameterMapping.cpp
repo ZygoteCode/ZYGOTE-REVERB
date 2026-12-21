@@ -25,6 +25,7 @@ namespace
     {
         ParametricEqSettings e;
         e.on = on (v, eqOnIndex (slot));
+        e.matching = choice (v, engine) == 1 ? EqMatching::Bilinear : EqMatching::Matched;
         for (int b = 0; b < eqSlotBands (slot); ++b)
         {
             auto& band = e.bands[(std::size_t) b];
@@ -88,8 +89,14 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     c.earlyDampingHz = v[earlyDamping];
     c.quality = std::clamp (choice (v, quality), 0, 2);
     c.freeze = on (v, freeze);
+    c.classic = choice (v, engine) == 1;
+    c.slopes = 1 + std::clamp (choice (v, slopes), 0, 2);
+    c.slopeTime = { 1.0, (double) v[slope2Time], (double) v[slope3Time] };
+    c.slopeLevelDb = { 0.0, (double) v[slope2Level], (double) v[slope3Level] };
     model = buildSpaceModel (c, fs);
     e.late = model.late;
+    e.late.freezeMode = (FreezeMode) std::clamp (choice (v, freezeMode), 0, (int) FreezeMode::Count - 1);
+    e.late.shimmer = { pct (v, shimAmount), (double) v[shimPitch], (double) v[shimTone] };
     // Decay EQ (v0.3) on top of the model's three-band decay.
     for (int k = 0; k < DecaySpec::kGraphicBands; ++k)
         e.late.decay.graphicScale[(std::size_t) k] = v[decEq01 + k];
@@ -176,6 +183,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     cv.preDelayS = v[convPreDelay] * 1.0e-3;
     cv.lowCutHz = v[convLowCut];
     cv.highCutHz = v[convHighCut];
+    cv.matching = c.classic ? EqMatching::Bilinear : EqMatching::Matched;
     cv.width = pct (v, convWidth);
     cv.tailDecayScale = v[convTailDecay];
     cv.tailLevelDb = v[convTailLevel];
@@ -198,6 +206,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.width = pct (v, width);
     e.wetLowCutHz = v[wetLowCut];
     e.wetHighCutHz = v[wetHighCut];
+    e.matching = c.classic ? EqMatching::Bilinear : EqMatching::Matched;
     e.cycleGuard = on (v, cycleGuard);
     e.outputProtection = on (v, protection);
 

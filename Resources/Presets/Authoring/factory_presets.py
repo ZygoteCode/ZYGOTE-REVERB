@@ -39,7 +39,7 @@ def P(name: str, category: str, description: str, source: str, result: str, limi
         params.update(part)
     params.update(extra)
     validate(params)
-    LIBRARY.append({"schema": "zygote-reverb-preset", "schemaVersion": 1, "name": name, "category": category,
+    LIBRARY.append({"schema": "zygote-reverb-preset", "schemaVersion": 2, "name": name, "category": category,
                     "description": description, "intendedSource": source, "intendedResult": result,
                     "limitations": limits, "author": "ZygoteCode", "version": VERSION, "parameters": params})
 

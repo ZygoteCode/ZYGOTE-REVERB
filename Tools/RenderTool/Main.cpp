@@ -1,11 +1,14 @@
 // zygote_reverb_render - offline renderer for the measurement harness (docs/MEASUREMENTS.md).
 //
 //   zygote_reverb_render <out.wav> [--fs 48000] [--seconds 6] [--input impulse|burst]
-//                        [--block 512] [--ir file.wav] [id=value ...]
+//                        [--block 512] [--ir file.wav] [--tune key=value ...] [id=value ...]
 //
 // Parameters are given by ID in their natural units (same table as the plug-in, docs/PARAMETERS.md);
 // choices by index. The output is the plug-in output (dry + wet) for a unit impulse at t = 0 on both
 // channels, or for a 50 ms white-noise burst. Set dry=-60 to measure the wet response only.
+// --tune overrides a structural constant of the late network, for research only: scatter (ms),
+// taps (1..4), offset and dsize (times the model's tail offset and diffuser size), poly (0/1),
+// stages of the input diffuser, seed.
 // With onConv=1 the convolution node is prepared exactly as in the plug-in (built-in synthetic IR,
 // or --ir for convSource=0), synchronously, before the first sample.
 #include "../Common/WavReader.h"
@@ -21,6 +24,8 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 int main (int argc, char** argv)
 {
@@ -34,6 +39,7 @@ int main (int argc, char** argv)
     double fs = 48000.0, seconds = 6.0, tempo = 120.0;
     int block = 512;
     std::string input = "impulse", irFile;
+    std::vector<std::pair<std::string, double>> tuning;
     auto values = params::defaultValues();
     const auto& table = params::specs();
     for (int i = 2; i < argc; ++i)
@@ -45,6 +51,12 @@ int main (int argc, char** argv)
         else if (a == "--block" && i + 1 < argc) block = std::max (1, std::atoi (argv[++i]));
         else if (a == "--tempo" && i + 1 < argc) tempo = std::atof (argv[++i]);
         else if (a == "--ir" && i + 1 < argc) irFile = argv[++i];
+        else if (a == "--tune" && i + 1 < argc)
+        {
+            const std::string t = argv[++i];
+            const auto eq = t.find ('=');
+            tuning.emplace_back (t.substr (0, eq), eq == std::string::npos ? 0.0 : std::atof (t.substr (eq + 1).c_str()));
+        }
         else if (const auto eq = a.find ('='); eq != std::string::npos)
         {
             const std::string id = a.substr (0, eq);
@@ -70,7 +82,22 @@ int main (int argc, char** argv)
 
     auto enginePtr = std::make_unique<ZusteEngine>();
     auto& engine = *enginePtr;
-    const auto settings = params::mapToEngine (values.data(), tempo, fs);
+    auto settings = params::mapToEngine (values.data(), tempo, fs);
+    for (const auto& [key, value] : tuning)
+    {
+        if (key == "scatter") settings.late.structure.scatterMs = value;
+        else if (key == "taps") settings.late.structure.outputTaps = (int) value;
+        else if (key == "offset") settings.lateOffsetS *= value;
+        else if (key == "poly") settings.late.structure.polyphase = value > 0.5;
+        else if (key == "stages") settings.late.diffusionStages = (int) value;
+        else if (key == "dsize") settings.late.diffusionSizeMs *= value;
+        else if (key == "seed") settings.late.seed = (std::uint64_t) value;
+        else
+        {
+            std::fprintf (stderr, "unknown tuning key '%s'\n", key.c_str());
+            return 2;
+        }
+    }
     engine.setSettings (settings);
     engine.prepare (fs, block);
 

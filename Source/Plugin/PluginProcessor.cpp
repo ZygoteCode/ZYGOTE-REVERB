@@ -1,7 +1,8 @@
 #include "Plugin/PluginProcessor.h"
 
+#include "DSP/Analysis/TailEstimate.h"
+
 #include "Plugin/PluginEditor.h"
-#include "Plugin/TailEstimate.h"
 
 #include <limits>
 
@@ -185,7 +186,7 @@ double ZygoteReverbProcessor::getTailLengthSeconds() const
 {
     std::array<float, kMaxParameters> v {};
     reader.read (v);
-    return estimateTailSeconds (v.data(), convolution->getTailSeconds (v[(std::size_t) params::convTailDecay]));
+    return estimateTailSeconds (v.data(), lastTempo.load (std::memory_order_relaxed), convolution->getTailSeconds (v[(std::size_t) params::convTailDecay]));
 }
 
 juce::AudioProcessorParameter* ZygoteReverbProcessor::getBypassParameter() const { return bypassParameter; }
@@ -205,7 +206,19 @@ void ZygoteReverbProcessor::setStateInformation (const void* data, int sizeInByt
         if (xml->hasTagName (state.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml (*xml);
-            // Parameters missing from older states keep their defaults (APVTS behaviour).
+            // Parameters an older state does not know get their defaults, whatever this instance
+            // was set to before; sessions saved before v0.4 keep the sound engine they were made with.
+            const bool beforeEngines = (int) tree.getProperty (kStateVersionProperty, 1) < 2;
+            for (auto* p : getParameters())
+                if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
+                    if (const auto id = ranged->getParameterID(); ! tree.getChildWithProperty ("id", id).isValid())
+                    {
+                        juce::ValueTree missing ("PARAM");
+                        missing.setProperty ("id", id, nullptr);
+                        const bool classic = beforeEngines && id == "engine";
+                        missing.setProperty ("value", classic ? 1.0f : ranged->convertFrom0to1 (ranged->getDefaultValue()), nullptr);
+                        tree.appendChild (missing, nullptr);
+                    }
             state.replaceState (tree);
             state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
             convolution->setUserIrFile (tree.getProperty (kIrFileProperty).toString());

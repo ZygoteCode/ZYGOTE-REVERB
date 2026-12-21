@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 
 namespace zygote::reverb
 {
@@ -62,6 +63,15 @@ inline double hadamardEntry (int row, int col, int n) noexcept
         v >>= 1;
     }
     return (parity ? -1.0 : 1.0) / std::sqrt ((double) n);
+}
+
+/** Fixed sign of line k of a group of `size` lines (4, 8, 16, 32) in both output rows. Hadamard rows
+    alone would make each output equal to one entry of the feedback product; with these signs every
+    output mixes all of them (no single entry weighs more than 0.75), and the rows stay orthogonal. */
+inline double outputSign (int size, int k) noexcept
+{
+    const std::uint32_t minus = size <= 4 ? 0xEu : (size == 8 ? 0xFEu : (size == 16 ? 0xB8B7u : 0xC2748501u));
+    return ((minus >> k) & 1u) != 0u ? -1.0 : 1.0;
 }
 
 } // namespace zygote::reverb

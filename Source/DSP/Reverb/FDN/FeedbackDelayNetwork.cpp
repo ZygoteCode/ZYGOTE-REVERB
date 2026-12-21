@@ -1,255 +1,716 @@
+// Feedback delay network: preparation, structure and processing (the filters: FdnDesign.cpp).
 #include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
+
+#include "DSP/Reverb/FDN/FractionalInterpolator.h"
+
+#include <cstring>
 
 namespace zygote::reverb
 {
 namespace
 {
-    constexpr double kShelfQ = 0.70710678118654752440;
     constexpr double kFreezeGain = 1.0 - 1.0e-6;
     constexpr double kFreezeFadeS = 0.050;
+    constexpr double kMaxScatterS = 0.005;
+    constexpr double kStructureFadeS = 0.020;
+    constexpr double kLengthFadeS = 0.020;
+    constexpr double kLinesPerSecond = 3000.0; // decay-EQ designs while the network runs
+    constexpr double kGovernorCeiling = 0.05;  // mean square per line held by the Infinite mode
+    constexpr int kModInterval = 32;           // control period of the LFOs (as ControlRateLfo)
+    constexpr int kSettledAge = 1 << 30;
+    constexpr int kB = FeedbackDelayNetwork::kBlock;
+
+    /** Groups of the slopes: all lines; halves; half, quarter, quarter. */
+    int groupLayout (int lines, int slopes, int (&first)[3], int (&size)[3]) noexcept
+    {
+        const int groups = lines < 8 ? 1 : std::clamp (slopes, 1, 3);
+        first[0] = 0;
+        size[0] = groups == 1 ? lines : lines / 2;
+        first[1] = lines / 2;
+        size[1] = groups == 2 ? lines / 2 : lines / 4;
+        first[2] = 3 * lines / 4;
+        size[2] = lines / 4;
+        return groups;
+    }
 } // namespace
 
-void FeedbackDelayNetwork::prepare (double sampleRate, double maxDelaySeconds)
+// ---------------------------------------------------------------------------------- preparation
+
+void FeedbackDelayNetwork::prepare (double sampleRate, double maxDelaySeconds) { configure (sampleRate, maxDelaySeconds, true); }
+void FeedbackDelayNetwork::prepareForDesign (double sampleRate, double maxDelaySeconds) { configure (sampleRate, maxDelaySeconds, false); }
+
+void FeedbackDelayNetwork::configure (double sampleRate, double maxDelaySeconds, bool withSignal)
 {
-    cachedLoopGain = -1.0;
     fs = sampleRate;
+    kernels = &fdnKernels();
     maxDelaySamples = (int) std::ceil (maxDelaySeconds * fs) + 8;
-    for (auto& l : lines)
-    {
-        l.delay.prepare (maxDelaySamples);
-        l.lfo.prepare (fs);
-        l.lfo.setShape (LfoShape::SmoothRandom);
-    }
+    ringSize = nextPowerOfTwo (std::max (4 * kB, maxDelaySamples + kB + FdnBlock::kTaps));
+    ring.assign (withSignal ? (std::size_t) kMaxLines * (std::size_t) (ringSize + FdnBlock::kGuard) : 0, 0.0);
+    block.mask = ringSize - 1;
+    block.table = interpolator::table().data();
+    (void) interpolator::averageLossDb (true, 0.0); // builds the static curves off the audio thread
+
+    scatterSize = nextPowerOfTwo ((int) std::ceil (kMaxScatterS * fs) + kB + 1);
+    for (auto& m : mixers)
+        m.ring.assign (withSignal ? (std::size_t) (kMaxLines * scatterSize) : 0, 0.0);
+    mixerFadeStep = 1.0 / (kStructureFadeS * fs);
+    lengthFadeStep = 1.0 / (kLengthFadeS * fs);
     freezeStep = 1.0 / (kFreezeFadeS * fs);
+    aGovernor = onePoleCoefficient (0.25, fs / kB);
+    shimmerStep = kB / (0.050 * fs);
+    designInterval = std::max (1, (int) std::lround (fs / (kB * kLinesPerSecond)));
+
+    for (auto& l : lfos)
+    {
+        l.prepare (fs / kModInterval);
+        l.setShape (LfoShape::SmoothRandom);
+    }
     {
         double q[DecaySpec::kGraphicBands];
         GraphicEq::bandQs (DecaySpec::kGraphicCentres, DecaySpec::kGraphicBands, fs, q);
         decayDesigner.prepare (DecaySpec::kGraphicCentres, q, DecaySpec::kGraphicBands, fs);
     }
+    auto gridPoint = [] (double t) {
+        GridPoint p;
+        p.p1 = t * t / (1.0 + t * t); // sin^2 (w/2)
+        p.p0 = 1.0 - p.p1;
+        p.p2 = 4.0 * p.p0 * p.p1;
+        return p;
+    };
+    grid.clear();
     gridTan.clear();
     for (double f = 20.0; f < 0.5 * fs; f *= 1.05)
+    {
         gridTan.push_back (std::tan (kPi * f / fs));
+        grid.push_back (gridPoint (gridTan.back()));
+    }
+    gridPower.assign (grid.size(), 0.0);
+    for (int j = 0; j < decayDesigner.points(); ++j)
+    {
+        designPoint[(std::size_t) j] = gridPoint (decayDesigner.pointTangent (j));
+        designFrequency[(std::size_t) j] = std::atan (decayDesigner.pointTangent (j)) / kPi; // cycles per sample
+    }
+    for (std::size_t k = 0; k < voices.size(); ++k)
+    {
+        voices[k].prepare (fs, 0.055 + 0.005 * (double) k);
+        voices[k].setPhase (0.618034 * (double) k);
+    }
+
+    running = false;
+    Random places (0x7A95u);
+    for (auto& line : taps)
+        for (std::size_t k = 0; k < line.size(); ++k)
+        {
+            // One tap in each of the first K - 1 parts of the line, anywhere in it.
+            line[k].place = places.nextUniform();
+            for (double& sign : line[k].sign)
+                sign = places.nextUniform() < 0.5 ? -1.0 : 1.0;
+        }
+    for (int e = 0; e < FdnBlock::kMaxStages; ++e)
+        for (int i = 0; i < kMaxLines; ++i)
+            clearStage (e, i);
+    for (auto& l : lines)
+        l.stages = 0;
     setSeed (0x2E7E4Bu);
+    configureMixer (mixers[(std::size_t) activeMixer]);
+    assignLengths();
     updateGainVectors();
+    setShimmer (shimmer); // sets the voices for this rate and designs the filters
     reset();
 }
 
 void FeedbackDelayNetwork::reset() noexcept
 {
+    std::fill (ring.begin(), ring.end(), 0.0);
+    for (auto* s : { &block.low, &block.high })
+    {
+        std::fill (std::begin (s->s1), std::end (s->s1), 0.0);
+        std::fill (std::begin (s->s2), std::end (s->s2), 0.0);
+    }
+    for (auto& s : block.stage)
+    {
+        std::fill (std::begin (s.ic1), std::end (s.ic1), 0.0);
+        std::fill (std::begin (s.ic2), std::end (s.ic2), 0.0);
+    }
+    for (auto& m : mixers)
+        std::fill (m.ring.begin(), m.ring.end(), 0.0);
+    mixerFade = 1.0;
+    for (auto& v : voices)
+        v.reset();
+    for (int c = 0; c < 2; ++c)
+    {
+        std::fill (std::begin (inBlock[c]), std::end (inBlock[c]), 0.0);
+        std::fill (std::begin (outBlock[c]), std::end (outBlock[c]), 0.0);
+        outGain[c] = outTarget[c];
+    }
+    outSettled = true;
+    position = 0;
+    writeIndex = 0;
+    running = false;
+    lengthFade = 1.0;
+    tapFade = 1.0;
+    if (lengthsPending)
+    {
+        lengthsPending = false;
+        assignLengths();
+        designRemaining = numLines;
+        tapsPending = true;
+    }
+    if (tapsPending)
+        updateTaps();
     for (auto& l : lines)
     {
-        l.delay.reset();
-        l.lowShelf.reset();
-        l.highShelf.reset();
-        for (auto& st : l.eqState)
-            st.reset();
+        l.age = kSettledAge;
+        l.previousLength = l.length;
     }
-    freezeMix = freezeTarget;
+    if (designRemaining > 0)
+        designAll();
+    freezeMix = (freezeOn && freezeMode != FreezeMode::KillInput) ? 1.0 : 0.0;
+    muteMix = (freezeOn && (freezeMode == FreezeMode::Freeze || freezeMode == FreezeMode::KillInput)) ? 1.0 : 0.0;
+    governor = 1.0;
+    heldPower = 0.0;
+    shimmerNow = shimmer.amount;
+    updateHoldGains();
 }
 
 void FeedbackDelayNetwork::setSeed (std::uint64_t seed) noexcept
 {
     Random r (seed);
-    for (auto& l : lines)
+    for (std::size_t i = 0; i < lfos.size(); ++i)
     {
-        l.lfo.setSeed (r.nextUInt() | ((std::uint64_t) r.nextUInt() << 32));
-        l.lfo.reset (r.nextUniform());
+        lfos[i].setSeed (r.nextUInt() | ((std::uint64_t) r.nextUInt() << 32));
+        lfos[i].reset (r.nextUniform());
+        modCurrent[i] = lfos[i].next();
+        modStep[i] = 0.0;
     }
+    modCounter = 0;
 }
+
+// ------------------------------------------------------------------------------------ structure
 
 void FeedbackDelayNetwork::setNumLines (int n) noexcept
 {
-    cachedLoopGain = -1.0;
     int p = 4;
     while (p < n && p < kMaxLines)
         p <<= 1;
+    if (p == numLines)
+        return;
+    for (int i = numLines; i < p; ++i) // newly switched-on lines: silent until fresh content arrives
+    {
+        lines[(std::size_t) i].age = running ? 0 : kSettledAge;
+        std::fill (std::begin (block.y[i]), std::end (block.y[i]), 0.0);
+        outGain[0][(std::size_t) i] = outGain[1][(std::size_t) i] = 0.0;
+    }
     numLines = p;
+    designCursor = 0;
+    configureMixer (mixers[(std::size_t) activeMixer]);
+    mixerFade = 1.0;
+    assignLengths();
     updateGainVectors();
+}
+
+void FeedbackDelayNetwork::setDelayLengths (const double* samples, int count) noexcept
+{
+    const double top = (double) (maxDelaySamples - 4) - modDepth;
+    for (int i = 0; i < std::min (count, kMaxLines); ++i)
+        nominal[(std::size_t) i] = std::clamp (samples[i], kMinDelay, top);
+    assignLengths();
+}
+
+void FeedbackDelayNetwork::assignLengths() noexcept
+{
+    if (running && lengthFade < 1.0)
+    {
+        lengthsPending = true; // a crossfade is running: the newest lengths follow it
+        return;
+    }
+    // Each group gets lengths from the whole range: with ascending nominal lengths, group 1 takes
+    // the even ones, groups 2 and 3 share the odd ones.
+    int first[3], size[3];
+    const int groups = groupLayout (numLines, structure.slopes, first, size);
+    bool changed = false;
+    for (int g = 0; g < groups; ++g)
+        for (int k = 0; k < size[g]; ++k)
+        {
+            const int i = first[g] + k;
+            const int source = groups == 1 ? i : (g == 0 ? 2 * k : (groups == 2 ? 2 * k + 1 : 4 * k + (g == 1 ? 1 : 3)));
+            auto& l = lines[(std::size_t) i];
+            l.slope = g;
+            l.previousLength = l.length;
+            l.length = nominal[(std::size_t) source];
+            changed = changed || l.length != l.previousLength;
+        }
+    lengthFade = (running && changed) ? 0.0 : 1.0;
+}
+
+void FeedbackDelayNetwork::setStructure (const FdnStructure& s) noexcept
+{
+    if (s == structure)
+        return;
+    const bool mixing = s.scatterMs != structure.scatterMs || s.slopes != structure.slopes;
+    structure = s;
+    block.polyphase = s.polyphase;
+    if (mixing)
+    {
+        if (running)
+        {
+            if (mixerFade >= 1.0)
+                activeMixer = 1 - activeMixer;
+            auto& m = mixers[(std::size_t) activeMixer];
+            std::fill (m.ring.begin(), m.ring.end(), 0.0);
+            configureMixer (m);
+            mixerFade = 0.0;
+        }
+        else
+        {
+            configureMixer (mixers[(std::size_t) activeMixer]);
+        }
+    }
+    assignLengths();
+    updateGainVectors();
+}
+
+void FeedbackDelayNetwork::configureMixer (Mixer& m) noexcept
+{
+    int first[3], size[3];
+    m.lines = numLines;
+    m.groups = groupLayout (numLines, structure.slopes, first, size);
+    m.longest = std::clamp ((int) std::lround (structure.scatterMs * 1.0e-3 * fs), 0, (int) (kMaxScatterS * fs));
+    Random rng (0x5CA77E2u);
+    for (int g = 0; g < m.groups; ++g)
+    {
+        const int f = first[g], n = size[g];
+        m.first[(std::size_t) g] = f;
+        m.size[(std::size_t) g] = n;
+        // Delays spread over [0, longest] in random order, a random target line and sign for each.
+        int order[kMaxLines], target[kMaxLines];
+        for (int k = 0; k < n; ++k)
+            order[k] = target[k] = k;
+        for (int k = n - 1; k > 0; --k)
+        {
+            std::swap (order[k], order[rng.nextInt (k + 1)]);
+            std::swap (target[k], target[rng.nextInt (k + 1)]);
+        }
+        for (int k = 0; k < n; ++k)
+        {
+            const double spread = (order[k] + 0.5 * rng.nextUniform()) / (n - 0.5);
+            m.delay[(std::size_t) (f + k)] = (int) std::lround (spread * m.longest);
+            m.target[(std::size_t) (f + k)] = f + target[k];
+            m.sign[(std::size_t) (f + k)] = rng.nextUniform() < 0.5 ? -1.0 : 1.0;
+            m.gain[(std::size_t) (f + k)] = 1.0;
+        }
+    }
+    m.write = 0;
 }
 
 void FeedbackDelayNetwork::updateGainVectors() noexcept
 {
     // Input: left feeds the even rows of a Hadamard pattern, right the odd ones; output: two
-    // orthogonal Hadamard rows. Scaled so that a unit impulse injects unit energy per channel.
+    // orthogonal rows, Hadamard with fixed signs (orthogonal within every group too). Scaled so
+    // that a unit impulse injects unit energy per channel; a group's output gain restores the level
+    // its share of the lines would lose, times the level of its slope.
     const int n = numLines;
+    int first[3], size[3];
+    const int groups = groupLayout (n, structure.slopes, first, size);
     const double inScale = std::sqrt ((double) n / (n / 2));
-    for (int i = 0; i < kMaxLines; ++i)
-    {
-        auto& l = lines[(std::size_t) i];
-        if (i >= n)
+    for (int g = 0; g < groups; ++g)
+        for (int i = first[g]; i < first[g] + size[g]; ++i)
         {
-            l.inGainL = l.inGainR = l.outGainL = l.outGainR = 0.0;
-            continue;
+            auto& l = lines[(std::size_t) i];
+            l.inGainL = (i % 2 == 0) ? inScale * hadamardEntry (1, i, n) : 0.0;
+            l.inGainR = (i % 2 == 1) ? inScale * hadamardEntry (2, i, n) : 0.0;
+            double level = 1.0;
+            if (groups > 1)
+            {
+                const double db = structure.slopeLevelDb[(std::size_t) g];
+                level = std::sqrt ((double) n / size[g]) * (db <= -119.0 ? 0.0 : dbToAmplitude (db));
+            }
+            level /= std::sqrt ((double) std::clamp (structure.outputTaps, 1, FdnStructure::kMaxTaps));
+            if (structure.levelled)
+                level *= std::sqrt (n / 16.0); // the stored energy spreads over n lines
+            level *= outputSign (size[g], i - first[g]);
+            outTarget[0][(std::size_t) i] = level * hadamardEntry (n / 2 + 1, i, n);
+            outTarget[1][(std::size_t) i] = level * hadamardEntry (n / 2 + 2, i, n);
         }
-        l.inGainL = (i % 2 == 0) ? inScale * hadamardEntry (1, i, n) : 0.0;
-        l.inGainR = (i % 2 == 1) ? inScale * hadamardEntry (2, i, n) : 0.0;
-        l.outGainL = hadamardEntry (n / 2 + 1, i, n);
-        l.outGainR = hadamardEntry (n / 2 + 2, i, n);
+    for (int i = n; i < kMaxLines; ++i)
+    {
+        lines[(std::size_t) i].inGainL = lines[(std::size_t) i].inGainR = 0.0;
+        outTarget[0][(std::size_t) i] = outTarget[1][(std::size_t) i] = 0.0;
     }
-}
-
-void FeedbackDelayNetwork::setDelayLengths (const double* samples, int count) noexcept
-{
-    cachedLoopGain = -1.0;
-    for (int i = 0; i < std::min (count, kMaxLines); ++i)
-        lines[(std::size_t) i].length = std::clamp (samples[i], 4.0, (double) (maxDelaySamples - 4) - modDepth);
+    outSettled = ! running;
+    if (outSettled)
+    {
+        outGain[0] = outTarget[0];
+        outGain[1] = outTarget[1];
+    }
 }
 
 void FeedbackDelayNetwork::setModulation (double depthSamples, double rateHz) noexcept
 {
     modDepth = std::clamp (depthSamples, 0.0, 200.0);
     Random spread (0x6D0Du);
-    for (auto& l : lines)
-        l.lfo.setRate (rateHz * (0.8 + 0.4 * spread.nextUniform())); // decorrelated rates
+    for (auto& l : lfos)
+        l.setRate (rateHz * (0.8 + 0.4 * spread.nextUniform())); // decorrelated rates
 }
 
-void FeedbackDelayNetwork::setDecay (const DecaySpec& spec) noexcept
+void FeedbackDelayNetwork::setFreezeMode (FreezeMode m) noexcept
 {
-    cachedLoopGain = -1.0;
-    const double tMid = std::max (spec.t60Mid, 0.01);
-    const double tLow = std::max (spec.t60Low, 0.01);
-    const double tHigh = std::max (spec.t60High, 0.01);
-    for (int i = 0; i < numLines; ++i)
-    {
-        auto& l = lines[(std::size_t) i];
-        const double m = l.length;
-        l.gain = decayGainForT60 (m, tMid, fs);
-        const double lowDb = -60.0 * m / fs * (1.0 / tLow - 1.0 / tMid);
-        const double highDb = -60.0 * m / fs * (1.0 / tHigh - 1.0 / tMid);
-        l.lowShelf.setCoefficients (designBiquad (FilterType::LowShelf, spec.lowCrossoverHz, kShelfQ, lowDb, fs));
-        l.highShelf.setCoefficients (designBiquad (FilterType::HighShelf, spec.highCrossoverHz, kShelfQ, highDb, fs));
-        l.eqCount = 0;
-    }
-    if (spec.hasDecayEq() && decayDesigner.size() == DecaySpec::kGraphicBands)
-        designDecayEq (spec);
-
-    // Contractivity guard: a decay EQ boost (longer decay) must never reach unit loop gain.
-    const double loop = maxLoopGain();
-    if (loop >= 0.9995)
-    {
-        const double k = 0.9995 / loop;
-        for (int i = 0; i < numLines; ++i)
-            lines[(std::size_t) i].gain *= k;
-        cachedLoopGain = 0.9995;
-    }
+    if (m == freezeMode)
+        return;
+    freezeMode = m;
+    governor = 1.0;
+    updateHoldGains();
 }
 
-void FeedbackDelayNetwork::designDecayEq (const DecaySpec& spec) noexcept
+void FeedbackDelayNetwork::updateHoldGains() noexcept
 {
-    constexpr int G = DecaySpec::kGraphicBands;
-    // T60 multipliers, interpolated in log-frequency between the octave centres (for the bands).
-    auto graphicScaleAt = [&spec] (double f) {
-        const double lf = std::log2 (std::clamp (f, DecaySpec::kGraphicCentres[0], DecaySpec::kGraphicCentres[G - 1]) / DecaySpec::kGraphicCentres[0]);
-        const int k = std::min (G - 2, (int) lf);
-        const double t = lf - k;
-        return std::exp ((1.0 - t) * std::log (spec.graphicScale[(std::size_t) k]) + t * std::log (spec.graphicScale[(std::size_t) k + 1]));
-    };
-    for (int i = 0; i < numLines; ++i)
-    {
-        auto& l = lines[(std::size_t) i];
-        auto baseDb = [&l, this] (double f) {
-            const double w = kTwoPi * f / fs;
-            return amplitudeToDb (l.gain * std::abs (l.lowShelf.coefficients().response (w)) * std::abs (l.highShelf.coefficients().response (w)));
-        };
-        double target[G], gains[G];
-        bool graphic = false;
-        for (int k = 0; k < G; ++k)
+    for (int i = 0; i < kMaxLines; ++i)
+        block.holdGain[i] = (freezeMode == FreezeMode::NearInfinite)
+                                ? std::min (kFreezeGain, decayGainForT60 (effectiveLength (i), kNearInfiniteS, fs))
+                                : kFreezeGain * governor;
+}
+
+void FeedbackDelayNetwork::setShimmer (const ShimmerSettings& s) noexcept
+{
+    const bool voicing = s.semitones != shimmer.semitones || s.cutoffHz != shimmer.cutoffHz || ! running;
+    const bool amount = s.amount != shimmer.amount;
+    if (! voicing && ! amount)
+        return;
+    shimmer = s;
+    shimmer.amount = clamp01 (s.amount);
+    if (voicing)
+        for (auto& v : voices)
         {
-            const double scale = std::clamp (spec.graphicScale[(std::size_t) k], 0.05, 20.0);
-            target[k] = baseDb (DecaySpec::kGraphicCentres[k]) * (1.0 / scale - 1.0);
-            graphic = graphic || scale != 1.0;
+            v.setRatio (std::exp2 (std::clamp (s.semitones, -24.0, 24.0) / 12.0));
+            v.setCutoff (s.cutoffHz);
         }
-        int count = 0;
-        if (graphic)
-        {
-            decayDesigner.solve (target, gains, 1);
-            for (int k = 0; k < G; ++k)
-                l.eq[(std::size_t) count++] = svfBell (decayDesigner.centre (k), decayDesigner.quality (k), gains[k], fs);
-        }
-        for (const auto& b : spec.bands)
-        {
-            if (! b.on || b.scale == 1.0)
-                continue;
-            const double f = std::clamp (b.freqHz, 20.0, 0.45 * fs);
-            const double withGraphic = baseDb (f) / std::clamp (graphicScaleAt (f), 0.05, 20.0);
-            const double gain = withGraphic * (1.0 / std::clamp (b.scale, 0.05, 20.0) - 1.0);
-            l.eq[(std::size_t) count++] = svfBell (f, std::clamp (b.q, 0.2, 20.0), gain, fs);
-        }
-        l.eqCount = count;
-    }
+    setDecay (decay); // the shifted path is longer and has its own mean loss
 }
 
-void FeedbackDelayNetwork::process (double inL, double inR, double& outL, double& outR) noexcept
+void FeedbackDelayNetwork::updateTaps() noexcept
 {
-    if (freezeMix < freezeTarget)
-        freezeMix = std::min (freezeTarget, freezeMix + freezeStep);
-    else if (freezeMix > freezeTarget)
-        freezeMix = std::max (freezeTarget, freezeMix - freezeStep);
-    const double inputGain = 1.0 - freezeMix;
-
-    const int n = numLines;
-    double yl = 0.0, yr = 0.0;
-    for (int i = 0; i < n; ++i)
+    // Tap k of K - 1 lies in the k-th K-th of its line; it carries the decay due after that delay.
+    // While the network runs the taps crossfade to their new places and gains (20 ms).
+    if (running && tapFade < 1.0)
     {
-        auto& l = lines[(std::size_t) i];
-        double mod = 0.0;
-        if (modDepth > 0.0)
-        {
-            const bool hold = holdModulation && freezeMix >= 1.0;
-            mod = hold ? heldModulation[(std::size_t) i] : (heldModulation[(std::size_t) i] = l.lfo.next());
-        }
-        const double m = (modDepth > 0.0) ? std::clamp (l.length + modDepth * mod, 2.0, (double) maxDelaySamples - 4.0) : l.length;
-        const double d = l.delay.readHermite (m);
-        double y = l.gain * l.highShelf.process (l.lowShelf.process (d));
-        for (int k = 0; k < l.eqCount; ++k)
-            y = l.eqState[(std::size_t) k].process (l.eq[(std::size_t) k], y);
-        if (freezeMix > 0.0)
-            y += freezeMix * (kFreezeGain * d - y);
-        work[(std::size_t) i] = y;
-        yl += l.outGainL * y;
-        yr += l.outGainR * y;
+        tapsPending = true;
+        return;
     }
-
-    applyFeedbackMatrix (matrix, work.data(), n);
-
-    for (int i = 0; i < n; ++i)
-    {
-        auto& l = lines[(std::size_t) i];
-        l.delay.push (work[(std::size_t) i] + inputGain * (l.inGainL * inL + l.inGainR * inR));
-    }
-    outL = yl;
-    outR = yr;
-}
-
-double FeedbackDelayNetwork::lineLoopGainDb (int line, double freqHz) const noexcept
-{
-    const auto& l = lines[(std::size_t) std::clamp (line, 0, kMaxLines - 1)];
-    const double w = kTwoPi * freqHz / fs;
-    double g = l.gain * std::abs (l.lowShelf.coefficients().response (w)) * std::abs (l.highShelf.coefficients().response (w));
-    for (int k = 0; k < l.eqCount; ++k)
-        g *= std::abs (l.eq[(std::size_t) k].response (w));
-    return amplitudeToDb (g);
-}
-
-double FeedbackDelayNetwork::maxLoopGain() const noexcept
-{
-    if (cachedLoopGain >= 0.0)
-        return cachedLoopGain;
-    double worst = 0.0;
+    tapsPending = false;
+    const int extra = std::clamp (structure.outputTaps, 1, FdnStructure::kMaxTaps) - 1;
+    bool changed = extra != tapsNow;
+    tapsBefore = tapsNow;
+    tapsNow = extra;
     for (int i = 0; i < numLines; ++i)
     {
         const auto& l = lines[(std::size_t) i];
-        for (const double t : gridTan)
+        const double t60 = std::max (decay.t60Mid * slopeRatio (l.slope), 0.01);
+        for (int k = 0; k < extra; ++k)
         {
-            const double w = 2.0 * std::atan (t);
-            double g = l.gain * std::abs (l.lowShelf.coefficients().response (w)) * std::abs (l.highShelf.coefficients().response (w));
-            for (int k = 0; k < l.eqCount; ++k)
-                g *= std::abs (l.eq[(std::size_t) k].responseAtTan (t));
-            worst = std::max (worst, g);
+            auto& t = taps[(std::size_t) i][(std::size_t) k];
+            t.previousDelay = t.delay;
+            t.previousGain = t.gain;
+            t.delay = std::max (kB, (int) std::lround (l.length * (k + t.place) / (extra + 1)));
+            t.gain = decayGainForT60 (t.delay, t60, fs);
+            changed = changed || t.delay != t.previousDelay || t.gain != t.previousGain;
         }
     }
-    cachedLoopGain = worst;
-    return worst;
+    tapFade = (running && changed) ? 0.0 : 1.0;
+}
+
+void FeedbackDelayNetwork::addTaps (double freezeBefore) noexcept
+{
+    double* const out[2] = { outBlock[0], outBlock[1] };
+    const double fade0 = tapFade, fade1 = std::min (1.0, tapFade + kB * lengthFadeStep);
+    for (int i = 0; i < numLines; ++i)
+    {
+        const auto ui = (std::size_t) i;
+        const auto& l = lines[ui];
+        for (int k = 0; k < std::max (tapsNow, fade0 < 1.0 ? tapsBefore : 0); ++k)
+        {
+            const auto& t = taps[ui][(std::size_t) k];
+            const double sign[2] = { t.sign[0] * outGain[0][ui], t.sign[1] * outGain[1][ui] };
+            auto add = [&] (int delay, double gain, double from, double to) {
+                if (l.age < delay + kB || (from == 0.0 && to == 0.0))
+                    return; // (young line: switched on recently, stale content)
+                const double g0 = from * (gain + freezeBefore * (1.0 - gain)), g1 = to * (gain + freezeMix * (1.0 - gain));
+                kernels->addTap (block.buffer[i] + ((writeIndex - delay + 1) & block.mask), g0, (g1 - g0) / kB, sign, out);
+            };
+            if (k < tapsNow)
+                add (t.delay, t.gain, fade0, fade1);
+            if (k < tapsBefore && fade0 < 1.0)
+                add (t.previousDelay, t.previousGain, 1.0 - fade0, 1.0 - fade1);
+        }
+    }
+    tapFade = fade1;
+    if (fade1 >= 1.0 && tapsPending)
+        updateTaps();
+}
+
+// ----------------------------------------------------------------------------------- processing
+
+void FeedbackDelayNetwork::beginBlock() noexcept
+{
+    running = true;
+    auto& b = block;
+    const int n = numLines;
+    b.lines = n;
+    b.write = writeIndex;
+    for (int i = 0; i < n; ++i)
+        b.buffer[i] = ring.data() + (std::ptrdiff_t) i * (ringSize + FdnBlock::kGuard);
+
+    if (designRemaining > 0 && --designCountdown <= 0)
+    {
+        designCountdown = designInterval;
+        designCursor = designCursor < n ? designCursor : 0;
+        designLine (designCursor++);
+        --designRemaining;
+        updateStageCount();
+    }
+
+    // Freeze: hold[] crossfades the filters to the lossless loop, inputGain[] mutes the input.
+    const double holdTarget = (freezeOn && freezeMode != FreezeMode::KillInput) ? 1.0 : 0.0;
+    const double muteTarget = (freezeOn && (freezeMode == FreezeMode::Freeze || freezeMode == FreezeMode::KillInput)) ? 1.0 : 0.0;
+    auto ramp = [this] (double& x, double target) {
+        if (x < target)
+            x = std::min (target, x + freezeStep);
+        else if (x > target)
+            x = std::max (target, x - freezeStep);
+    };
+    b.holding = freezeMix > 0.0 || holdTarget > 0.0;
+    const double freezeBefore = freezeMix;
+    for (int s = 0; s < kB; ++s)
+    {
+        ramp (freezeMix, holdTarget);
+        ramp (muteMix, muteTarget);
+        b.hold[s] = freezeMix;
+        inputGain[s] = 1.0 - muteMix;
+    }
+
+    // Read positions: length + smooth random modulation (control-rate targets, linear in between).
+    const bool still = modDepth <= 0.0 || (holdModulation && freezeMix >= 1.0);
+    const double lo = kMinDelay - 2.0, hi = (double) maxDelaySamples - 4.0;
+    b.crossfading = lengthFade < 1.0;
+    for (int s = 0; s < kB; ++s)
+    {
+        if (! still)
+        {
+            if (modCounter == 0)
+            {
+                for (int i = 0; i < n; ++i)
+                    modStep[(std::size_t) i] = (lfos[(std::size_t) i].next() - modCurrent[(std::size_t) i]) / kModInterval;
+                modCounter = kModInterval;
+            }
+            --modCounter;
+            for (int i = 0; i < n; ++i)
+                modCurrent[(std::size_t) i] += modStep[(std::size_t) i];
+        }
+        double* p = b.position[s];
+        if (b.crossfading)
+        {
+            double* q = b.positionB[s];
+            for (int i = 0; i < n; ++i)
+            {
+                const double offset = modDepth * modCurrent[(std::size_t) i];
+                p[i] = std::clamp (lines[(std::size_t) i].previousLength + offset, lo, hi);
+                q[i] = std::clamp (lines[(std::size_t) i].length + offset, lo, hi);
+            }
+            lengthFade = std::min (1.0, lengthFade + lengthFadeStep);
+            b.fade[s] = lengthFade;
+        }
+        else
+        {
+            for (int i = 0; i < n; ++i)
+                p[i] = std::clamp (lines[(std::size_t) i].length + modDepth * modCurrent[(std::size_t) i], lo, hi);
+        }
+    }
+
+    kernels->readAndFilter (b);
+
+    if (b.crossfading && lengthFade >= 1.0)
+    {
+        for (auto& l : lines)
+            l.previousLength = l.length;
+        if (lengthsPending)
+        {
+            lengthsPending = false;
+            assignLengths();
+            setDecay (decay);
+        }
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        auto& l = lines[(std::size_t) i];
+        if (l.age < (int) (std::max (l.length, l.previousLength) + modDepth) + 2 * kB + FdnBlock::kTaps)
+        {
+            std::fill (std::begin (b.y[i]), std::end (b.y[i]), 0.0); // switched on recently: stale content
+            b.low.s1[i] = b.low.s2[i] = b.high.s1[i] = b.high.s2[i] = 0.0;
+            for (int e = 0; e < b.stages; ++e)
+                b.stage[e].ic1[i] = b.stage[e].ic2[i] = 0.0;
+        }
+    }
+
+    if (shimmerNow != shimmer.amount)
+        shimmerNow = shimmerNow < shimmer.amount ? std::min (shimmer.amount, shimmerNow + shimmerStep)
+                                                 : std::max (shimmer.amount, shimmerNow - shimmerStep);
+    if (shimmerNow > 0.0)
+        for (int k = 0; k < n / 4; ++k)
+            voices[(std::size_t) k].process (b.y[4 * k + 1], kB, clamp01 (shimmerNow * (n / 4) - k));
+
+    for (int c = 0; c < 2; ++c)
+        kernels->mixDown (b.y, outGain[c].data(), n, outBlock[c]);
+    if (! outSettled)
+        glideOutputGains();
+    if (tapsNow > 0 || tapFade < 1.0)
+        addTaps (freezeBefore);
+}
+
+void FeedbackDelayNetwork::glideOutputGains() noexcept
+{
+    // 20 ms glide of the output gains, linear within the block between the old and the new values.
+    std::array<double, kMaxLines> step {};
+    double difference = 0.0;
+    const double k = 1.0 - std::exp (-kB / (0.020 * fs));
+    for (int c = 0; c < 2; ++c)
+    {
+        for (std::size_t i = 0; i < (std::size_t) numLines; ++i)
+        {
+            step[i] = k * (outTarget[c][i] - outGain[c][i]);
+            difference = std::max (difference, std::abs (outTarget[c][i] - outGain[c][i]));
+        }
+        alignas (32) double extra[kB];
+        kernels->mixDown (block.y, step.data(), numLines, extra);
+        for (int s = 0; s < kB; ++s)
+            outBlock[c][s] += extra[s] * (s + 1) / kB;
+        for (std::size_t i = 0; i < (std::size_t) numLines; ++i)
+            outGain[c][i] += step[i];
+    }
+    if (difference < 1.0e-7)
+    {
+        outGain[0] = outTarget[0];
+        outGain[1] = outTarget[1];
+        outSettled = true;
+    }
+}
+
+void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
+{
+    auto transform = [&] (double (*v)[kBlock]) {
+        for (int g = 0; g < m.groups; ++g)
+        {
+            const int n = m.size[(std::size_t) g];
+            kernels->hadamard (v, m.first[(std::size_t) g], n, 1.0 / std::sqrt ((double) n));
+        }
+    };
+    if (m.longest <= 0)
+    {
+        if (matrix == FeedbackMatrixType::Hadamard)
+        {
+            transform (x);
+            return;
+        }
+        double column[kMaxLines];
+        for (int g = 0; g < m.groups; ++g)
+            for (int s = 0; s < kB; ++s)
+            {
+                const int f = m.first[(std::size_t) g], n = m.size[(std::size_t) g];
+                for (int i = 0; i < n; ++i)
+                    column[i] = x[f + i][s];
+                applyHouseholder (column, n);
+                for (int i = 0; i < n; ++i)
+                    x[f + i][s] = column[i];
+            }
+        return;
+    }
+    // x <- H P D(z) H x
+    transform (x);
+    alignas (32) double z[kMaxLines][kBlock];
+    const int mask = scatterSize - 1;
+    for (int i = 0; i < m.lines; ++i)
+    {
+        const auto j = (std::size_t) i;
+        double* r = m.ring.data() + (std::ptrdiff_t) i * scatterSize;
+        double* out = z[m.target[j]];
+        const double gain = m.gain[j], sign = m.sign[j];
+        for (int s = 0; s < kB; ++s)
+            r[(m.write + s) & mask] = x[i][s];
+        const int start = m.write - m.delay[j];
+        if (block.holding)
+            for (int s = 0; s < kB; ++s) // lossless while frozen: the compensation gain goes to 1
+                out[s] = sign * (gain + block.hold[s] * (1.0 - gain)) * r[(start + s) & mask];
+        else
+            for (int s = 0; s < kB; ++s)
+                out[s] = sign * gain * r[(start + s) & mask];
+    }
+    m.write = (m.write + kB) & mask;
+    transform (z);
+    std::memcpy (x, z, sizeof (double) * kB * (std::size_t) m.lines);
+}
+
+void FeedbackDelayNetwork::endBlock() noexcept
+{
+    const int n = numLines;
+    auto* y = block.y;
+    if (freezeOn && freezeMode == FreezeMode::Infinite)
+    {
+        // Energy governor: new input keeps entering a lossless loop, so the loop gain gives way as
+        // the stored energy passes the ceiling. It only ever reduces the gain.
+        double power = 0.0;
+        for (int i = 0; i < n; ++i)
+            for (int s = 0; s < kB; ++s)
+                power += y[i][s] * y[i][s];
+        power /= n * kB;
+        heldPower = power + aGovernor * (heldPower - power);
+        governor = heldPower > kGovernorCeiling ? std::max (0.7, std::sqrt (kGovernorCeiling / heldPower)) : 1.0;
+        for (int i = 0; i < n; ++i)
+            block.holdGain[i] = kFreezeGain * governor;
+    }
+
+    if (mixerFade < 1.0)
+    {
+        alignas (32) double old[kMaxLines][kBlock];
+        std::memcpy (old, y, sizeof (old));
+        mix (mixers[(std::size_t) (1 - activeMixer)], old);
+        mix (mixers[(std::size_t) activeMixer], y);
+        for (int s = 0; s < kB; ++s)
+        {
+            mixerFade = std::min (1.0, mixerFade + mixerFadeStep);
+            for (int i = 0; i < n; ++i)
+                y[i][s] = old[i][s] + mixerFade * (y[i][s] - old[i][s]); // convex: still passive
+        }
+    }
+    else
+    {
+        mix (mixers[(std::size_t) activeMixer], y);
+    }
+
+    const int first = (writeIndex + 1) & block.mask;
+    const bool plain = first >= FdnBlock::kGuard && first + kB <= ringSize;
+    for (int i = 0; i < n; ++i)
+    {
+        auto& l = lines[(std::size_t) i];
+        double* r = ring.data() + (std::ptrdiff_t) i * (ringSize + FdnBlock::kGuard);
+        const double gl = l.inGainL, gr = l.inGainR;
+        if (plain)
+        {
+            double* w = r + first;
+            for (int s = 0; s < kB; ++s)
+                w[s] = y[i][s] + inputGain[s] * (gl * inBlock[0][s] + gr * inBlock[1][s]);
+        }
+        else
+        {
+            for (int s = 0; s < kB; ++s)
+            {
+                const int k = (first + s) & block.mask;
+                r[k] = y[i][s] + inputGain[s] * (gl * inBlock[0][s] + gr * inBlock[1][s]);
+                if (k < FdnBlock::kGuard)
+                    r[ringSize + k] = r[k]; // the end of the ring mirrors its beginning
+            }
+        }
+        if (l.age < kSettledAge)
+            l.age += kB;
+    }
+    writeIndex = (writeIndex + kB) & block.mask;
 }
 
 } // namespace zygote::reverb

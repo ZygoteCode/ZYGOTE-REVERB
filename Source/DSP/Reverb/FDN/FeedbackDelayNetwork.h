@@ -1,12 +1,13 @@
 #pragma once
 
-#include "DSP/Core/DelayLine.h"
 #include "DSP/Core/Smoothing.h"
 #include "DSP/Eq/EqBand.h"
 #include "DSP/Eq/GraphicEq.h"
 #include "DSP/Filters/Biquad.h"
 #include "DSP/Modulation/Lfo.h"
+#include "DSP/Reverb/FDN/FdnKernel.h"
 #include "DSP/Reverb/FDN/FeedbackMatrix.h"
+#include "DSP/Reverb/FDN/PitchVoice.h"
 
 #include <array>
 #include <vector>
@@ -56,12 +57,49 @@ struct DecaySpec
     static constexpr double kGraphicCentres[kGraphicBands] = { 31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0 };
 };
 
+/** What happens to the network while Freeze is engaged (docs/FDN_THEORY.md section 8). */
+enum class FreezeMode : int
+{
+    Freeze = 0,   // the tail is held, new input is muted
+    Infinite,     // the tail is held and new input keeps adding to it (energy governor)
+    NearInfinite, // very long flat decay (90 s), input on
+    KillInput,    // input muted, the tail decays normally
+    Count
+};
+
+/** Structure of the network beyond the plain delay lines (v0.4). The defaults are exactly the v0.3
+    network ("Classic" engine): Hermite reads, one Hadamard matrix, one decay slope. */
+struct FdnStructure
+{
+    static constexpr int kMaxSlopes = 3;
+    static constexpr int kMaxTaps = 4;
+
+    bool polyphase = false;   // 12-tap passive interpolator instead of the 4-point Hermite one
+    double scatterMs = 0.0;   // longest delay inside the mixing matrix (0: plain matrix)
+    int outputTaps = 1;       // points of each line that feed the output, 1 (its end) .. 4
+    bool levelled = false;    // output level independent of the number of lines (v0.3: -3 dB per doubling)
+    int slopes = 1;           // number of decay slopes (groups of lines), 1 .. 3
+    std::array<double, kMaxSlopes> slopeTime { 1.0, 1.0, 1.0 };        // T60 of each slope, times the main decay
+    std::array<double, kMaxSlopes> slopeLevelDb { 0.0, -120.0, -120.0 }; // initial level of each slope
+
+    [[nodiscard]] bool operator== (const FdnStructure&) const = default;
+};
+
+struct ShimmerSettings
+{
+    double amount = 0.0;      // 0 .. 1: share of the shimmer lines that carry the shifted signal
+    double semitones = 12.0;
+    double cutoffHz = 8000.0;
+
+    [[nodiscard]] bool operator== (const ShimmerSettings&) const = default;
+};
+
 /** Feedback delay network (docs/FDN_THEORY.md):
 
-        s[n] = A y[n] + b_L x_L[n] + b_R x_R[n]        A orthogonal (Hadamard or Householder)
-        d_i[n] = s_i[n - m_i(n)]                         modulated fractional delays (Hermite)
+        s[n] = A(z) y[n] + b_L x_L[n] + b_R x_R[n]     A orthogonal, or paraunitary (scattering)
+        d_i[n] = s_i[n - m_i(n)]                         modulated fractional delays
         y_i[n] = H_i(d_i)[n]                             attenuation filter of line i
-        out_L = c_L^T y,  out_R = c_R^T y                c_L, c_R orthogonal Hadamard rows
+        out_L = c_L^T y,  out_R = c_R^T y                c_L, c_R orthogonal rows (Hadamard with fixed signs)
 
     Decay (Jot & Chaigne 1991): line i must lose 60 m_i / (fs T60(f)) dB per pass at every
     frequency, so that all recirculation paths decay alike. H_i = g_i * LowShelf_i * HighShelf_i with
@@ -73,80 +111,215 @@ struct DecaySpec
     Decay EQ (v0.3, two-stage like Prawda, Schlecht & Valimaki 2019): after the shelves, line i gets
     a cascade of ten octave bells whose dB gains add the residual per-pass loss
         R_i(f_k) = A_base,i(f_k) (1 / scale_k - 1),  A_base,i = dB response of g_i * shelves,
-    solved by least squares (GeqDesigner, one refinement), plus one bell per parametric decay band
-    with gain A_i(f_b) (1 / scale_b - 1) - so the attenuation stays proportional to m_i, as Jot
-    requires, and T60(f) is multiplied by the scales.
+    solved by least squares (GeqDesigner), plus one bell per parametric decay band with gain
+    A_i(f_b) (1 / scale_b - 1) - so the attenuation stays proportional to m_i, as Jot requires, and
+    T60(f) is multiplied by the scales. While the network runs, a new decay EQ is designed one line
+    at a time (about 3000 lines per second) instead of all at once, so moving its controls never
+    puts a burst of filter design in one audio block.
+
+    Scattering (v0.4): A(z) = H P D(z) H with H Hadamard, P a signed permutation and D(z) short
+    integer delays q_i. A product of orthogonal and pure-delay matrices is paraunitary, hence still
+    lossless (Schlecht & Habets 2020), and every pass turns one echo into N instead of into one per
+    line: density without modulation. P keeps the matrix mixing at low frequencies, where D(z) -> I
+    and H H would be the identity. The mean of q is part of each line's length for its decay, the
+    rest of q_i is compensated by a gain on that scattering line.
+
+    Output taps (v0.4): with the output taken only at the end of the lines, nothing comes out before
+    the shortest line has passed and the energy keeps growing until the longest one has, so the
+    first decibels of the decay last too long in large spaces. With K taps spread along each line
+    (the last one at its end), each at 1/sqrt K of the level and with the decay its position has
+    already earned, the energy leaves at its full rate from the start and the echo density grows K
+    times faster. Taps only read the lines: they are outside the loop.
+
+    Slopes (v0.4): the lines split into groups (1/2, 1/4, 1/4 of them) that do not exchange energy
+    (block-diagonal A), each with its own decay time and level: the energy decay is a sum of
+    exponentials, as in coupled rooms.
+
     Stability: ||A||_2 = 1 and max_w |H_i(e^jw)| < 1 for every line imply that every pole lies
     inside the unit circle (the loop gain is a contraction). maxLoopGain() reports the measured
-    maximum on a frequency grid; if a decay EQ ever pushed it to 1, all line gains are scaled down
-    to keep it at 0.9995 (strictly contractive). Freeze: input faded out, filters crossfaded to a per-pass gain of
-    1 - 1e-6 (a 60 dB decay takes days, yet the network stays strictly contractive even with the
-    small interpolation losses/gains of the modulated reads). */
+    maximum on a frequency grid; a line that a decay EQ would push to 1 is scaled down to 0.9995
+    (strictly contractive). The reads and the shimmer voices are passive (norm <= 1). Freeze:
+    filters crossfaded to a per-pass gain of 1 - 1e-6 (a 60 dB decay takes days, yet the network
+    stays strictly contractive).
+
+    Processing: the network output depends on its input only through the delay lines, so 16 samples
+    are computed ahead at a time with the vector kernels (FdnKernel.h) while the input of those
+    samples is collected: same result, no latency. */
 class FeedbackDelayNetwork
 {
 public:
-    static constexpr int kMaxLines = 32;
+    static constexpr int kMaxLines = FdnBlock::kMaxLines;
+    static constexpr int kBlock = FdnBlock::kSamples;
+    static constexpr double kMinDelay = kBlock + FdnBlock::kTaps / 2 + 2; // samples
+    static constexpr double kNearInfiniteS = 90.0;
 
     void prepare (double sampleRate, double maxDelaySeconds);
+    /** Without signal memory: only the design and the queries work (decay displays), not process(). */
+    void prepareForDesign (double sampleRate, double maxDelaySeconds);
     void reset() noexcept;
 
     /** 4, 8, 16 or 32 lines (a power of two, for the Hadamard matrix). */
     void setNumLines (int n) noexcept;
     [[nodiscard]] int getNumLines() const noexcept { return numLines; }
 
-    /** Nominal delay lengths in samples (>= 4), one per active line. Takes effect at the next
-        setDecay() for the attenuation filters; the reads follow immediately. */
+    /** Nominal delay lengths in samples (>= kMinDelay), one per active line, in ascending order.
+        Takes effect at the next setDecay() for the attenuation filters. */
     void setDelayLengths (const double* samples, int count) noexcept;
     [[nodiscard]] double getDelayLength (int line) const noexcept { return lines[(std::size_t) line].length; }
+
+    /** Matrix and slope changes crossfade (20 ms). Call setDecay() afterwards. */
+    void setStructure (const FdnStructure& s) noexcept;
+    [[nodiscard]] const FdnStructure& getStructure() const noexcept { return structure; }
 
     void setDecay (const DecaySpec& spec) noexcept;
     void setModulation (double depthSamples, double rateHz) noexcept;
     void setMatrixType (FeedbackMatrixType type) noexcept { matrix = type; }
-    void setFreeze (bool shouldFreeze) noexcept { freezeTarget = shouldFreeze ? 1.0 : 0.0; }
+    void setFreeze (bool shouldFreeze) noexcept { freezeOn = shouldFreeze; }
+    void setFreezeMode (FreezeMode m) noexcept;
     /** While fully frozen, hold the delay modulation still (v0.3 "Freeze Modulation"). */
     void setFreezeModulation (bool hold) noexcept { holdModulation = hold; }
+    void setShimmer (const ShimmerSettings& s) noexcept;
     void setSeed (std::uint64_t seed) noexcept;
 
-    void process (double inL, double inR, double& outL, double& outR) noexcept;
+    void process (double inL, double inR, double& outL, double& outR) noexcept
+    {
+        if (position == 0)
+            beginBlock();
+        outL = outBlock[0][position];
+        outR = outBlock[1][position];
+        inBlock[0][position] = inL;
+        inBlock[1][position] = inR;
+        if (++position == kBlock)
+        {
+            endBlock();
+            position = 0;
+        }
+    }
 
     /** Largest |H_i(e^jw)| over active lines and a log-spaced grid (20 Hz .. Nyquist). < 1 means the
-        recirculation is contractive. Cached: recomputed only after setDecay / setNumLines /
-        setDelayLengths / prepare (the grid evaluation costs ~75 us). */
+        recirculation is contractive. Kept per line and updated when a line is designed. */
     [[nodiscard]] double maxLoopGain() const noexcept;
-    /** Per-pass gain of line `line` at `freqHz` in dB (gain, shelves and decay EQ). The line's
-        reverberation time there is -60 m / (fs * this). */
+    /** Norm of the output stage (1 with one tap per line and one slope; tap signs and slope levels
+        can only add up to this), for the gain bound of the node. */
+    [[nodiscard]] double outputNorm() const noexcept;
+    /** Per-pass gain of line `line` at `freqHz` in dB (gain, shelves and decay EQ). */
     [[nodiscard]] double lineLoopGainDb (int line, double freqHz) const noexcept;
+    /** Reverberation time of slope `slope` at `freqHz` as the network realises it: attenuation
+        filters, scattering delays and, with modulation, the loss of the fractional reads. */
+    [[nodiscard]] double reverberationTime (double freqHz, int slope = 0) const noexcept;
+    /** True while lines still wait for a new decay EQ design. */
+    [[nodiscard]] bool isDesigning() const noexcept { return designRemaining > 0; }
 
 private:
     struct Line
     {
-        DelayLine<double> delay;
-        Biquad lowShelf, highShelf;
-        double gain = 0.0;
-        double length = 1000.0;
-        ControlRateLfo lfo;
-        double inGainL = 0.0, inGainR = 0.0, outGainL = 0.0, outGainR = 0.0;
-        std::array<SvfCoefficients, DecaySpec::kGraphicBands + DecaySpec::kParametricBands> eq {};
-        std::array<SvfState, DecaySpec::kGraphicBands + DecaySpec::kParametricBands> eqState {};
-        int eqCount = 0;
+        double length = 1000.0, previousLength = 1000.0; // the reads crossfade from the previous one
+        int age = 1 << 30; // samples written since the line was switched on (older content is stale)
+        int slope = 0;
+        double inGainL = 0.0, inGainR = 0.0;
+        double maxGain = 0.0;
+        int stages = 0;
+    };
+    /** One mixing matrix; two of them during a structure crossfade. */
+    struct Mixer
+    {
+        int lines = 0;
+        int groups = 1;
+        std::array<int, FdnStructure::kMaxSlopes> first {}, size {};
+        int longest = 0; // longest scattering delay in samples (0: plain matrix)
+        std::array<int, kMaxLines> delay {}, target {};
+        std::array<double, kMaxLines> gain {}, sign {};
+        std::vector<double> ring; // kMaxLines rings of scatterSize samples
+        int write = 0;
+    };
+    struct GridPoint // squared-magnitude terms of a biquad at one frequency
+    {
+        double p0 = 0.0, p1 = 0.0, p2 = 0.0;
     };
 
+    void configure (double sampleRate, double maxDelaySeconds, bool withSignal);
+    void beginBlock() noexcept;
+    void endBlock() noexcept;
+    void mix (Mixer& m, double (*x)[kBlock]) noexcept;
+    void configureMixer (Mixer& m) noexcept;
+    void assignLengths() noexcept;
     void updateGainVectors() noexcept;
-    void designDecayEq (const DecaySpec& spec) noexcept;
+    void updateHoldGains() noexcept;
+    void updateTaps() noexcept;
+    void addTaps (double freezeBefore) noexcept;
+    void designLine (int line) noexcept;
+    template <typename BaseDb> void solveOctaves (const double* logScale, double* gains, const BaseDb& baseDb) const noexcept;
+    void designAll() noexcept;
+    void updateStageCount() noexcept;
+    void setStage (int stage, int line, const SvfCoefficients& c) noexcept;
+    void clearStage (int stage, int line) noexcept;
+    void glideOutputGains() noexcept;
+    [[nodiscard]] double effectiveLength (int line) const noexcept; // delay per pass, all paths included
+    [[nodiscard]] double shimmerShare (int line) const noexcept;
+    [[nodiscard]] double slopeRatio (int slope) const noexcept;
 
-    std::array<Line, kMaxLines> lines {};
     double fs = 48000.0;
     int numLines = 16;
     int maxDelaySamples = 0;
+    std::array<Line, kMaxLines> lines {};
+    std::array<double, kMaxLines> nominal {};
+    std::array<double, kMaxLines> outGain[2] {}, outTarget[2] {};
+    bool outSettled = true;
+    struct Tap
+    {
+        double place = 0.0, sign[2] { 1.0, 1.0 }; // position along the line (0 .. 1)
+        int delay = 0, previousDelay = 0;
+        double gain = 0.0, previousGain = 0.0;    // decay already due at that position
+    };
+    std::array<std::array<Tap, FdnStructure::kMaxTaps - 1>, kMaxLines> taps {};
+    int tapsNow = 0, tapsBefore = 0; // extra taps per line, now and before the running crossfade
+    double tapFade = 1.0;
+    bool tapsPending = false;
+    FdnBlock block;
+    std::vector<double> ring; // delay-line buffers, kMaxLines x (size + guard)
+    int ringSize = 0;
+    const FdnKernels* kernels = nullptr;
+
+    FdnStructure structure;
     FeedbackMatrixType matrix = FeedbackMatrixType::Hadamard;
+    std::array<Mixer, 2> mixers;
+    int activeMixer = 0;
+    int scatterSize = 0;
+    double mixerFade = 1.0, mixerFadeStep = 0.0;
+
+    // Modulation: one control-rate LFO per line, evaluated together (as ControlRateLfo).
+    std::array<Lfo, kMaxLines> lfos;
+    std::array<double, kMaxLines> modCurrent {}, modStep {};
+    int modCounter = 0;
     double modDepth = 0.0;
-    double freezeTarget = 0.0, freezeMix = 0.0, freezeStep = 0.0;
-    mutable double cachedLoopGain = -1.0; // < 0: to be recomputed
     bool holdModulation = false;
-    std::array<double, kMaxLines> heldModulation {};
-    GeqDesigner decayDesigner;            // ten octave bands (prepared in prepare())
-    std::vector<double> gridTan;          // tan(w/2) of the loop-gain grid
-    std::array<double, kMaxLines> work {};
+
+    // Freeze
+    bool freezeOn = false;
+    FreezeMode freezeMode = FreezeMode::Freeze;
+    double freezeMix = 0.0, muteMix = 0.0, freezeStep = 0.0;
+    double governor = 1.0, heldPower = 0.0, aGovernor = 0.0;
+
+    // Decay design
+    DecaySpec decay;
+    GeqDesigner decayDesigner;     // ten octave bands (prepared in prepare())
+    std::vector<GridPoint> grid;   // loop-gain grid, 20 Hz .. Nyquist
+    std::vector<double> gridTan;   // tan(w/2) of the same points
+    std::vector<double> gridPower; // scratch of designLine()
+    std::array<GridPoint, 2 * DecaySpec::kGraphicBands - 1> designPoint {};
+    std::array<double, 2 * DecaySpec::kGraphicBands - 1> designFrequency {};
+    int designCursor = 0, designRemaining = 0, designCountdown = 0, designInterval = 2;
+    bool running = false;
+
+    ShimmerSettings shimmer;
+    std::array<PitchVoice, kMaxLines / 4> voices;
+    double shimmerNow = 0.0, shimmerStep = 0.0;
+
+    double lengthFade = 1.0, lengthFadeStep = 0.0;
+    bool lengthsPending = false;
+
+    int position = 0, writeIndex = 0;
+    alignas (32) double inBlock[2][kBlock] {}, outBlock[2][kBlock] {}, inputGain[kBlock] {};
 };
 
 } // namespace zygote::reverb

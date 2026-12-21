@@ -46,6 +46,10 @@ target_compile_definitions(zygote_reverb_plugin_shared INTERFACE
     ZYGOTE_VERSION_STRING="${PROJECT_VERSION}"
 )
 
+if (MSVC)
+    target_compile_options(zygote_reverb_plugin_shared INTERFACE /wd4324) # alignas padding is intended
+endif()
+
 target_link_libraries(zygote_reverb_plugin_shared INTERFACE
     zygote_reverb_dsp
     juce::juce_audio_utils

@@ -18,23 +18,27 @@ namespace
         double modDepthMaxMs;
         double earlyOffsetDb;                  // model level of the early reflections
         std::uint64_t seed;
+        double scatterMs;                      // longest delay inside the mixing matrix
     };
+    constexpr double kLateOffset = 0.25;       // tail start, times the mixing time
+    constexpr double kDiffuserScale = 0.4;     // the network is dense by itself: less smearing at the input
+    constexpr double kModalDensity = 0.30;     // total delay / (T60 fs), twice Schroeder's minimum
 
     // Values are design choices documented in docs/ALGORITHMS.md; the delay ranges keep the
     // modal density above Schroeder's limit for the model's typical decay times.
     constexpr ModelTable kTables[kNumAlgorithms] = {
         // Room
-        { { 7.0, 14.0 }, { 28.0, 55.0 }, { 3.5, 2.8, 2.4 }, { 10.0, 8.0, 3.8 }, 0.82, 3, 0.72, 4, { 6.0, 12.0 }, 0.4, 0.0, 0x524F4Fu },
+        { { 7.0, 14.0 }, { 28.0, 55.0 }, { 3.5, 2.8, 2.4 }, { 10.0, 8.0, 3.8 }, 0.82, 3, 0.72, 4, { 6.0, 12.0 }, 0.4, 0.0, 0x524F4Fu, 1.5 },
         // Chamber
-        { { 12.0, 22.0 }, { 45.0, 85.0 }, { 5.0, 3.5, 3.0 }, { 14.0, 9.0, 6.0 }, 0.88, 3, 0.75, 5, { 8.0, 16.0 }, 0.5, -1.0, 0x434841u },
+        { { 12.0, 22.0 }, { 45.0, 85.0 }, { 5.0, 3.5, 3.0 }, { 14.0, 9.0, 6.0 }, 0.88, 3, 0.75, 5, { 8.0, 16.0 }, 0.5, -1.0, 0x434841u, 2.0 },
         // Hall
-        { { 20.0, 40.0 }, { 75.0, 140.0 }, { 16.0, 11.0, 7.0 }, { 45.0, 28.0, 17.0 }, 0.80, 2, 0.75, 6, { 12.0, 26.0 }, 0.8, -2.0, 0x48414Cu },
+        { { 20.0, 40.0 }, { 75.0, 140.0 }, { 16.0, 11.0, 7.0 }, { 45.0, 28.0, 17.0 }, 0.80, 2, 0.75, 6, { 12.0, 26.0 }, 0.8, -2.0, 0x48414Cu, 3.0 },
         // Cathedral
-        { { 35.0, 60.0 }, { 120.0, 220.0 }, { 35.0, 18.0, 18.0 }, { 90.0, 40.0, 35.0 }, 0.85, 2, 0.78, 6, { 18.0, 34.0 }, 1.0, -3.0, 0x434154u },
+        { { 35.0, 60.0 }, { 120.0, 220.0 }, { 35.0, 18.0, 18.0 }, { 90.0, 40.0, 35.0 }, 0.85, 2, 0.78, 6, { 18.0, 34.0 }, 1.0, -3.0, 0x434154u, 4.0 },
         // Plate: no early reflections (a plate has no walls), dense short lines, fast build-up
-        { { 4.0, 7.0 }, { 30.0, 55.0 }, { 3.0, 2.0, 2.0 }, { 3.0, 2.0, 2.0 }, 0.5, 1, 0.80, 8, { 4.0, 9.0 }, 0.25, -120.0, 0x504C41u },
+        { { 4.0, 7.0 }, { 30.0, 55.0 }, { 3.0, 2.0, 2.0 }, { 3.0, 2.0, 2.0 }, 0.5, 1, 0.80, 8, { 4.0, 9.0 }, 0.25, -120.0, 0x504C41u, 1.0 },
         // Ambience
-        { { 4.0, 8.0 }, { 16.0, 32.0 }, { 3.0, 2.5, 2.3 }, { 8.0, 6.0, 3.0 }, 0.78, 3, 0.60, 3, { 4.0, 8.0 }, 0.2, 2.0, 0x414D42u },
+        { { 4.0, 8.0 }, { 16.0, 32.0 }, { 3.0, 2.5, 2.3 }, { 8.0, 6.0, 3.0 }, 0.78, 3, 0.60, 3, { 4.0, 8.0 }, 0.2, 2.0, 0x414D42u, 1.0 },
     };
 
     double geometricMix (const double (&v)[2], double t) noexcept { return v[0] * std::pow (v[1] / v[0], t); }
@@ -81,9 +85,15 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
     room.rz = std::min (1.6, 0.6 * room.lz);
     const double distance = (0.15 + 0.6 * clamp01 (c.sourceDistance)) * (room.ly - room.ry - 0.3);
     room.sx = 0.5 * room.lx + 0.12 * room.lx * (clamp01 (c.sourceDistance) - 0.5);
+    if (! c.classic)
+    {
+        room.rx = 0.524 * room.lx;
+        room.sx = 0.44 * room.lx;
+        room.balance = true;
+    }
     room.sy = std::min (room.ry + std::max (distance, 0.3), room.ly - 0.3);
     room.sz = room.rz;
-    room.micSpacing = 0.05 + 0.95 * clamp01 (c.earlySpread);
+    room.micSpacing = 0.05 + (c.classic ? 0.95 : 1.85) * clamp01 (c.earlySpread);
     room.reflectivity = t.reflectivity;
     room.maxOrder = t.maxOrder;
     m.early.dampingHz = std::clamp (c.earlyDampingHz, 1000.0, 20000.0);
@@ -91,18 +101,26 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
     m.roomVolume = room.lx * room.ly * room.lz;
     m.mixingTimeS = (0.58 * std::sqrt (m.roomVolume) + 21.2) * 1.0e-3;
     room.maxTimeSeconds = std::clamp (2.0 * m.mixingTimeS, 0.030, 0.150);
-    m.lateOffsetS = 0.5 * m.mixingTimeS;
+    m.lateOffsetS = (c.classic ? 0.5 : kLateOffset) * m.mixingTimeS;
 
     // --- late network ------------------------------------------------------------------------
     double lo = geometricMix (t.minDelayMs, size), hi = geometricMix (t.maxDelayMs, size);
     int lines = (c.quality <= 0) ? 8 : (c.quality == 1 ? 16 : 32);
     const double t60 = std::max (c.decayS, 0.05);
-    const double required = 0.15 * t60 * fs; // Schroeder's modal-density rule
+    // Schroeder's modal-density rule; with several slopes each group of lines must meet it alone.
+    const int slopes = c.classic ? 1 : std::clamp (c.slopes, 1, FdnStructure::kMaxSlopes);
+    const double density = c.classic ? 0.15 : kModalDensity;
+    double required = density * t60 * fs;
+    const double share[3] = { slopes == 1 ? 1.0 : 0.5, slopes == 2 ? 0.5 : 0.25, 0.25 };
+    for (int k = 0; k < slopes; ++k)
+        required = std::max (required, density * t60 * std::clamp (c.slopeTime[(std::size_t) k], 0.05, 20.0) * fs / share[k]);
     while (totalDelaySamples (lines, lo, hi, fs) < required && lines < 32)
         lines *= 2;
+    required *= 0.15 / density; // more lines for the generous rule, longer ones only for the minimum
     if (totalDelaySamples (lines, lo, hi, fs) < required)
     {
-        const double scale = std::min (required / totalDelaySamples (lines, lo, hi, fs), 300.0 / hi);
+        const double most = slopes == 1 ? 1.0e9 : 1.5; // extra slopes never stretch the room much
+        const double scale = std::min ({ required / totalDelaySamples (lines, lo, hi, fs), 300.0 / hi, most });
         lo *= scale;
         hi *= scale;
     }
@@ -125,7 +143,21 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
     late.freeze = c.freeze;
     late.seed = t.seed;
     late.matrix = FeedbackMatrixType::Hadamard;
+    if (! c.classic)
+    {
+        auto& s = late.structure;
+        s.polyphase = true;
+        s.scatterMs = t.scatterMs * (0.35 + 0.65 * clamp01 (c.diffusion));
+        s.outputTaps = FdnStructure::kMaxTaps;
+        s.levelled = true;
+        late.diffusionSizeMs *= kDiffuserScale;
+        s.slopes = slopes;
+        s.slopeTime = c.slopeTime;
+        s.slopeLevelDb = c.slopeLevelDb;
+    }
     m.earlyOffsetDb = t.earlyOffsetDb;
+    if (! c.classic && t.earlyOffsetDb < 0.0 && t.earlyOffsetDb > -100.0)
+        m.earlyOffsetDb -= 1.5; // the tail now carries its share of the first 100 ms
     return m;
 }
 

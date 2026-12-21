@@ -103,6 +103,42 @@ TEST_CASE ("Plug-in state survives a save/restore round trip", "[plugin][state]"
     REQUIRE (getPlain (b, "onDelay") > 0.5f);
 }
 
+TEST_CASE ("Sessions and presets made before v0.4 load with the classic engine", "[plugin][state][presets]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    TempPresetRoot root;
+    ZygoteReverbProcessor a;
+    setPlain (a, "decay", 3.0f);
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+
+    // A version 1 state: no "engine" (nor any other v0.4 parameter).
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    auto tree = juce::ValueTree::fromXml (*xml);
+    tree.setProperty ("stateVersion", 1, nullptr);
+    for (const char* id : { "engine", "shimAmount", "slopes" })
+        tree.removeChild (tree.getChildWithProperty ("id", juce::String (id)), nullptr);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+
+    ZygoteReverbProcessor b;
+    setPlain (b, "shimAmount", 80.0f); // left over from what this instance did before
+    b.setStateInformation (old.getData(), (int) old.getSize());
+    REQUIRE (std::lround (getPlain (b, "engine")) == 1);
+    REQUIRE (getPlain (b, "shimAmount") == 0.0f);
+    REQUIRE (std::abs (getPlain (b, "decay") - 3.0f) < 0.01f);
+    b.setStateInformation (state.getData(), (int) state.getSize()); // a v0.4 state keeps its engine
+    REQUIRE (std::lround (getPlain (b, "engine")) == 0);
+
+    auto& manager = b.getPresetManager();
+    const juce::String body = R"("schema": "zygote-reverb-preset", "category": "User", "parameters": {"decay": 2.5}})";
+    REQUIRE (manager.applyJson (R"({"schemaVersion": 1, "name": "Old", )" + body, {}).wasOk());
+    REQUIRE (std::lround (getPlain (b, "engine")) == 1);
+    REQUIRE (manager.applyJson (R"({"schemaVersion": 2, "name": "New", )" + body, {}).wasOk());
+    REQUIRE (std::lround (getPlain (b, "engine")) == 0);
+}
+
 TEST_CASE ("Plug-in processes mono and stereo inputs and bypasses exactly", "[plugin]")
 {
     juce::ScopedJuceInitialiser_GUI juce;

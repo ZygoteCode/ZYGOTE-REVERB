@@ -40,6 +40,10 @@ struct SpaceControls
     double earlyDampingHz = 9000.0;
     int quality = 1;              // 0: 8 lines, 1: 16 lines, 2: 32 lines (raised automatically, see below)
     bool freeze = false;
+    bool classic = false;         // the v0.3 sound: network, reflections and tail onset as they were
+    int slopes = 1;               // decay slopes (docs/FDN_THEORY.md section 9), time and level of each
+    std::array<double, FdnStructure::kMaxSlopes> slopeTime { 1.0, 1.0, 1.0 };
+    std::array<double, FdnStructure::kMaxSlopes> slopeLevelDb { 0.0, -120.0, -120.0 };
 };
 
 /** Result of a model: settings for the late network and the early reflections, plus the timing
@@ -58,7 +62,10 @@ struct SpaceModel
 /** Builds the model:
     - early room: dimensions scale with size and are shaped by earlyShape; perceptual mixing time
       t_mp50 = 0.58 sqrt(V) + 21.2 ms (Lindau, Kosanke & Weinzierl, JAES 2012) sets the length of
-      the reflection window (2 t_mp50, at most 150 ms) and the late offset (t_mp50 / 2);
+      the reflection window (2 t_mp50, at most 150 ms) and the late offset (t_mp50 / 2 in the
+      classic sound; a quarter of it now that the tail leaves at full energy from the start);
+      the source stands off the centre line and the receivers up to 1.9 m apart, so that the
+      reflections of large rooms differ between the channels;
     - late network: per-model delay range scaled by size; the line count is raised from the
       requested quality until Schroeder's modal-density rule sum(m_i) >= 0.15 T60 fs holds (32
       lines at most; modalDensityOk reports whether it could be met);

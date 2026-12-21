@@ -12,16 +12,29 @@ namespace zygote::reverb
     Välimäki & Liski, with RBJ/SVF bells; docs/EQ.md section 3). The cascade's dB response is
     modelled as sum_k g_k B_k(f), B_k the dB response of band k at a reference gain (17 dB) divided
     by that gain. The gains minimise the squared error at the band centres and the geometric
-    midpoints (target = mean of the neighbouring centres), with a small Tikhonov term; refinement
-    passes rebuild B_k at the gains just found, which corrects the non-linearity of large gains.
-    Allocation only in prepare(). */
+    midpoints (target = mean of the neighbouring centres), with a small Tikhonov term; the
+    non-linearity of large gains is corrected by iterating on the true response of the cascade.
+    Allocation only in prepare(); solving is const and allocation-free. */
 class GeqDesigner
 {
 public:
+    static constexpr int kMaxBands = 31;
+
     void prepare (const double* centresHz, const double* q, int bands, double sampleRate);
 
-    /** Bell gains (dB) for `targetDb` at the centres; `refinements` extra passes (0..3). */
-    void solve (const double* targetDb, double* gainsDb, int refinements) noexcept;
+    /** Bell gains (dB) for `targetDb` at the centres (midpoints: mean of the neighbours). */
+    void solve (const double* targetDb, double* gainsDb, int iterations = 4) const noexcept;
+    /** Same for a target given at every design point (centres and midpoints alternate). Fixed-point
+        iteration g <- g + F (t - D(g)) with the least-squares operator F of prepare() and the true
+        cascade response D: no matrix is rebuilt or factorised, so it is cheap enough for the audio
+        thread (31 bands: about 10 us; ten bands: about 2 us). */
+    void solvePoints (const double* targetAtPoints, double* gainsDb, int iterations = 4) const noexcept;
+    /** Same with a weight per design point (decay EQ: the error that counts there is relative to
+        the attenuation left, so points with a long decay weigh more). One factorisation per call. */
+    void solveWeighted (const double* targetAtPoints, const double* weights, double* gainsDb, int iterations = 4) const noexcept;
+    [[nodiscard]] int points() const noexcept { return m; }
+    /** tan(w/2) of design point j. */
+    [[nodiscard]] double pointTangent (int j) const noexcept { return pointTan[(std::size_t) j]; }
 
     [[nodiscard]] int size() const noexcept { return n; }
     [[nodiscard]] double centre (int k) const noexcept { return fc[(std::size_t) k]; }
@@ -39,15 +52,19 @@ public:
     }
     [[nodiscard]] double warped (int k) const noexcept { return warpedCentre[(std::size_t) k]; }
 
+    /** target - true response of the cascade with these gains, at every design point. */
+    void residual (const double* targetAtPoints, const double* gainsDb, double* out) const noexcept;
+
 private:
     bool choleskySolve (int size) noexcept;
 
     int n = 0, m = 0;
     double fs = 48000.0;
-    std::vector<double> fc, qs, warpedCentre, pointTan, weight;
+    std::vector<double> fc, qs, warpedCentre, pointTan;
     std::vector<double> basis;     // m x n at the reference gain (row major)
     std::vector<double> firstPass; // n x m least-squares operator
-    std::vector<double> work, normal, rhs, target; // scratch
+    std::vector<double> alpha, beta; // m x n: (1 - x^2)^2 and (x/q)^2, normalised to a unit sum
+    std::vector<double> normal, rhs; // scratch of prepare()
 };
 
 struct GraphicEqSettings

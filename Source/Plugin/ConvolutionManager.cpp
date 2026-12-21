@@ -1,9 +1,9 @@
 #include "Plugin/ConvolutionManager.h"
 
+#include "DSP/Analysis/TailEstimate.h"
 #include "DSP/Convolution/SyntheticIr.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
-#include "Plugin/TailEstimate.h"
 #include "Presets/PresetManager.h"
 
 #include <cmath>
@@ -292,10 +292,20 @@ void ConvolutionManager::build (const Key& key)
     haveBuilt = true;
 }
 
+std::shared_ptr<const PreparedConvolution> ConvolutionManager::getLatest() const
+{
+    const std::lock_guard<std::mutex> lock (infoMutex);
+    return latest;
+}
+
 void ConvolutionManager::publish (std::unique_ptr<PreparedConvolution> p)
 {
     const auto* raw = p.get();
     owned.push_back (std::move (p));
+    {
+        const std::lock_guard<std::mutex> lock (infoMutex);
+        latest = owned.back();
+    }
     if (const auto* previous = pending.exchange (raw, std::memory_order_acq_rel); previous != nullptr)
     {
         // Never taken by the audio thread: safe to free now.
@@ -308,7 +318,7 @@ void ConvolutionManager::collectGarbage()
     const auto installed = installedSerial.load (std::memory_order_acquire);
     const auto* waiting = pending.load (std::memory_order_acquire);
     owned.erase (std::remove_if (owned.begin(), owned.end(),
-                                 [&] (const std::unique_ptr<PreparedConvolution>& o) {
+                                 [&] (const std::shared_ptr<const PreparedConvolution>& o) {
                                      return o.get() != waiting && o->serial < installed && ! inUse (o.get());
                                  }),
                  owned.end());
@@ -402,20 +412,37 @@ juce::Result ConvolutionManager::writeIrFile (const juce::File& file, const IrDa
     return juce::Result::ok();
 }
 
-IrData ConvolutionManager::renderCapture (const std::array<float, kMaxParameters>& values, double tempo, double fs)
+IrData ConvolutionManager::renderCapture (const std::array<float, kMaxParameters>& values, double tempo, double fs,
+                                          const PreparedConvolution* conv)
 {
     auto v = values;
-    v[(std::size_t) params::onConv] = 0.0f; // the algorithmic part only
+    if (conv == nullptr || conv->kernel == nullptr || std::abs (conv->sampleRate - fs) > 0.5)
+        conv = nullptr;
+    if (conv == nullptr)
+        v[(std::size_t) params::onConv] = 0.0f; // the algorithmic part only
+    for (int held : { (int) params::freeze, (int) params::dlyFreeze, (int) params::ppFreeze })
+        v[(std::size_t) held] = 0.0f; // the response of the space, not of a held (and muted) tail
     auto settings = params::mapToEngine (v.data(), tempo, fs);
-    settings.routing.enabled[(std::size_t) Node::Convolution] = false;
+    // The intelligent controls react to the level of a signal, not to an impulse: a full-scale
+    // click would drive them to their limits and the response would carry their gain reduction.
+    settings.smart = {};
+    settings.delay.duckRangeDb = 0.0;
     settings.dryDb = -120.0;
     settings.wetDb = 0.0;
     settings.inputGainDb = 0.0;
     settings.outputGainDb = 0.0;
     settings.outputProtection = false;
 
-    const double tail = estimateTailSeconds (v.data(), 0.0);
-    const int length = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((std::isfinite (tail) ? tail + 0.3 : 10.0) * fs));
+    double convTail = 0.0;
+    if (conv != nullptr)
+    {
+        const auto& d = conv->tail.decay;
+        convTail = conv->mode == ConvolutionMode::Hybrid
+                       ? conv->tail.splitS + std::max ({ d.t60Low, d.t60Mid, d.t60High }) * std::clamp (settings.conv.tailDecayScale, 0.1, 10.0)
+                       : conv->irLengthS;
+    }
+    const double tail = estimateTailSeconds (v.data(), tempo, convTail);
+    const int length = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((tail + 0.3) * fs));
     IrData ir;
     ir.sampleRate = fs;
     ir.channels.assign (4, std::vector<float> ((std::size_t) length, 0.0f));
@@ -425,6 +452,7 @@ IrData ConvolutionManager::renderCapture (const std::array<float, kMaxParameters
         auto& engine = *enginePtr;
         engine.setSettings (settings);
         engine.prepare (fs, 4096);
+        engine.setConvolution (conv);
         engine.reset();
         std::vector<float> l ((std::size_t) length, 0.0f), r ((std::size_t) length, 0.0f);
         (side == 0 ? l : r)[0] = 1.0f;

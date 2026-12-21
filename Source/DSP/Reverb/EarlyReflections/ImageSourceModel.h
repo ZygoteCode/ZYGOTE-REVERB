@@ -18,6 +18,7 @@ struct RoomGeometry
     int maxOrder = 3;                         // total number of wall hits
     double maxTimeSeconds = 0.100;            // window after the direct sound
     double speedOfSound = 343.0;
+    bool balance = false;                     // equal energy in both channels (off-centre sources)
 };
 
 struct ReflectionTap

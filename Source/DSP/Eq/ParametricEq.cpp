@@ -72,7 +72,7 @@ StereoResponse ParametricEq::responseOf (const ParametricEqSettings& s, double f
     const double w = kTwoPi * std::clamp (freqHz, 1.0, 0.4999 * fs) / fs;
     for (const auto& b : s.bands)
         if (b.on)
-            m = multiply (bandMatrix (designEqBand (b.type, b.freqHz, b.q, b.gainDb, fs).response (w), b.stereo), m);
+            m = multiply (bandMatrix (designEqBand (b.type, b.freqHz, b.q, b.gainDb, fs, s.matching).response (w), b.stereo), m);
     return m;
 }
 
@@ -83,7 +83,7 @@ double ParametricEq::maxGainOf (const ParametricEqSettings& s, double fs) noexce
     std::array<EqBandDesign, kParametricBands> designs {};
     for (std::size_t i = 0; i < s.bands.size(); ++i)
         if (s.bands[i].on)
-            designs[i] = designEqBand (s.bands[i].type, s.bands[i].freqHz, s.bands[i].q, s.bands[i].gainDb, fs);
+            designs[i] = designEqBand (s.bands[i].type, s.bands[i].freqHz, s.bands[i].q, s.bands[i].gainDb, fs, s.matching);
     double worst = 1.0;
     const double lo = std::log (10.0), hi = std::log (0.4999 * fs);
     for (int p = 0; p < kGridPoints; ++p)
@@ -141,7 +141,7 @@ void ParametricEq::reset() noexcept
 
 void ParametricEq::redesign (Band& b) noexcept
 {
-    b.design = designEqBand (b.type, std::exp (b.logF), std::exp (b.logQ), b.gain, fs);
+    b.design = designEqBand (b.type, std::exp (b.logF), std::exp (b.logQ), b.gain, fs, settings.matching);
 }
 
 void ParametricEq::setSettings (const ParametricEqSettings& s) noexcept

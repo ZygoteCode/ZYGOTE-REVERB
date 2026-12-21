@@ -5,6 +5,7 @@
 #include "DSP/Convolution/IrTools.h"
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Core/Smoothing.h"
+#include "DSP/Eq/EqBand.h"
 #include "DSP/Filters/Biquad.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
 #include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
@@ -87,6 +88,7 @@ struct ConvolutionSettings
     double levelDb = 0.0;
     double preDelayS = 0.0;
     double lowCutHz = 20.0, highCutHz = 20000.0; // output filters of the node (not a decay EQ)
+    EqMatching matching = EqMatching::Bilinear; // design of the two cuts
     double width = 1.0;                         // 0 .. 2 Mid/Side width
     double tailDecayScale = 1.0;                // Hybrid: multiplies the matched decay times
     double tailLevelDb = 0.0;                   // Hybrid: trim of the matched tail level

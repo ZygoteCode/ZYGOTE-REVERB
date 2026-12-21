@@ -263,6 +263,7 @@ int main (int argc, char** argv)
     const bool eqSmartOnly = argc > 1 && std::strcmp (argv[1], "--eq-smart") == 0;
     const std::vector<Config> configs = eqSmartOnly
         ? std::vector<Config> {
+              { "Hall, classic engine", { { engine, 1.0f } }, false },
               { "Hall, 16 lines (default)", {}, false },
               { "Hall + parametric EQs (all bands of every location)", peq, false },
               { "Hall + both graphic EQs (31 bands)", graphic, false },
@@ -301,7 +302,7 @@ int main (int argc, char** argv)
                 v[(std::size_t) choVoices] = 8.0f;
             }
             const auto settings = mapToEngine (v.data(), 120.0, fs);
-            const auto t = blockTimes (settings, nullptr, fs, 512, 20.0);
+            const auto t = blockTimes (settings, nullptr, fs, 512, eqSmartOnly ? 6.0 : 20.0);
             std::printf (" %.2f %% |", 100.0 * robustBlockTime (t, 512).first / (512.0 / fs));
             std::fflush (stdout);
         }

@@ -23,7 +23,9 @@ struct DisplayModel
 };
 
 /** Decay time against frequency of the late network (top) and the wet-bus EQ (bottom), kept in
-    separate panes with their own units so a decay curve is never read as a frequency response. */
+    separate panes with their own units so a decay curve is never read as a frequency response.
+    The decay curve is the one the network realises: the same design code as the audio thread, with
+    the decay EQ, the decay slopes (dimmer curves) and the losses of the modulated reads. */
 class DecayDisplay final : public juce::Component
 {
 public:
@@ -31,9 +33,13 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
-    std::vector<float> t60, eqDb;
+    reverb::FeedbackDelayNetwork network; // design only, no signal memory
+    double networkRate = 0.0;
+    std::array<std::vector<float>, reverb::FdnStructure::kMaxSlopes> t60;
+    std::vector<float> eqDb;
+    int slopes = 1;
     float maxT60 = 4.0f;
-    bool freeze = false;
+    juce::String freezeText;
 };
 
 /** Early-reflection pattern: one stem per reflection (left channel up, right down), coloured by

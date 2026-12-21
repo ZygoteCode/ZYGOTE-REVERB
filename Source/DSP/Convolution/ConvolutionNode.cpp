@@ -347,8 +347,8 @@ void ConvolutionNode::prepare (double sampleRate)
     highCutOn = settings.highCutHz < 19999.0;
     for (int c = 0; c < 2; ++c)
     {
-        lowCut[c].setCoefficients (designBiquad (FilterType::HighPass, std::max (settings.lowCutHz, 10.0), kButterQ, 0.0, fs));
-        highCut[c].setCoefficients (designBiquad (FilterType::LowPass, std::min (settings.highCutHz, 0.45 * fs), kButterQ, 0.0, fs));
+        lowCut[c].setCoefficients (designCut (CutType::LowCut, std::max (settings.lowCutHz, 10.0), fs, settings.matching));
+        highCut[c].setCoefficients (designCut (CutType::HighCut, std::min (settings.highCutHz, 0.45 * fs), fs, settings.matching));
     }
     level.setTarget (dbToAmplitude (settings.levelDb));
     widthSmoothed.setTarget (std::clamp (settings.width, 0.0, 2.0));
@@ -377,17 +377,17 @@ void ConvolutionNode::reset() noexcept
 
 void ConvolutionNode::setSettings (const ConvolutionSettings& s) noexcept
 {
-    if (s.lowCutHz != settings.lowCutHz)
+    if (s.lowCutHz != settings.lowCutHz || s.matching != settings.matching)
     {
         lowCutOn = s.lowCutHz > 20.5;
         for (auto& f : lowCut)
-            f.setCoefficients (designBiquad (FilterType::HighPass, std::max (s.lowCutHz, 10.0), kButterQ, 0.0, fs));
+            f.setCoefficients (designCut (CutType::LowCut, std::max (s.lowCutHz, 10.0), fs, s.matching));
     }
-    if (s.highCutHz != settings.highCutHz)
+    if (s.highCutHz != settings.highCutHz || s.matching != settings.matching)
     {
         highCutOn = s.highCutHz < 19999.0;
         for (auto& f : highCut)
-            f.setCoefficients (designBiquad (FilterType::LowPass, std::min (s.highCutHz, 0.45 * fs), kButterQ, 0.0, fs));
+            f.setCoefficients (designCut (CutType::HighCut, std::min (s.highCutHz, 0.45 * fs), fs, s.matching));
     }
     const bool tailChanged = s.tailDecayScale != settings.tailDecayScale || s.tailLevelDb != settings.tailLevelDb;
     settings = s;

@@ -27,6 +27,7 @@ namespace zygote::reverb::plugin
     engine and acknowledges its serial number. An object is freed by the worker only when a newer
     one has been acknowledged and the engine reports it no longer in use (its kernel may still be
     fading out), so the audio thread never touches freed memory and never allocates or frees.
+    Other threads (tail analysis) share the newest object through getLatest().
 
     Builds happen only while the convolution node is switched on (or once it has been used). */
 class ConvolutionManager final : private juce::Thread
@@ -63,8 +64,13 @@ public:
     /** Writes a 32-bit float WAV file. */
     static juce::Result writeIrFile (const juce::File& file, const IrData& ir);
     /** The algorithmic part of a setting (convolution node off, wet bus only, no output
-        protection) as a 4-channel true-stereo IR (LL, LR, RL, RR), trimmed at -100 dB, <= 10 s. */
-    static IrData renderCapture (const std::array<float, kMaxParameters>& values, double tempoBpm, double sampleRate);
+        protection, intelligent controls, ducking and freezes off) as a 4-channel true-stereo IR
+        (LL, LR, RL, RR), trimmed at -100 dB, <= 10 s. With `convolution` the convolution node
+        plays its part too (tail analysis). */
+    static IrData renderCapture (const std::array<float, kMaxParameters>& values, double tempoBpm, double sampleRate,
+                                 const PreparedConvolution* convolution = nullptr);
+    /** The node data built last (any thread); null before the first build. Stays valid while held. */
+    [[nodiscard]] std::shared_ptr<const PreparedConvolution> getLatest() const;
 
 private:
     struct Key
@@ -105,7 +111,7 @@ private:
     std::atomic<bool> idle { true };
 
     // Worker thread only (and the destructor, after the thread has stopped).
-    std::vector<std::unique_ptr<PreparedConvolution>> owned;
+    std::vector<std::shared_ptr<const PreparedConvolution>> owned;
     std::uint64_t serialCounter = 0;
     Key builtKey, wantedKey;
     bool haveBuilt = false, everEnabled = false;
@@ -120,6 +126,7 @@ private:
     juce::String userFile;
     mutable std::mutex infoMutex;
     ui::IrInfo info;
+    std::shared_ptr<const PreparedConvolution> latest;
     std::atomic<std::uint64_t> infoSerial { 0 };
     std::mutex captureMutex;
     std::unique_ptr<CaptureRequest> captureRequest;

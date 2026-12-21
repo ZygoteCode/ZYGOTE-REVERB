@@ -25,6 +25,7 @@ struct ParametricEqSettings
 {
     bool on = false;
     std::array<EqBandSettings, kParametricBands> bands {};
+    EqMatching matching = EqMatching::Bilinear;
 
     [[nodiscard]] bool operator== (const ParametricEqSettings&) const = default;
 };

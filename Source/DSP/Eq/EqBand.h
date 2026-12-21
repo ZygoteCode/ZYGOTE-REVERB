@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Filters/Biquad.h"
 
 #include <array>
 #include <complex>
@@ -101,8 +102,28 @@ struct EqBandDesign
     }
 };
 
+/** How a band approximates its analogue prototype (docs/EQ.md section 2).
+      Bilinear  the RBJ cookbook's transform (v0.3): exact at the centre frequency, squeezed towards
+                Nyquist. At 44.1 kHz a 10 kHz bell is up to 6 dB off by 20 kHz, and a low-pass
+                falls to zero at Nyquist instead of at its 12 dB per octave.
+      Matched   poles by the matched z-transform, zeros fitted to the prototype's magnitude up to
+                Nyquist (M. Vicanek, "Matched Second Order Digital Filters", 2016): bells are exact
+                at DC and at the centre, high-passes keep their double zero at DC, the others are a
+                least-squares fit of the magnitude. Worst error up to 20 kHz at 44.1 kHz: about
+                1 dB, typically 0.5 dB. Cuts are the exact inverse of boosts, as before. */
+enum class EqMatching : int
+{
+    Bilinear = 0,
+    Matched
+};
+
 /** Designs a band of `type` (frequency is clamped to [10 Hz, 0.45 fs], Q to [0.1, 40]). */
-EqBandDesign designEqBand (EqBandType type, double freqHz, double q, double gainDb, double sampleRate) noexcept;
+EqBandDesign designEqBand (EqBandType type, double freqHz, double q, double gainDb, double sampleRate,
+                           EqMatching matching = EqMatching::Bilinear) noexcept;
+
+/** The 12 dB per octave Butterworth cuts of the wet buses, as a biquad. */
+enum class CutType { LowCut, HighCut };
+BiquadCoefficients designCut (CutType type, double freqHz, double sampleRate, EqMatching matching) noexcept;
 
 /** True for the types whose gain parameter has an effect. */
 [[nodiscard]] constexpr bool eqTypeUsesGain (EqBandType t) noexcept

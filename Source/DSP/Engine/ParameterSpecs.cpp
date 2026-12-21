@@ -27,7 +27,10 @@ namespace
             case dlyDivL:
             case dlyDivR:
             case ppDiv:       return noteDivisionNames();
-            case dlyTimeMode: return { "Crossfade", "Glide" };
+            case dlyTimeMode: return { "Crossfade", "Glide", "Tape", "Jump", "Hold" };
+            case engine:      return { "Current", "Classic 0.3" };
+            case freezeMode:  return { "Freeze", "Infinite", "Near-Infinite", "Kill Input" };
+            case slopes:      return { "Single", "Double", "Triple" };
             case ppInput:     return { "Left First", "Right First", "Stereo" };
             case choShape:
             case flaShape:    return lfoShapes();
@@ -37,6 +40,7 @@ namespace
             case duckSource:  return { "Input", "Sidechain" };
             case duckTarget:  return { "Wet", "Reverb", "Late" };
             case convSource:
+            case convSourceB:
             {
                 // Index 0 is the user's file; built-in IRs follow and are only ever appended.
                 std::vector<std::string> v { "User IR File" };

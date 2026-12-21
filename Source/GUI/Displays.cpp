@@ -36,29 +36,30 @@ void DecayDisplay::setModel (const DisplayModel& m)
 {
     const auto& late = m.settings.late;
     const double fs = m.sampleRate;
-    // Representative line: geometric mean of the shortest and longest delay. By design every
-    // line has the same T60 curve (its attenuation is proportional to its length).
-    const double mSamples = std::sqrt (late.minDelayMs * late.maxDelayMs) * 1.0e-3 * fs;
-    const auto& d = late.decay;
-    const double tMid = std::max (d.t60Mid, 0.01), tLow = std::max (d.t60Low, 0.01), tHigh = std::max (d.t60High, 0.01);
-    const double gain = reverb::decayGainForT60 (mSamples, tMid, fs);
-    const auto ls = reverb::designBiquad (reverb::FilterType::LowShelf, d.lowCrossoverHz, 0.70710678, -60.0 * mSamples / fs * (1.0 / tLow - 1.0 / tMid), fs);
-    const auto hs = reverb::designBiquad (reverb::FilterType::HighShelf, d.highCrossoverHz, 0.70710678, -60.0 * mSamples / fs * (1.0 / tHigh - 1.0 / tMid), fs);
-    const auto lc = reverb::designBiquad (reverb::FilterType::HighPass, m.settings.wetLowCutHz, 0.70710678, 0.0, fs);
-    const auto hc = reverb::designBiquad (reverb::FilterType::LowPass, m.settings.wetHighCutHz, 0.70710678, 0.0, fs);
+    if (fs != networkRate)
+    {
+        network.prepareForDesign (fs, 0.35);
+        networkRate = fs;
+    }
+    reverb::configureLateNetwork (network, late, fs);
+    const auto lc = reverb::designCut (reverb::CutType::LowCut, m.settings.wetLowCutHz, fs, m.settings.matching);
+    const auto hc = reverb::designCut (reverb::CutType::HighCut, m.settings.wetHighCutHz, fs, m.settings.matching);
 
-    t60.assign (kPoints, 0.0f);
+    slopes = juce::jlimit (1, (int) t60.size(), late.structure.slopes);
     eqDb.assign (kPoints, 0.0f);
     maxT60 = 1.0f;
+    for (int k = 0; k < (int) t60.size(); ++k)
+        t60[(std::size_t) k].assign (k < slopes ? kPoints : 0, 0.0f);
     for (int i = 0; i < kPoints; ++i)
     {
         const double f = std::min (freqAt (i), 0.49 * fs);
         const double w = reverb::kTwoPi * f / fs;
-        const double mag = gain * std::abs (ls.response (w)) * std::abs (hs.response (w));
-        const double db = 20.0 * std::log10 (std::max (mag, 1.0e-12));
-        const double t = (db < -1.0e-9) ? -60.0 * mSamples / (fs * db) : 1000.0;
-        t60[(std::size_t) i] = (float) std::min (t, 60.0);
-        maxT60 = std::max (maxT60, t60[(std::size_t) i]);
+        for (int k = 0; k < slopes; ++k)
+        {
+            auto& t = t60[(std::size_t) k][(std::size_t) i];
+            t = (float) std::min (network.reverberationTime (f, k), 120.0);
+            maxT60 = std::max (maxT60, t);
+        }
         double eq = 0.0;
         if (m.settings.wetLowCutHz > 20.5)
             eq += 20.0 * std::log10 (std::abs (lc.response (w)));
@@ -67,7 +68,16 @@ void DecayDisplay::setModel (const DisplayModel& m)
         eqDb[(std::size_t) i] = (float) eq;
     }
     maxT60 = std::ceil (maxT60 * 1.15f);
-    freeze = late.freeze;
+    freezeText = {};
+    if (late.freeze)
+        switch (late.freezeMode)
+        {
+            case reverb::FreezeMode::Freeze:       freezeText = "FREEZE: tail held, input muted"; break;
+            case reverb::FreezeMode::Infinite:     freezeText = "INFINITE: tail held, input added"; break;
+            case reverb::FreezeMode::NearInfinite: freezeText = "NEAR-INFINITE: 90 s decay, input added"; break;
+            case reverb::FreezeMode::KillInput:    freezeText = "KILL INPUT: input muted, tail decays"; break;
+            case reverb::FreezeMode::Count:        break;
+        }
     repaint();
 }
 
@@ -96,25 +106,32 @@ void DecayDisplay::paint (juce::Graphics& g)
         g.drawText (juce::String (v, v < 10.0f ? 1 : 0) + "s", (int) top.getX() - 34, (int) y - 6, 30, 12, juce::Justification::right);
     }
     g.setColour (colours::textSecondary);
-    g.drawText (freeze ? "DECAY TIME  -  FREEZE (infinite)" : "DECAY TIME T60 (late tail)", top.reduced (6.0f, 4.0f).toNearestInt(),
+    const juce::String title = slopes > 1 ? "DECAY TIME T60 (late tail, " + juce::String (slopes) + " slopes)" : juce::String ("DECAY TIME T60 (late tail)");
+    g.drawText (freezeText.isNotEmpty() ? title + "  -  " + freezeText : title, top.reduced (6.0f, 4.0f).toNearestInt(),
                 juce::Justification::topLeft);
-    if (! t60.empty())
+    for (int k = slopes - 1; k >= 0 && ! t60[0].empty(); --k)
     {
+        const auto& curve = t60[(std::size_t) k];
         juce::Path p;
         for (int i = 0; i < kPoints; ++i)
         {
             const float x = top.getX() + top.getWidth() * (float) i / (kPoints - 1);
-            const float y = top.getBottom() - top.getHeight() * juce::jlimit (0.0f, 1.0f, t60[(std::size_t) i] / maxT60);
+            const float y = top.getBottom() - top.getHeight() * juce::jlimit (0.0f, 1.0f, curve[(std::size_t) i] / maxT60);
             i == 0 ? p.startNewSubPath (x, y) : p.lineTo (x, y);
         }
-        juce::Path fill (p);
-        fill.lineTo (top.getRight(), top.getBottom());
-        fill.lineTo (top.getX(), top.getBottom());
-        fill.closeSubPath();
-        g.setColour (colours::decayCurve.withAlpha (0.12f));
-        g.fillPath (fill);
-        g.setColour (colours::decayCurve);
-        g.strokePath (p, juce::PathStrokeType (2.0f));
+        if (k == 0)
+        {
+            juce::Path fill (p);
+            fill.lineTo (top.getRight(), top.getBottom());
+            fill.lineTo (top.getX(), top.getBottom());
+            fill.closeSubPath();
+            g.setColour (colours::decayCurve.withAlpha (0.12f));
+            g.fillPath (fill);
+        }
+        g.setColour (colours::decayCurve.withAlpha (k == 0 ? 1.0f : 0.5f));
+        g.strokePath (p, juce::PathStrokeType (k == 0 ? 2.0f : 1.4f));
+        if (k > 0) // name of the slope at the left end of its curve
+            g.drawText (juce::String (k + 1), juce::Rectangle<float> (top.getX() + 4.0f, juce::jlimit (top.getY() + 14.0f, top.getBottom() - 12.0f, top.getBottom() - top.getHeight() * curve[0] / maxT60 - 6.0f), 12.0f, 12.0f), juce::Justification::centredLeft);
     }
 
     // EQ pane (dB): -24 .. +6.

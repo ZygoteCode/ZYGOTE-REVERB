@@ -62,6 +62,57 @@ TEST_CASE ("SVF bands equal the RBJ cookbook biquads", "[eq]")
     }
 }
 
+TEST_CASE ("Matched bands follow their analogue prototype up to 20 kHz", "[eq][matched]")
+{
+    // Reference: the same RBJ prototypes at a very high sample rate, where the bilinear transform
+    // is exact over the audio band.
+    constexpr double kFine = 48.0e6;
+    const double fs = GENERATE (44100.0, 48000.0, 96000.0, 192000.0);
+    struct Limits
+    {
+        EqBandType type;
+        double q, gain, limitDb; // worst error between 20 Hz and 20 kHz where the prototype is above -30 dB
+    };
+    const Limits kinds[] = {
+        { EqBandType::Bell, 0.7, 12.0, 1.1 },      { EqBandType::Bell, 4.0, -12.0, 1.1 },     { EqBandType::LowShelf, 0.707, 9.0, 0.6 },
+        { EqBandType::HighShelf, 0.707, 9.0, 1.1 }, { EqBandType::HighShelf, 0.707, -9.0, 1.1 }, { EqBandType::HighCut12, 0.707, 0.0, 1.1 },
+        { EqBandType::HighCut24, 0.707, 0.0, 2.0 }, { EqBandType::LowCut12, 0.707, 0.0, 1.2 },  { EqBandType::LowCut24, 0.707, 0.0, 2.2 },
+        { EqBandType::Tilt, 0.707, 8.0, 1.0 },      { EqBandType::BandPass, 1.4, 0.0, 1.5 },
+    };
+    for (const auto& k : kinds)
+        for (double f0 : { 20.0, 100.0, 1000.0, 5000.0, 10000.0, 15000.0 })
+        {
+            const auto band = designEqBand (k.type, f0, k.q, k.gain, fs, EqMatching::Matched);
+            const auto ideal = designEqBand (k.type, f0, k.q, k.gain, kFine);
+            double worst = 0.0;
+            for (double f = 20.0; f < 20000.0; f *= 1.03)
+            {
+                const double want = magDb (ideal.response (wOf (f, kFine)));
+                if (want > -30.0)
+                    worst = std::max (worst, std::abs (magDb (band.response (wOf (f, fs))) - want));
+            }
+            INFO ("type " << (int) k.type << " at " << f0 << " Hz, fs " << fs << ": " << worst << " dB");
+            CHECK (worst < k.limitDb);
+            for (int s = 0; s < band.stages; ++s)
+            {
+                CHECK (band.stage[(std::size_t) s].g > 0.0); // both conditions of a stable SVF
+                CHECK (band.stage[(std::size_t) s].k > 0.0);
+            }
+        }
+
+    // Exact at DC and at the centre; a cut is the inverse of the same boost; 0 dB is transparent.
+    const auto up = designEqBand (EqBandType::Bell, 9000.0, 1.2, 7.0, fs, EqMatching::Matched);
+    const auto down = designEqBand (EqBandType::Bell, 9000.0, 1.2, -7.0, fs, EqMatching::Matched);
+    REQUIRE_THAT (magDb (up.response (wOf (9000.0, fs))), WithinAbs (7.0, 1.0e-6));
+    REQUIRE_THAT (magDb (up.response (1.0e-6)), WithinAbs (0.0, 1.0e-6));
+    for (double f = 30.0; f < 0.49 * fs; f *= 1.2)
+        REQUIRE (std::abs (up.response (wOf (f, fs)) * down.response (wOf (f, fs)) - 1.0) < 1.0e-9);
+    const auto flat = designEqBand (EqBandType::HighShelf, 3000.0, 0.7, 0.0, fs, EqMatching::Matched);
+    REQUIRE (flat.stage[0].m0 == 1.0);
+    REQUIRE (flat.stage[0].m1 == 0.0);
+    REQUIRE (flat.stage[0].m2 == 0.0);
+}
+
 TEST_CASE ("Cuts, tilt and resonance behave as specified", "[eq]")
 {
     // 4th-order Butterworth cuts: -3 dB at the corner, 24 dB/octave far from it.

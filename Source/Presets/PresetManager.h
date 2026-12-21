@@ -28,10 +28,13 @@ struct PresetInfo
     juce::File file;           // user presets
     juce::String json;         // factory presets (embedded text)
     juce::String irFile;       // optional: user IR file of the convolution node
+    int schemaVersion = 1;
 };
 
 inline constexpr const char* kSchemaName = "zygote-reverb-preset";
-inline constexpr int kSchemaVersion = 1;
+/** 1: v0.1 - v0.3 (no "engine" parameter: applied with the Classic 0.3 engine they were made with);
+    2: v0.4. */
+inline constexpr int kSchemaVersion = 2;
 
 class PresetManager
 {

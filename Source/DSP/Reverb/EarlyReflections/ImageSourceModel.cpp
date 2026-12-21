@@ -64,6 +64,20 @@ ReflectionPattern computeImageSources (const RoomGeometry& room) noexcept
                             }
                         }
 
+    if (room.balance && out.numLeft > 0 && out.numRight > 0)
+    {
+        double el = 0.0, er = 0.0;
+        for (int i = 0; i < out.numLeft; ++i)
+            el += out.left[(std::size_t) i].gain * out.left[(std::size_t) i].gain;
+        for (int i = 0; i < out.numRight; ++i)
+            er += out.right[(std::size_t) i].gain * out.right[(std::size_t) i].gain;
+        const double mean = 0.5 * (el + er);
+        for (int i = 0; i < out.numLeft; ++i)
+            out.left[(std::size_t) i].gain *= std::sqrt (mean / el);
+        for (int i = 0; i < out.numRight; ++i)
+            out.right[(std::size_t) i].gain *= std::sqrt (mean / er);
+    }
+
     auto byDelay = [] (const ReflectionTap& a, const ReflectionTap& b) { return a.delaySeconds < b.delaySeconds; };
     std::sort (out.left.begin(), out.left.begin() + out.numLeft, byDelay);
     std::sort (out.right.begin(), out.right.begin() + out.numRight, byDelay);

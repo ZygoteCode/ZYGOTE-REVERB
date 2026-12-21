@@ -10,7 +10,6 @@ namespace zygote::reverb
 namespace
 {
     constexpr double kReferenceGainDb = 17.0;
-    constexpr double kMidpointWeight = 1.0; // equal weights: no ripple between the centres
     constexpr double kWidthExponent = 0.7;
     constexpr double kTikhonov = 1.0e-4;
     constexpr double kMaxBellDb = 48.0; // alternating +-12 dB sliders need ~37 dB bells (31 bands, Q 2)
@@ -38,31 +37,36 @@ void GeqDesigner::prepare (const double* centres, const double* q, int bands, do
     for (int k = 0; k < n; ++k)
         warpedCentre[(std::size_t) k] = std::tan (kPi * std::min (fc[(std::size_t) k], 0.45 * fs) / fs);
     pointTan.resize ((std::size_t) m);
-    weight.resize ((std::size_t) m);
     for (int j = 0; j < m; ++j)
     {
         const double f = (j % 2 == 0) ? fc[(std::size_t) (j / 2)] : std::sqrt (fc[(std::size_t) (j / 2)] * fc[(std::size_t) (j / 2 + 1)]);
         pointTan[(std::size_t) j] = std::tan (kPi * std::min (f, 0.4999 * fs) / fs);
-        weight[(std::size_t) j] = (j % 2 == 0) ? 1.0 : kMidpointWeight;
     }
     basis.resize ((std::size_t) (m * n));
     for (int j = 0; j < m; ++j)
         for (int k = 0; k < n; ++k)
             basis[(std::size_t) (j * n + k)] = bellDb (pointTan[(std::size_t) j] / warpedCentre[(std::size_t) k], qs[(std::size_t) k], kReferenceGainDb)
                                                 / kReferenceGainDb;
-    work.resize ((std::size_t) (m * n));
     normal.resize ((std::size_t) (n * n));
     rhs.resize ((std::size_t) n);
-    target.resize ((std::size_t) m);
+    alpha.resize ((std::size_t) (m * n));
+    beta.resize ((std::size_t) (m * n));
+    for (int j = 0; j < m; ++j)
+        for (int k = 0; k < n; ++k)
+        {
+            const double x = pointTan[(std::size_t) j] / warpedCentre[(std::size_t) k], u = 1.0 - x * x, v = x / qs[(std::size_t) k];
+            alpha[(std::size_t) (j * n + k)] = u * u / (u * u + v * v);
+            beta[(std::size_t) (j * n + k)] = v * v / (u * u + v * v);
+        }
 
-    // First-pass operator F = (B^T W B + lambda I)^-1 B^T W, one column per point.
+    // Least-squares operator F = (B^T B + lambda I)^-1 B^T, one column per point.
     firstPass.assign ((std::size_t) (n * m), 0.0);
     for (int a = 0; a < n; ++a)
         for (int b = 0; b < n; ++b)
         {
             double s = (a == b) ? kTikhonov : 0.0;
             for (int j = 0; j < m; ++j)
-                s += basis[(std::size_t) (j * n + a)] * weight[(std::size_t) j] * basis[(std::size_t) (j * n + b)];
+                s += basis[(std::size_t) (j * n + a)] * basis[(std::size_t) (j * n + b)];
             normal[(std::size_t) (a * n + b)] = s;
         }
     const auto normalCopy = normal;
@@ -70,7 +74,7 @@ void GeqDesigner::prepare (const double* centres, const double* q, int bands, do
     {
         normal = normalCopy;
         for (int a = 0; a < n; ++a)
-            rhs[(std::size_t) a] = basis[(std::size_t) (j * n + a)] * weight[(std::size_t) j];
+            rhs[(std::size_t) a] = basis[(std::size_t) (j * n + a)];
         choleskySolve (n);
         for (int a = 0; a < n; ++a)
             firstPass[(std::size_t) (a * m + j)] = rhs[(std::size_t) a];
@@ -117,51 +121,98 @@ bool GeqDesigner::choleskySolve (int size) noexcept
     return true;
 }
 
-void GeqDesigner::solve (const double* targetDb, double* gainsDb, int refinements) noexcept
+void GeqDesigner::solve (const double* targetDb, double* gainsDb, int iterations) const noexcept
 {
-    if (n == 0)
-        return;
+    double target[2 * kMaxBands];
     for (int j = 0; j < m; ++j)
-        target[(std::size_t) j] = (j % 2 == 0) ? targetDb[j / 2] : 0.5 * (targetDb[j / 2] + targetDb[j / 2 + 1]);
-    for (int a = 0; a < n; ++a)
+        target[j] = (j % 2 == 0) ? targetDb[j / 2] : 0.5 * (targetDb[j / 2] + targetDb[j / 2 + 1]);
+    solvePoints (target, gainsDb, iterations);
+}
+
+void GeqDesigner::residual (const double* target, const double* gainsDb, double* out) const noexcept
+{
+    // True response of the cascade: |H_k|^2 = (alpha + beta A^2) / (alpha + beta / A^2).
+    double a2[kMaxBands], inverse[kMaxBands];
+    for (int k = 0; k < n; ++k)
     {
-        double s = 0.0;
-        for (int j = 0; j < m; ++j)
-            s += firstPass[(std::size_t) (a * m + j)] * target[(std::size_t) j];
-        gainsDb[a] = std::clamp (s, -kMaxBellDb, kMaxBellDb);
+        a2[k] = std::exp (gainsDb[k] * kDbToNeper);
+        inverse[k] = 1.0 / a2[k];
     }
-    for (int pass = 0; pass < refinements; ++pass)
+    for (int j = 0; j < m; ++j)
     {
-        // Interaction matrix rebuilt at the current gains (normalised by each gain).
+        const double* al = alpha.data() + (std::size_t) (j * n);
+        const double* be = beta.data() + (std::size_t) (j * n);
+        double num = 1.0, den = 1.0;
         for (int k = 0; k < n; ++k)
-            rhs[(std::size_t) k] = std::pow (10.0, gainsDb[k] / 40.0); // A_k (rhs reused as scratch)
-        for (int j = 0; j < m; ++j)
-            for (int k = 0; k < n; ++k)
-            {
-                const double g = gainsDb[k];
-                work[(std::size_t) (j * n + k)] =
-                    (std::abs (g) > 0.05)
-                        ? 10.0 * std::log10 (bellPower (pointTan[(std::size_t) j] / warpedCentre[(std::size_t) k], qs[(std::size_t) k], rhs[(std::size_t) k])) / g
-                        : basis[(std::size_t) (j * n + k)];
-            }
+        {
+            num *= al[k] + be[k] * a2[k];
+            den *= al[k] + be[k] * inverse[k];
+        }
+        out[j] = target[j] - 10.0 * std::log10 (num / den);
+    }
+}
+
+void GeqDesigner::solvePoints (const double* target, double* gainsDb, int iterations) const noexcept
+{
+    double r[2 * kMaxBands];
+    std::copy (target, target + m, r);
+    std::fill (gainsDb, gainsDb + n, 0.0);
+    for (int pass = 0;; ++pass)
+    {
+        for (int k = 0; k < n; ++k)
+        {
+            const double* f = firstPass.data() + (std::size_t) (k * m);
+            double s = 0.0;
+            for (int j = 0; j < m; ++j)
+                s += f[j] * r[j];
+            gainsDb[k] = std::clamp (gainsDb[k] + s, -kMaxBellDb, kMaxBellDb);
+        }
+        if (pass >= iterations)
+            return;
+        residual (target, gainsDb, r);
+    }
+}
+
+void GeqDesigner::solveWeighted (const double* target, const double* weights, double* gainsDb, int iterations) const noexcept
+{
+    // Normal matrix B^T W B + lambda I = L L^T, factorised once; then the same iteration.
+    double L[kMaxBands][kMaxBands], r[2 * kMaxBands], v[kMaxBands];
+    double mean = 0.0;
+    for (int j = 0; j < m; ++j)
+        mean += weights[j] / m;
+    for (int a = 0; a < n; ++a)
+        for (int b = 0; b <= a; ++b)
+        {
+            double s = (a == b) ? kTikhonov * mean : 0.0;
+            for (int j = 0; j < m; ++j)
+                s += basis[(std::size_t) (j * n + a)] * weights[j] * basis[(std::size_t) (j * n + b)];
+            for (int k = 0; k < b; ++k)
+                s -= L[a][k] * L[b][k];
+            L[a][b] = (a == b) ? std::sqrt (std::max (s, 1.0e-12 * mean)) : s / L[b][b];
+        }
+    std::copy (target, target + m, r);
+    std::fill (gainsDb, gainsDb + n, 0.0);
+    for (int pass = 0;; ++pass)
+    {
         for (int a = 0; a < n; ++a)
         {
-            double r = 0.0;
+            double s = 0.0;
             for (int j = 0; j < m; ++j)
-                r += work[(std::size_t) (j * n + a)] * weight[(std::size_t) j] * target[(std::size_t) j];
-            rhs[(std::size_t) a] = r;
-            for (int b = 0; b <= a; ++b)
-            {
-                double s = (a == b) ? kTikhonov : 0.0;
-                for (int j = 0; j < m; ++j)
-                    s += work[(std::size_t) (j * n + a)] * weight[(std::size_t) j] * work[(std::size_t) (j * n + b)];
-                normal[(std::size_t) (a * n + b)] = normal[(std::size_t) (b * n + a)] = s;
-            }
+                s += basis[(std::size_t) (j * n + a)] * weights[j] * r[j];
+            for (int k = 0; k < a; ++k)
+                s -= L[a][k] * v[k];
+            v[a] = s / L[a][a];
         }
-        if (! choleskySolve (n))
+        for (int a = n - 1; a >= 0; --a)
+        {
+            for (int k = a + 1; k < n; ++k)
+                v[a] -= L[k][a] * v[k];
+            v[a] /= L[a][a];
+            gainsDb[a] = std::clamp (gainsDb[a] + v[a], -kMaxBellDb, kMaxBellDb);
+        }
+        if (pass >= iterations)
             return;
-        for (int a = 0; a < n; ++a)
-            gainsDb[a] = std::clamp (rhs[(std::size_t) a], -kMaxBellDb, kMaxBellDb);
+        residual (target, gainsDb, r);
     }
 }
 
@@ -253,7 +304,7 @@ void GraphicEq::design() noexcept
     for (int s = 0; s < kSlots; ++s)
         if (slotUsed (kSizes[c], s))
             targets[count++] = std::clamp (settings.sliders[(std::size_t) s], -1.0, 1.0) * std::clamp (settings.rangeDb, 0.0, 24.0);
-    designers[(std::size_t) c].solve (targets, gainsTarget.data(), 2);
+    designers[(std::size_t) c].solve (targets, gainsTarget.data());
 
     // Gain bound of the unit: max over frequency of the processed component (>= 1 when one part
     // of the stereo signal passes unchanged).
