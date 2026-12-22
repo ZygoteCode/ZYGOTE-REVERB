@@ -42,7 +42,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
                                                                 &dryKnob, &wetKnob, &widthKnob, &outputKnob, &protectionToggle, &correlationMeter, &statusLabel })
         addAndMakeVisible (comp);
 
-    statusLabel.setFont (ui::font (11.5f));
+    statusLabel.setFont (ui::font (10.5f));
     statusLabel.setColour (juce::Label::textColourId, c::textSecondary);
     statusLabel.setJustificationType (juce::Justification::topLeft);
 
@@ -364,10 +364,11 @@ void ZygoteReverbEditor::timerCallback()
         const float protect = MeterState::take (m.protectionReductionDb);
         model.guardReductionDb = guard;
         juce::String s;
-        s << "Latency: 0 samples" << (m.paused.load (std::memory_order_relaxed) != 0 ? "   (resting: 0 % CPU)" : "") << "\n";
-        s << "Tempo: " << juce::String (processor.getLastTempo(), 1) << " BPM\n";
-        s << "Cycle Guard: " << (guard > 0.05f ? "active -" + juce::String (guard, 1) + " dB" : juce::String ("idle")) << "\n";
-        s << "Protection: " << (protect > 0.05f ? "active -" + juce::String (protect, 1) + " dB" : juce::String ("idle"));
+        // Three short lines (v0.5: the correlation has its own meters above).
+        s << "Latency 0 samples  |  " << juce::String (processor.getLastTempo(), 1) << " BPM"
+          << (m.paused.load (std::memory_order_relaxed) != 0 ? "  |  resting (0 % CPU)" : "") << "\n";
+        s << "Cycle Guard " << (guard > 0.05f ? "-" + juce::String (guard, 1) + " dB" : juce::String ("idle"))
+          << "  |  Protection " << (protect > 0.05f ? "-" + juce::String (protect, 1) + " dB" : juce::String ("idle"));
         if (m.sidechainMissing.load (std::memory_order_relaxed) != 0)
             s << "\nDucking key: no sidechain, input used";
         statusLabel.setText (s, juce::dontSendNotification);
