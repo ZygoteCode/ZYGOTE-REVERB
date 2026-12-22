@@ -154,7 +154,8 @@ struct EqBandDesign
 enum class EqMatching : int
 {
     Bilinear = 0,
-    Matched
+    Matched,
+    MatchedFit // v0.5: as Matched, and the high cut of 24 dB/octave fitted as one cascade (within 1 dB)
 };
 
 /** Designs a band of `type` (frequency is clamped to [10 Hz, 0.45 fs], Q to [0.1, 40]). */

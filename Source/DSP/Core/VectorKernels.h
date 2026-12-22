@@ -7,7 +7,7 @@ namespace zygote::reverb
     that must not touch a channel has the identity there (m0 = 1, everything else 0). */
 struct SvfCascade
 {
-    static constexpr int kMaxStages = 32; // the 31 bands of the largest graphic EQ, rounded up
+    static constexpr int kMaxStages = 32; // the 31 bands of the largest graphic EQ, rounded up (the fine one chains two)
 
     alignas (32) double a1[kMaxStages][2], a2[kMaxStages][2], a3[kMaxStages][2];
     alignas (32) double m0[kMaxStages][2], m1[kMaxStages][2], m2[kMaxStages][2];

@@ -113,6 +113,38 @@ TEST_CASE ("Matched bands follow their analogue prototype up to 20 kHz", "[eq][m
     REQUIRE (flat.stage[0].m2 == 0.0);
 }
 
+TEST_CASE ("v0.5 cuts of 24 dB per octave follow their prototype within 1 dB", "[eq][matched]")
+{
+    // The high cut is fitted as one cascade (both numerators together): within 0.6 dB up to 20 kHz,
+    // also close to Nyquist at 44.1 kHz (v0.4: 1.6 dB); the low cut is the matched design: 0.9 dB up
+    // to a 15 kHz corner. Known limit (docs/EQ.md): a resonant low cut with its corner at 18 kHz and
+    // fs 44.1 kHz puts its peak against Nyquist and misses the prototype by up to 1.8 dB.
+    constexpr double kFine = 48.0e6;
+    const double fs = GENERATE (44100.0, 48000.0, 96000.0, 192000.0);
+    for (const auto type : { EqBandType::HighCut24, EqBandType::LowCut24 })
+        for (double q : { 0.5, 0.707, 2.0, 6.0 })
+            for (double f0 : { 20.0, 100.0, 1000.0, 5000.0, 10000.0, 12500.0, 15000.0, 18000.0 })
+            {
+                const auto band = designEqBand (type, f0, q, 0.0, fs, EqMatching::MatchedFit);
+                const auto ideal = designEqBand (type, f0, q, 0.0, kFine);
+                double worst = 0.0;
+                for (double f = 20.0; f < 20000.0; f *= 1.01)
+                {
+                    const double want = magDb (ideal.response (wOf (f, kFine)));
+                    if (want > -30.0)
+                        worst = std::max (worst, std::abs (magDb (band.response (wOf (f, fs))) - want));
+                }
+                INFO ("type " << (int) type << " Q " << q << " at " << f0 << " Hz, fs " << fs << ": " << worst << " dB");
+                const bool nearNyquist = type == EqBandType::LowCut24 && f0 > 0.36 * fs;
+                CHECK (worst < (type == EqBandType::HighCut24 ? 0.6 : nearNyquist ? 1.8 : 0.9));
+                for (int s = 0; s < band.stages; ++s)
+                {
+                    CHECK (band.stage[(std::size_t) s].g > 0.0);
+                    CHECK (band.stage[(std::size_t) s].k > 0.0);
+                }
+            }
+}
+
 TEST_CASE ("Cuts, tilt and resonance behave as specified", "[eq]")
 {
     // 4th-order Butterworth cuts: -3 dB at the corner, 24 dB/octave far from it.
@@ -245,6 +277,54 @@ TEST_CASE ("Graphic EQ hits the slider gains at the band centres", "[eq][graphic
     INFO (bands << " bands at " << fs << " Hz: worst error " << worst << " dB at the centres, " << worstBetween << " dB between them");
     REQUIRE (worst < 1.0);
     REQUIRE (worstBetween < 1.25);
+}
+
+TEST_CASE ("Fine graphic EQ (v0.5) hits +-18 dB sliders at the centres and between them", "[eq][graphic]")
+{
+    // Bells at the centres and at their midpoints: alternating +-18 dB sliders (36 dB steps), steps
+    // from -18 to +18 and random settings within 0.5 dB at the centres and the midpoints (the v0.4
+    // design: up to 2.9 dB), and no more than 2.3 dB of ripple beyond the two sliders between them.
+    const double fs = GENERATE (44100.0, 48000.0, 96000.0, 192000.0);
+    const int bands = GENERATE (10, 15, 31);
+    GraphicEq eq;
+    eq.prepare (fs);
+    Random rng (23u);
+    double worst = 0.0, worstBetween = 0.0, ripple = 0.0;
+    for (int trial = 0; trial < 16; ++trial)
+    {
+        GraphicEqSettings s;
+        s.bands = bands;
+        s.rangeDb = 18.0;
+        s.fine = true;
+        for (int i = 0; i < GraphicEq::kSlots; ++i)
+            s.sliders[(std::size_t) i] = trial == 0 ? 1.0 : trial == 1 ? ((i % 2) ? -1.0 : 1.0) : trial == 2 ? (i < 15 ? -1.0 : 1.0) : rng.nextBipolar();
+        eq.setSettings (s);
+        int previous = -1;
+        for (int i = 0; i < GraphicEq::kSlots; ++i)
+            if (GraphicEq::slotUsed (bands, i))
+            {
+                const double f = GraphicEq::isoCentres()[(std::size_t) i];
+                worst = std::max (worst, std::abs (magDb (eq.response (f)) - 18.0 * s.sliders[(std::size_t) i]));
+                if (previous >= 0)
+                {
+                    const double f0 = GraphicEq::isoCentres()[(std::size_t) previous];
+                    const double a = 18.0 * s.sliders[(std::size_t) previous], b = 18.0 * s.sliders[(std::size_t) i];
+                    worstBetween = std::max (worstBetween, std::abs (magDb (eq.response (std::sqrt (f * f0))) - 0.5 * (a + b)));
+                    for (int k = 1; k < 16; ++k)
+                    {
+                        const double y = magDb (eq.response (f0 * std::pow (f / f0, k / 16.0)));
+                        ripple = std::max ({ ripple, y - std::max (a, b), std::min (a, b) - y });
+                    }
+                }
+                previous = i;
+            }
+        REQUIRE (eq.maxGain() >= std::abs (eq.response (1000.0)) * 0.999);
+    }
+    INFO (bands << " bands at " << fs << " Hz: worst error " << worst << " dB at the centres, " << worstBetween << " dB between them, ripple "
+                << ripple << " dB");
+    REQUIRE (worst < 0.5);
+    REQUIRE (worstBetween < 0.5);
+    REQUIRE (ripple < 2.3);
 }
 
 TEST_CASE ("Graphic EQ keeps working after its stereo mode or size changes while running", "[eq][graphic]")

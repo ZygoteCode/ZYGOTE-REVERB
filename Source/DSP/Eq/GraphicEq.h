@@ -20,9 +20,11 @@ namespace zygote::reverb
 class GeqDesigner
 {
 public:
-    static constexpr int kMaxBands = 31;
+    static constexpr int kMaxBands = 64;
 
-    void prepare (const double* centresHz, const double* q, int bands, double sampleRate);
+    /** `pointWeights` (optional, one per design point: centres and midpoints alternate) weigh the
+        least-squares fit; the operator is built once here, so solving stays as cheap. */
+    void prepare (const double* centresHz, const double* q, int bands, double sampleRate, const double* pointWeights = nullptr);
 
     /** Bell gains (dB) for `targetDb` at the centres (midpoints: mean of the neighbours). */
     void solve (const double* targetDb, double* gainsDb, int iterations = 4) const noexcept;
@@ -75,6 +77,7 @@ struct GraphicEqSettings
     double rangeDb = 12.0;  // slider +-100 % maps to +-rangeDb
     EqStereoMode stereo = EqStereoMode::Stereo;
     std::array<double, 31> sliders {}; // -1 .. 1, one per ISO 1/3-octave slot
+    bool fine = false;      // v0.5: bells also between the centres (used at +-18 dB, docs/EQ.md section 3.2)
 
     [[nodiscard]] bool operator== (const GraphicEqSettings&) const = default;
 };
@@ -108,13 +111,16 @@ public:
     [[nodiscard]] std::complex<double> response (double freqHz) const noexcept;
     /** Largest gain over frequency of the whole two-channel unit (>= 1 when only part of it is processed). */
     [[nodiscard]] double maxGain() const noexcept { return cachedMaxGain; }
-    /** Designed bell gains (dB) of the active size, in slot order of that size. */
-    [[nodiscard]] const std::array<double, kSlots>& designedGains() const noexcept { return gainsTarget; }
-    [[nodiscard]] int activeBands() const noexcept { return config >= 0 ? kSizes[config] : 0; }
+    static constexpr int kMaxBells = 64;
+    /** Designed bell gains (dB) of the active size, in bell order (with `fine`, the bells between the
+        centres come in between). */
+    [[nodiscard]] const std::array<double, kMaxBells>& designedGains() const noexcept { return gainsTarget; }
+    [[nodiscard]] int activeBands() const noexcept { return config >= 0 ? kSizes[config % 3] : 0; }
 
 private:
     static constexpr int kSizes[3] = { 10, 15, 31 };
-    static int configOf (int bands) noexcept;
+    static constexpr int kBells[6] = { 10, 15, 31, 19, 29, 61 }; // configurations 3 .. 5: fine
+    static int configOf (int bands, bool fine) noexcept;
     void design() noexcept;
     void applyCoefficients() noexcept;
     void clearState() noexcept;
@@ -123,10 +129,11 @@ private:
 
     double fs = 48000.0;
     GraphicEqSettings settings;
-    std::array<GeqDesigner, 3> designers;
+    std::array<GeqDesigner, 6> designers;
     int config = -1, pendingConfig = -1;
-    std::array<double, kSlots> gains {}, gainsTarget {};
+    std::array<double, kMaxBells> gains {}, gainsTarget {};
     SvfCascade cascade {};
+    std::vector<SvfCascade> upper; // the fine design's bells beyond the 32nd (allocated in prepare)
     EqStereoMode stereo = EqStereoMode::Stereo; // the mode being processed (changes at silence)
     double mix = 0.0, mixTarget = 0.0, mixStep = 0.0, aControl = 0.0;
     int counter = 0;

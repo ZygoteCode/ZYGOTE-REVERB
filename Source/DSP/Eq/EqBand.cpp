@@ -224,6 +224,147 @@ namespace
         return s;
     }
 
+    /** v0.5 high cut of 24 dB/octave fitted as one cascade: both sections keep the poles of the
+        matched z-transform and DC exact, and their numerators (B1, B2 of each) are fitted together,
+        by alternating least squares, so that the cascade follows the product of the two Butterworth
+        prototypes up to Nyquist (each section fitted alone misses it by up to 1.6 dB at 44.1 kHz).
+        Two fits: plain least squares and one reweighted towards the largest errors; the one with the
+        smaller worst error on a dense check wins (within 0.5 dB at every corner and rate). */
+    bool fittedHighCut24 (double f0, double q1, double q2, double fs, Section& first, Section& second) noexcept
+    {
+        constexpr int kPoints = 24, kCheck = 96;
+        const Prototype proto[2] = { { 0.0, 0.0, 1.0, 1.0, 1.0 / q1, 1.0 }, { 0.0, 0.0, 1.0, 1.0, 1.0 / q2, 1.0 } };
+        const double w0 = kTwoPi * f0 / fs;
+        Section sec[2] {};
+        double A[2][3]; // denominator power of each section in phi form
+        for (int k = 0; k < 2; ++k)
+        {
+            const double damping = 0.5 * proto[k].d1, decay = std::exp (-damping * w0);
+            sec[k].a1 = -2.0 * decay * (damping <= 1.0 ? std::cos (std::min (std::sqrt (1.0 - damping * damping) * w0, kPi))
+                                                       : std::cosh (std::sqrt (damping * damping - 1.0) * w0));
+            sec[k].a2 = decay * decay;
+            const double dc = 1.0 + sec[k].a1 + sec[k].a2, nyquist = 1.0 - sec[k].a1 + sec[k].a2;
+            A[k][0] = dc * dc;
+            A[k][1] = nyquist * nyquist;
+            A[k][2] = -4.0 * sec[k].a2;
+        }
+        const double lo = std::max (20.0, f0 / 8.0), hi = std::min (0.5 * fs, 22000.0) * 0.999;
+        struct PhiPoint
+        {
+            double p0 = 0.0, p1 = 0.0, p2 = 0.0;
+        } x[kPoints];
+        double wanted[kPoints] {}, den[2][kPoints] {};
+        for (int i = 0; i < kPoints; ++i)
+        {
+            const double f = lo * std::pow (hi / lo, (double) i / (kPoints - 1));
+            const Phi ph (kTwoPi * f / fs);
+            x[i] = { ph.p0, ph.p1, ph.p2 };
+            const double u2 = (f / f0) * (f / f0);
+            wanted[i] = proto[0].powerAt (u2) * proto[1].powerAt (u2);
+            for (int k = 0; k < 2; ++k)
+                den[k][i] = A[k][0] * x[i].p0 + A[k][1] * x[i].p1 + A[k][2] * x[i].p2;
+        }
+        auto numerator = [&] (const double (&B)[3], int i) { return B[0] * x[i].p0 + B[1] * x[i].p1 + B[2] * x[i].p2; };
+        // B[k][1], B[k][2] minimising sum w (cascade / wanted - 1)^2 with the other section fixed.
+        auto fit = [&] (int k, const double (&other)[3], const double* weights, double (&out)[3]) {
+            const int o = 1 - k;
+            double m11 = 0.0, m12 = 0.0, m22 = 0.0, y1 = 0.0, y2 = 0.0;
+            for (int i = 0; i < kPoints; ++i)
+            {
+                const double scale = numerator (other, i) / (den[o][i] * den[k][i] * wanted[i]);
+                const double u = x[i].p1 * scale, v = x[i].p2 * scale, y = 1.0 - out[0] * x[i].p0 * scale, w = weights[i];
+                m11 += w * u * u;
+                m12 += w * u * v;
+                m22 += w * v * v;
+                y1 += w * u * y;
+                y2 += w * v * y;
+            }
+            const double det = m11 * m22 - m12 * m12;
+            if (std::abs (det) < 1.0e-300)
+                return;
+            out[1] = (y1 * m22 - y2 * m12) / det;
+            out[2] = (y2 * m11 - y1 * m12) / det;
+        };
+        auto worstOf = [&] (const double (&B0)[3], const double (&B1)[3]) {
+            double worst = 0.0;
+            for (int i = 0; i < kCheck; ++i)
+            {
+                const double f = 20.0 * std::pow (std::min (0.4999 * fs, 20000.0) / 20.0, (double) i / (kCheck - 1));
+                const Phi p (kTwoPi * f / fs);
+                const double u2 = (f / f0) * (f / f0), want = proto[0].powerAt (u2) * proto[1].powerAt (u2);
+                if (want < 1.0e-3) // below -30 dB
+                    continue;
+                const double n0 = B0[0] * p.p0 + B0[1] * p.p1 + B0[2] * p.p2, n1 = B1[0] * p.p0 + B1[1] * p.p1 + B1[2] * p.p2;
+                const double d0 = A[0][0] * p.p0 + A[0][1] * p.p1 + A[0][2] * p.p2, d1 = A[1][0] * p.p0 + A[1][1] * p.p1 + A[1][2] * p.p2;
+                if (n0 <= 0.0 || n1 <= 0.0)
+                    return std::numeric_limits<double>::infinity(); // a zero on the unit circle: not usable
+                worst = std::max (worst, std::abs (10.0 * std::log10 (n0 * n1 / (d0 * d1 * want))));
+            }
+            return worst;
+        };
+        double best[2][3] {}, bestWorst = std::numeric_limits<double>::infinity();
+        for (const double reweight : { 0.0, 2.0 })
+        {
+            double B[2][3] = { { A[0][0], 0.0, 0.0 }, { A[1][0], 0.0, 0.0 } }; // DC exact: B0 = A0
+            double weights[kPoints];
+            std::fill (weights, weights + kPoints, 1.0);
+            // Start: section 0 fitted alone against its own prototype (the "other" section then has
+            // unit power: numerator p0 + p1 = 1, and the target is divided by its denominator), section 1
+            // against what section 0 leaves; then alternate.
+            {
+                const double unity[3] = { 1.0, 1.0, 0.0 };
+                double saved[kPoints];
+                for (int i = 0; i < kPoints; ++i)
+                {
+                    saved[i] = wanted[i];
+                    const double f = lo * std::pow (hi / lo, (double) i / (kPoints - 1)), u2 = (f / f0) * (f / f0);
+                    wanted[i] = proto[0].powerAt (u2) / den[1][i];
+                }
+                fit (0, unity, weights, B[0]);
+                for (int i = 0; i < kPoints; ++i)
+                    wanted[i] = saved[i];
+            }
+            fit (1, B[0], weights, B[1]);
+            for (int round = 0; round < 10; ++round)
+            {
+                fit (0, B[1], weights, B[0]);
+                fit (1, B[0], weights, B[1]);
+                if (reweight > 0.0)
+                {
+                    double mean = 0.0;
+                    for (int i = 0; i < kPoints; ++i)
+                    {
+                        const double model = numerator (B[0], i) * numerator (B[1], i) / (den[0][i] * den[1][i]);
+                        const double error = std::abs (10.0 * std::log10 (std::max (model, 1.0e-300) / wanted[i]));
+                        weights[i] *= std::pow (1.0 + error, reweight);
+                        mean += weights[i] / kPoints;
+                    }
+                    for (int i = 0; i < kPoints; ++i)
+                        weights[i] /= mean;
+                }
+            }
+            const double worst = worstOf (B[0], B[1]);
+            if (worst < bestWorst)
+            {
+                bestWorst = worst;
+                for (int k = 0; k < 2; ++k)
+                    for (int j = 0; j < 3; ++j)
+                        best[k][j] = B[k][j];
+            }
+        }
+        if (! std::isfinite (bestWorst))
+            return false;
+        for (int k = 0; k < 2; ++k)
+        {
+            minimumPhase (best[k][0], best[k][1], best[k][2], sec[k]);
+            if (! (std::isfinite (sec[k].b0) && std::isfinite (sec[k].b1) && std::isfinite (sec[k].b2)))
+                return false;
+        }
+        first = sec[0];
+        second = sec[1];
+        return true;
+    }
+
     SvfCoefficients bilinear (Shape shape, double f, double q, double gainDb, double fs) noexcept
     {
         switch (shape)
@@ -338,7 +479,20 @@ SvfCoefficients svfTilt (double f, double q, double gainDb, double fs) noexcept
 EqBandDesign designEqBand (EqBandType type, double f, double q, double gainDb, double fs, EqMatching matching) noexcept
 {
     EqBandDesign d;
-    if (matching == EqMatching::Matched)
+    if (matching == EqMatching::MatchedFit && type == EqBandType::HighCut24)
+    {
+        const double fc = std::clamp (f, 10.0, 0.45 * fs);
+        const double q4 = kButterQ4[1] * clampQ (q) / 0.70710678118654752440;
+        Section first {}, second {};
+        if (fittedHighCut24 (fc, kButterQ4[0], clampQ (q4), fs, first, second))
+        {
+            d.stage[0] = first.toSvf();
+            d.stage[1] = second.toSvf();
+            d.stages = 2;
+            return d;
+        }
+    }
+    if (matching == EqMatching::Matched || matching == EqMatching::MatchedFit)
     {
         const double q4 = kButterQ4[1] * clampQ (q) / 0.70710678118654752440;
         switch (type)
@@ -392,7 +546,7 @@ EqBandDesign designEqBand (EqBandType type, double f, double q, double gainDb, d
 BiquadCoefficients designCut (CutType type, double freqHz, double fs, EqMatching matching) noexcept
 {
     constexpr double q = 0.70710678118654752440;
-    if (matching == EqMatching::Matched)
+    if (matching == EqMatching::Matched || matching == EqMatching::MatchedFit)
         if (const auto s = matchedSection (type == CutType::LowCut ? Shape::HighPass : Shape::LowPass, std::clamp (freqHz, 10.0, 0.45 * fs), q, 1.0, fs); s.usable)
             return { s.b0, s.b1, s.b2, s.a1, s.a2 };
     return designBiquad (type == CutType::LowCut ? FilterType::HighPass : FilterType::LowPass, freqHz, q, 0.0, fs);

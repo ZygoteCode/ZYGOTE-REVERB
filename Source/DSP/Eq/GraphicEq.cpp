@@ -17,6 +17,7 @@ namespace
     constexpr int kControlInterval = 16;
     constexpr double kSmoothS = 0.020;
     constexpr int kGridPoints = 200;
+    constexpr double kFineBetweenWeight = 0.2; // fine design: weight of the points between centre and midpoint
 } // namespace
 
 // ------------------------------------------------------------------------------------------------
@@ -27,7 +28,7 @@ double GeqDesigner::bellDb (double x, double q, double gainDb) noexcept
     return 10.0 * std::log10 (bellPower (x, q, std::pow (10.0, gainDb / 40.0)));
 }
 
-void GeqDesigner::prepare (const double* centres, const double* q, int bands, double sampleRate)
+void GeqDesigner::prepare (const double* centres, const double* q, int bands, double sampleRate, const double* pointWeights)
 {
     n = bands;
     m = 2 * n - 1;
@@ -60,14 +61,20 @@ void GeqDesigner::prepare (const double* centres, const double* q, int bands, do
             beta[(std::size_t) (j * n + k)] = v * v / (u * u + v * v);
         }
 
-    // Least-squares operator F = (B^T B + lambda I)^-1 B^T, one column per point.
+    // Least-squares operator F = (B^T W B + lambda I)^-1 B^T W, one column per point (W = I unless
+    // weights are given; lambda scaled by their mean).
+    auto weight = [pointWeights] (int j) { return pointWeights != nullptr ? pointWeights[j] : 1.0; };
+    double meanWeight = 0.0;
+    for (int j = 0; j < m; ++j)
+        meanWeight += weight (j) / m;
     firstPass.assign ((std::size_t) (n * m), 0.0);
     for (int a = 0; a < n; ++a)
         for (int b = 0; b < n; ++b)
         {
-            double s = (a == b) ? kTikhonov : 0.0;
+            double s = (a == b) ? kTikhonov * (pointWeights != nullptr ? meanWeight : 1.0) : 0.0;
             for (int j = 0; j < m; ++j)
-                s += basis[(std::size_t) (j * n + a)] * basis[(std::size_t) (j * n + b)];
+                s += basis[(std::size_t) (j * n + a)] * (pointWeights != nullptr ? weight (j) * basis[(std::size_t) (j * n + b)]
+                                                                                  : basis[(std::size_t) (j * n + b)]);
             normal[(std::size_t) (a * n + b)] = s;
         }
     const auto normalCopy = normal;
@@ -75,7 +82,7 @@ void GeqDesigner::prepare (const double* centres, const double* q, int bands, do
     {
         normal = normalCopy;
         for (int a = 0; a < n; ++a)
-            rhs[(std::size_t) a] = basis[(std::size_t) (j * n + a)];
+            rhs[(std::size_t) a] = basis[(std::size_t) (j * n + a)] * weight (j);
         choleskySolve (n);
         for (int a = 0; a < n; ++a)
             firstPass[(std::size_t) (a * m + j)] = rhs[(std::size_t) a];
@@ -249,14 +256,16 @@ void GraphicEq::bandQs (const double* centres, int bands, double fs, double* q) 
     }
 }
 
-int GraphicEq::configOf (int bands) noexcept
+int GraphicEq::configOf (int bands, bool fine) noexcept
 {
-    return bands == 10 ? 0 : bands == 15 ? 1 : bands == 31 ? 2 : -1;
+    const int c = bands == 10 ? 0 : bands == 15 ? 1 : bands == 31 ? 2 : -1;
+    return (c >= 0 && fine) ? c + 3 : c;
 }
 
 void GraphicEq::prepare (double sampleRate)
 {
     fs = sampleRate;
+    upper.resize (1); // the fine design's second cascade (bells 33 .. 64)
     for (int c = 0; c < 3; ++c)
     {
         double centres[kSlots], q[kSlots];
@@ -266,10 +275,26 @@ void GraphicEq::prepare (double sampleRate)
                 centres[count++] = isoCentres()[(std::size_t) s];
         bandQs (centres, count, fs, q);
         designers[(std::size_t) c].prepare (centres, q, count, fs);
+
+        // Fine (v0.5, +-18 dB): a bell at every centre and at every geometric midpoint, Q from the
+        // same rule on the halved spacing. The fit counts at the centres and midpoints (weight 1)
+        // and a little at the points between them (0.2), where the target is the straight line.
+        double fineCentres[kMaxBells], fineQ[kMaxBells], weights[2 * kMaxBells];
+        const int fine = 2 * count - 1;
+        for (int k = 0; k < count; ++k)
+        {
+            fineCentres[2 * k] = centres[k];
+            if (k + 1 < count)
+                fineCentres[2 * k + 1] = std::sqrt (centres[k] * centres[k + 1]);
+        }
+        bandQs (fineCentres, fine, fs, fineQ);
+        for (int j = 0; j < 2 * fine - 1; ++j)
+            weights[j] = (j % 2 == 0) ? 1.0 : kFineBetweenWeight;
+        designers[(std::size_t) c + 3].prepare (fineCentres, fineQ, fine, fs, weights);
     }
     mixStep = 1.0 / (kSmoothS * fs);
     aControl = 1.0 - std::exp (-(double) kControlInterval / (kSmoothS * fs));
-    config = configOf (settings.bands);
+    config = configOf (settings.bands, settings.fine);
     pendingConfig = config;
     design();
     gains = gainsTarget;
@@ -292,7 +317,7 @@ void GraphicEq::reset() noexcept
 
 void GraphicEq::design() noexcept
 {
-    const int c = configOf (settings.bands);
+    const int c = configOf (settings.bands, settings.fine);
     gainsTarget.fill (0.0);
     if (c < 0)
     {
@@ -302,25 +327,70 @@ void GraphicEq::design() noexcept
     double targets[kSlots];
     int count = 0;
     for (int s = 0; s < kSlots; ++s)
-        if (slotUsed (kSizes[c], s))
+        if (slotUsed (kSizes[c % 3], s))
             targets[count++] = std::clamp (settings.sliders[(std::size_t) s], -1.0, 1.0) * std::clamp (settings.rangeDb, 0.0, 24.0);
-    designers[(std::size_t) c].solve (targets, gainsTarget.data());
+    if (c < 3)
+    {
+        designers[(std::size_t) c].solve (targets, gainsTarget.data());
+    }
+    else
+    {
+        // Fine: the designer's centres are the slider centres and their midpoints (mean of the two
+        // sliders), its own midpoints lie halfway in between (straight line in dB over log f).
+        double centreTarget[kMaxBells], pointTarget[2 * kMaxBells];
+        const int bells = 2 * count - 1;
+        for (int k = 0; k < count; ++k)
+        {
+            centreTarget[2 * k] = targets[k];
+            if (k + 1 < count)
+                centreTarget[2 * k + 1] = 0.5 * (targets[k] + targets[k + 1]);
+        }
+        for (int j = 0; j < 2 * bells - 1; ++j)
+            pointTarget[j] = (j % 2 == 0) ? centreTarget[j / 2] : 0.5 * (centreTarget[j / 2] + centreTarget[j / 2 + 1]);
+        designers[(std::size_t) c].solvePoints (pointTarget, gainsTarget.data(), 6);
+    }
 
     // Gain bound of the unit: max over frequency of the processed component (>= 1 when one part
     // of the stereo signal passes unchanged).
     const auto& d = designers[(std::size_t) c];
-    double A[kSlots];
+    double A[kMaxBells];
     for (int k = 0; k < d.size(); ++k)
         A[k] = std::pow (10.0, gainsTarget[(std::size_t) k] / 40.0);
     double worstPower = 0.0;
     const double lo = std::log (10.0), hi = std::log (0.4999 * fs);
-    for (int p = 0; p < kGridPoints; ++p)
-    {
-        const double x = std::tan (kPi * std::exp (lo + (hi - lo) * p / (kGridPoints - 1)) / fs);
+    auto powerAt = [&] (double logF) {
+        const double x = std::tan (kPi * std::exp (logF) / fs);
         double power = 1.0;
         for (int k = 0; k < d.size(); ++k)
             power *= GeqDesigner::bellPower (x / d.warped (k), d.quality (k), A[k]);
-        worstPower = std::max (worstPower, power);
+        return power;
+    };
+    int best = 0;
+    for (int p = 0; p < kGridPoints; ++p)
+    {
+        const double power = powerAt (lo + (hi - lo) * p / (kGridPoints - 1));
+        if (power > worstPower)
+        {
+            worstPower = power;
+            best = p;
+        }
+    }
+    if (c >= 3)
+    {
+        // The fine bells are narrower than the grid: the bell centres, and a search around the best
+        // grid point, find the peak between grid points.
+        for (int k = 0; k < d.size(); ++k)
+            worstPower = std::max (worstPower, powerAt (std::log (d.centre (k))));
+        double a = lo + (hi - lo) * std::max (0, best - 1) / (kGridPoints - 1), b = lo + (hi - lo) * std::min (kGridPoints - 1, best + 1) / (kGridPoints - 1);
+        for (int it = 0; it < 30; ++it) // golden-section search for the maximum
+        {
+            const double u = b - 0.618 * (b - a), v = a + 0.618 * (b - a);
+            if (powerAt (u) > powerAt (v))
+                b = v;
+            else
+                a = u;
+        }
+        worstPower = std::max (worstPower, powerAt (0.5 * (a + b)));
     }
     const double processed = std::sqrt (worstPower) * dbToAmplitude (0.25);
     cachedMaxGain = (settings.stereo == EqStereoMode::Stereo) ? processed : std::max (1.0, processed);
@@ -330,6 +400,11 @@ void GraphicEq::clearState() noexcept
 {
     std::memset (cascade.ic1, 0, sizeof cascade.ic1);
     std::memset (cascade.ic2, 0, sizeof cascade.ic2);
+    for (auto& u : upper)
+    {
+        std::memset (u.ic1, 0, sizeof u.ic1);
+        std::memset (u.ic2, 0, sizeof u.ic2);
+    }
 }
 
 void GraphicEq::applyCoefficients() noexcept
@@ -341,11 +416,12 @@ void GraphicEq::applyCoefficients() noexcept
     const bool on[2] = { stereo != EqStereoMode::Right && stereo != EqStereoMode::Side,
                          stereo != EqStereoMode::Left && stereo != EqStereoMode::Mid };
     const int stages = (d.size() + 7) & ~7; // whole groups of the kernel
-    for (int k = 0; k < std::min (stages, SvfCascade::kMaxStages); ++k)
+    for (int k = 0; k < std::min (stages, 2 * SvfCascade::kMaxStages); ++k)
     {
         const auto c = k < d.size() ? svfBell (d.centre (k), d.quality (k), gains[(std::size_t) k], fs) : SvfCoefficients {};
         for (int ch = 0; ch < 2; ++ch)
-            setCascadeStage (cascade, k, ch, k < d.size() && on[ch] ? c : SvfCoefficients {});
+            if (k < SvfCascade::kMaxStages || ! upper.empty())
+                setCascadeStage (k < SvfCascade::kMaxStages ? cascade : upper[0], k % SvfCascade::kMaxStages, ch, k < d.size() && on[ch] ? c : SvfCoefficients {});
     }
 }
 
@@ -353,7 +429,7 @@ void GraphicEq::setSettings (const GraphicEqSettings& s) noexcept
 {
     if (s == settings)
         return;
-    const int newConfig = configOf (s.bands);
+    const int newConfig = configOf (s.bands, s.fine);
     settings = s;
     design();
     pendingConfig = newConfig;
@@ -370,7 +446,7 @@ void GraphicEq::setSettings (const GraphicEqSettings& s) noexcept
 
 void GraphicEq::run (double* l, double* r, int n) noexcept
 {
-    const int stages = std::min ((kSizes[config] + 7) & ~7, SvfCascade::kMaxStages);
+    const int stages = std::min ((kBells[config] + 7) & ~7, 2 * SvfCascade::kMaxStages);
     const bool midSide = stereo == EqStereoMode::Mid || stereo == EqStereoMode::Side;
     if (midSide)
         for (int i = 0; i < n; ++i)
@@ -379,7 +455,9 @@ void GraphicEq::run (double* l, double* r, int n) noexcept
             l[i] = m;
             r[i] = s;
         }
-    vectorKernels().svfCascade (cascade, 0, stages, l, r, n);
+    vectorKernels().svfCascade (cascade, 0, std::min (stages, SvfCascade::kMaxStages), l, r, n);
+    if (stages > SvfCascade::kMaxStages && ! upper.empty())
+        vectorKernels().svfCascade (upper[0], 0, stages - SvfCascade::kMaxStages, l, r, n);
     if (midSide)
         for (int i = 0; i < n; ++i)
         {
@@ -411,7 +489,7 @@ void GraphicEq::process (double* l, double* r, int numSamples) noexcept
         if (counter == 0 && gliding && config >= 0)
         {
             bool finished = true;
-            for (int k = 0; k < kSizes[config]; ++k)
+            for (int k = 0; k < kBells[config]; ++k)
             {
                 double& g = gains[(std::size_t) k];
                 g += aControl * (gainsTarget[(std::size_t) k] - g);
@@ -463,7 +541,7 @@ void GraphicEq::process (double* l, double* r, int numSamples) noexcept
 
 std::complex<double> GraphicEq::response (double freqHz) const noexcept
 {
-    const int c = configOf (settings.bands);
+    const int c = configOf (settings.bands, settings.fine);
     if (c < 0)
         return 1.0;
     const auto& d = designers[(std::size_t) c];

@@ -24,7 +24,7 @@ namespace
     {
         ParametricEqSettings e;
         e.on = on (v, eqOnIndex (slot));
-        e.matching = choice (v, engine) == 1 ? EqMatching::Bilinear : EqMatching::Matched;
+        e.matching = choice (v, engine) == 1 ? EqMatching::Bilinear : (engineGeneration (v) >= 5 ? EqMatching::MatchedFit : EqMatching::Matched);
         for (int b = 0; b < eqSlotBands (slot); ++b)
         {
             auto& band = e.bands[(std::size_t) b];
@@ -48,6 +48,7 @@ namespace
         g.stereo = (EqStereoMode) std::clamp (choice (v, geqIndex (slot, GeqField::Stereo)), 0, (int) EqStereoMode::Count - 1);
         for (int i = 0; i < 31; ++i)
             g.sliders[(std::size_t) i] = std::clamp ((double) v[geqSliderIndex (slot, i)] * 0.01, -1.0, 1.0);
+        g.fine = g.rangeDb > 12.5 && engineGeneration (v) >= 5; // v0.5: +-18 dB within a few tenths of a dB
         return g;
     }
 } // namespace
@@ -195,7 +196,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     cv.preDelayS = v[convPreDelay] * 1.0e-3;
     cv.lowCutHz = v[convLowCut];
     cv.highCutHz = v[convHighCut];
-    cv.matching = c.classic ? EqMatching::Bilinear : EqMatching::Matched;
+    cv.matching = c.classic ? EqMatching::Bilinear : (c.generation >= 5 ? EqMatching::MatchedFit : EqMatching::Matched);
     cv.width = pct (v, convWidth);
     cv.tailDecayScale = v[convTailDecay];
     cv.tailLevelDb = v[convTailLevel];
@@ -218,7 +219,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.width = pct (v, width);
     e.wetLowCutHz = v[wetLowCut];
     e.wetHighCutHz = v[wetHighCut];
-    e.matching = c.classic ? EqMatching::Bilinear : EqMatching::Matched;
+    e.matching = c.classic ? EqMatching::Bilinear : (c.generation >= 5 ? EqMatching::MatchedFit : EqMatching::Matched);
     e.cycleGuard = on (v, cycleGuard);
     e.outputProtection = on (v, protection);
 
