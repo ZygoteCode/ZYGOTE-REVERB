@@ -197,6 +197,7 @@ void configureLateNetwork (FeedbackDelayNetwork& fdn, const LateSettings& s, dou
     setup::configureFdnLines (fdn, s.lines, s.minDelayMs, s.maxDelayMs, s.seed, fs);
     fdn.setMatrixType (s.matrix);
     fdn.setModulation (s.modDepthMs * 1.0e-3 * fs, s.modRateHz);
+    fdn.setMotion (s.motion, s.modRateHz);
     fdn.setShimmer (s.shimmer);
     fdn.setDecay (s.decay);
 }
@@ -214,6 +215,8 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
     // The modulation goes first: the loss of the modulated reads is part of the decay design.
     if (force || s.modDepthMs != c.modDepthMs || s.modRateHz != c.modRateHz)
         fdn.setModulation (s.modDepthMs * 1.0e-3 * fs, s.modRateHz);
+    if (force || s.motion != c.motion || s.modRateHz != c.modRateHz)
+        fdn.setMotion (s.motion, s.modRateHz);
     if (structure || layout || s.decay != c.decay || (s.modDepthMs > 0.0) != (c.modDepthMs > 0.0))
         fdn.setDecay (s.decay);
     fdn.setShimmer (s.shimmer);

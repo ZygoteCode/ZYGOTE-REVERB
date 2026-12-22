@@ -1,11 +1,12 @@
 // zygote_reverb_render - offline renderer for the measurement harness (docs/MEASUREMENTS.md).
 //
-//   zygote_reverb_render <out.wav> [--fs 48000] [--seconds 6] [--input impulse|burst]
+//   zygote_reverb_render <out.wav> [--fs 48000] [--seconds 6] [--input impulse|burst|sine] [--freq 1000]
 //                        [--block 512] [--preroll S] [--ir file.wav] [--tune key=value ...] [id=value ...]
 //
 // Parameters are given by ID in their natural units (same table as the plug-in, docs/PARAMETERS.md);
 // choices by index. The output is the plug-in output (dry + wet) for a unit impulse at t = 0 on both
-// channels, or for a 50 ms white-noise burst. Set dry=-60 to measure the wet response only.
+// channels, for a 50 ms white-noise burst, or for a steady sine of --freq Hz at -6 dBFS (v0.5: pitch
+// stability of the tail). Set dry=-60 to measure the wet response only.
 // --tune overrides a structural constant of the late network, for research only: scatter (ms),
 // taps (1..4), offset and dsize (times the model's tail offset and diffuser size), poly (0/1),
 // stages of the input diffuser, seed, lines (number of lines), lenscale (times both delay limits),
@@ -23,6 +24,7 @@
 #include "DSP/Engine/ZusteEngine.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,7 +42,7 @@ int main (int argc, char** argv)
         return 2;
     }
     const std::string out = argv[1];
-    double fs = 48000.0, seconds = 6.0, tempo = 120.0, preroll = 0.0;
+    double fs = 48000.0, seconds = 6.0, tempo = 120.0, preroll = 0.0, freq = 1000.0;
     int block = 512;
     std::string input = "impulse", irFile;
     std::vector<std::pair<std::string, double>> tuning;
@@ -55,6 +57,7 @@ int main (int argc, char** argv)
         else if (a == "--block" && i + 1 < argc) block = std::max (1, std::atoi (argv[++i]));
         else if (a == "--tempo" && i + 1 < argc) tempo = std::atof (argv[++i]);
         else if (a == "--preroll" && i + 1 < argc) preroll = std::max (0.0, std::atof (argv[++i]));
+        else if (a == "--freq" && i + 1 < argc) freq = std::atof (argv[++i]);
         else if (a == "--ir" && i + 1 < argc) irFile = argv[++i];
         else if (a == "--tune" && i + 1 < argc)
         {
@@ -138,7 +141,12 @@ int main (int argc, char** argv)
     }
     const auto n = (std::size_t) (seconds * fs);
     std::vector<std::vector<float>> ch (2, std::vector<float> (n, 0.0f));
-    if (input == "burst")
+    if (input == "sine")
+    {
+        for (std::size_t i = 0; i < n; ++i)
+            ch[0][i] = ch[1][i] = (float) (0.5 * std::sin (2.0 * 3.14159265358979323846 * freq * (double) i / fs));
+    }
+    else if (input == "burst")
     {
         Random rng (12345u);
         for (std::size_t i = 0; i < (std::size_t) (0.05 * fs) && i < n; ++i)

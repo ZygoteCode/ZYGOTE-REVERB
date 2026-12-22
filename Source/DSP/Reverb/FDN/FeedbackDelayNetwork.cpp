@@ -33,6 +33,11 @@ namespace
         size[2] = lines / 4;
         return groups;
     }
+    // v0.5 motion: rate factors of the pairs (incommensurate) and the largest turn (a full exchange
+    // of the two lines' outputs at the extremes).
+    constexpr double kMotionRatio[16] = { 1.00, 1.31, 0.77, 1.17, 0.89, 1.43, 0.69, 1.07, 0.83, 1.23, 0.73, 1.37, 0.95, 1.13, 0.81, 1.29 };
+    constexpr double kMotionMaxRad = 0.25 * kPi;
+    constexpr double kMotionGlideS = 0.050;
 } // namespace
 
 // ---------------------------------------------------------------------------------- preparation
@@ -125,6 +130,13 @@ void FeedbackDelayNetwork::reset (bool clearMemory) noexcept
 {
     if (clearMemory && ! ring.empty()) // (empty: prepareForDesign())
         forEachBuffer ([] (void* p, std::size_t bytes) { std::memset (p, 0, bytes); });
+    for (std::size_t k = 0; k < motionPhase.size(); ++k)
+    {
+        motionPhase[k] = std::fmod (2.0 * kPi * 0.618034 * (double) k, 2.0 * kPi);
+        const double theta = kMotionMaxRad * motionNow * std::sin (motionPhase[k]);
+        motionCos[k] = std::cos (theta);
+        motionSin[k] = std::sin (theta);
+    }
     linesUsed = numLines;
     for (auto* s : { &block.low, &block.high })
     {
@@ -474,6 +486,52 @@ void FeedbackDelayNetwork::setModulation (double depthSamples, double rateHz) no
     Random spread (0x6D0Du);
     for (auto& l : lfos)
         l.setRate (rateHz * (0.8 + 0.4 * spread.nextUniform())); // decorrelated rates
+}
+
+void FeedbackDelayNetwork::setMotion (double depth01, double rateHz) noexcept
+{
+    motionTarget = clamp01 (depth01);
+    if (! running)
+        motionNow = motionTarget;
+    const double rate = std::clamp (rateHz, 0.01, 10.0);
+    for (std::size_t k = 0; k < motionStep.size(); ++k)
+        motionStep[k] = 2.0 * kPi * rate * kMotionRatio[k] * kB / fs;
+}
+
+void FeedbackDelayNetwork::applyMotion (double (*y)[FdnBlock::kSamples]) noexcept
+{
+    if (motionNow == 0.0 && motionTarget == 0.0)
+        return;
+    const double glide = kB / (kMotionGlideS * fs);
+    motionNow = motionNow < motionTarget ? std::min (motionTarget, motionNow + glide) : std::max (motionTarget, motionNow - glide);
+    int first[3], size[3];
+    const int groups = groupLayout (numLines, structure.slopes, first, size);
+    std::size_t k = 0;
+    for (int g = 0; g < groups; ++g)
+        for (int i = first[g]; i + 1 < first[g] + size[g] && k < motionStep.size(); i += 2, ++k)
+        {
+            double phase = motionPhase[k] + motionStep[k];
+            if (phase > 2.0 * kPi)
+                phase -= 2.0 * kPi;
+            motionPhase[k] = phase;
+            const double theta = kMotionMaxRad * motionNow * std::sin (phase);
+            const double c0 = motionCos[k], s0 = motionSin[k], c1 = std::cos (theta), s1 = std::sin (theta);
+            motionCos[k] = c1;
+            motionSin[k] = s1;
+            for (int s = 0; s < kB; ++s)
+            {
+                // Linear between the block ends, put back on the unit circle (one Newton step): the
+                // rotation stays orthogonal to rounding, so a held tail keeps its energy.
+                const double t = (s + 1.0) / kB;
+                double cs = c0 + t * (c1 - c0), sn = s0 + t * (s1 - s0);
+                const double r = 1.5 - 0.5 * (cs * cs + sn * sn);
+                cs *= r;
+                sn *= r;
+                const double a = y[i][s], b = y[i + 1][s];
+                y[i][s] = cs * a - sn * b;
+                y[i + 1][s] = sn * a + cs * b;
+            }
+        }
 }
 
 void FeedbackDelayNetwork::setFreezeMode (FreezeMode m) noexcept
@@ -944,6 +1002,8 @@ void FeedbackDelayNetwork::endBlock() noexcept
         }
     }
     const double (*input)[kBlock] = scatteredInput ? injected : nullptr;
+
+    applyMotion (y); // v0.5 (off: nothing)
 
     if (mixerFade < 1.0)
     {

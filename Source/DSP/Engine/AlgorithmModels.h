@@ -34,6 +34,7 @@ struct SpaceControls
     double diffusion = 0.7;       // 0 .. 1 (scaled to the allpass coefficient range)
     double modulation = 0.3;      // 0 .. 1 (scaled to the model's depth range)
     double modRateHz = 0.5;
+    double motion = 0.0;          // v0.5: 0 .. 1 rotating feedback matrix (no Doppler)
     double earlyShape = 0.5;      // 0 .. 1 room proportions (narrow/tall .. wide/low)
     double sourceDistance = 0.4;  // 0 .. 1 source-to-listener distance inside the room
     double earlySpread = 0.5;     // 0 .. 1 receiver spacing (early-reflection width)

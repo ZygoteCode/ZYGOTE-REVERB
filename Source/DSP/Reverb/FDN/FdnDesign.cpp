@@ -358,7 +358,7 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
             const double t = std::tan (kPi * std::min (f, 0.45 * fs) / fs);
             changeDb = std::max (changeDb, std::abs (toDb (powerOf (designed, l.stages, t)) - toDb (powerOf (block, l.stagesRunning, t))));
         }
-        l.fadeStep = lengthFadeStep / std::clamp (1.0 + changeDb / 5.0, 1.0, 10.0); // up to 200 ms
+        l.fadeStep = lengthFadeStep / std::clamp (1.0 + changeDb / 3.0, 1.0, 10.0); // up to 200 ms
         l.filterFade = fadeRestart (l.filterFade);
         filtersFading = true;
     }

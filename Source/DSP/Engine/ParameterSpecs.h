@@ -221,7 +221,9 @@ struct Spec
     /* v0.5: early-reflection microphones and walls (defaults: the omni pair and plain walls of v0.4) */ \
     X (erMicPattern,   "erMicPattern",   "Mic Pattern",      Choice,   0.0f,   5.0f,    0.0f,   0.0f, "",    "Early") \
     X (erMicAngle,     "erMicAngle",     "Mic Angle",        Float,    0.0f,  90.0f,   45.0f,   0.0f, "deg", "Early") \
-    X (erScatter,      "erScatter",      "Wall Diffusion",   Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Early")
+    X (erScatter,      "erScatter",      "Wall Diffusion",   Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Early") \
+    /* v0.5: tail motion without detuning (rotating feedback matrix, rate: Mod Rate) */ \
+    X (motion,         "motion",         "Motion",           Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Reverb")
 // clang-format on
 
 enum Index : int

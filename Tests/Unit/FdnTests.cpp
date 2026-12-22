@@ -327,3 +327,69 @@ TEST_CASE ("Decay EQ boosts never break contractivity; setDecay and process do n
     }
     REQUIRE (counter.allocations() == 0);
 }
+
+TEST_CASE ("v0.5 motion: the rotating feedback matrix is lossless and keeps the decay times", "[fdn][motion]")
+{
+    // Frozen: the loop is lossless, so the turning matrix must neither add nor remove energy.
+    auto frozenDrift = [] (double motion) {
+        auto fdn = makeFdn (16, DecaySpec {}, 0.0);
+        fdn.setMotion (motion, 3.0);
+        Random rng (7u);
+        double l = 0.0, r = 0.0;
+        for (int i = 0; i < (int) (0.5 * kFs); ++i)
+            fdn.process (rng.nextBipolar(), rng.nextBipolar(), l, r);
+        fdn.setFreeze (true);
+        auto energyOver = [&] (double seconds) {
+            double e = 0.0;
+            for (int i = 0; i < (int) (seconds * kFs); ++i)
+            {
+                fdn.process (0.0, 0.0, l, r);
+                e += l * l + r * r;
+            }
+            return e;
+        };
+        (void) energyOver (0.3); // fade completes
+        const double early = energyOver (1.0);
+        for (int k = 0; k < 4; ++k)
+            (void) energyOver (1.0);
+        return 10.0 * std::log10 (energyOver (1.0) / early);
+    };
+    const double still = frozenDrift (0.0), moving = frozenDrift (1.0);
+    INFO ("frozen drift over 5 s: still " << still << " dB, moving " << moving << " dB");
+    REQUIRE (moving <= 0.25);                         // never grows
+    REQUIRE_THAT (moving - still, WithinAbs (0.0, 0.1)); // the rotation itself loses nothing to speak of
+
+    // Decay: the same T30 with and without motion.
+    auto decayWith = [] (double motion) {
+        DecaySpec spec;
+        spec.t60Low = spec.t60Mid = spec.t60High = 1.5;
+        auto fdn = makeFdn (16, spec);
+        fdn.setMotion (motion, 2.0);
+        const int n = (int) (2.3 * kFs);
+        std::vector<double> h ((std::size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            double l = 0.0, r = 0.0;
+            fdn.process (i == 0 ? 1.0 : 0.0, 0.0, l, r);
+            h[(std::size_t) i] = l + r;
+        }
+        return t30 (h, kFs);
+    };
+    REQUIRE_THAT (decayWith (1.0), WithinAbs (decayWith (0.0), 0.03 * 1.5));
+
+    // Motion 0 is the network of v0.4, sample for sample.
+    auto render = [] (bool callSetMotion) {
+        auto fdn = makeFdn (16, DecaySpec {}, 2.0);
+        if (callSetMotion)
+            fdn.setMotion (0.0, 1.0);
+        std::vector<double> out;
+        for (int i = 0; i < 4096; ++i)
+        {
+            double l = 0.0, r = 0.0;
+            fdn.process (i == 0 ? 1.0 : 0.0, 0.0, l, r);
+            out.push_back (l);
+        }
+        return out;
+    };
+    REQUIRE (render (true) == render (false));
+}

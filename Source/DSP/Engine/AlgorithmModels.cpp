@@ -155,6 +155,7 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
     late.diffusionSizeMs = geometricMix (t.diffusionSizeMs, size);
     late.modDepthMs = t.modDepthMaxMs * clamp01 (c.modulation);
     late.modRateHz = std::clamp (c.modRateHz, 0.05, 5.0);
+    late.motion = clamp01 (c.motion);
     late.freeze = c.freeze;
     late.seed = t.seed;
     late.matrix = FeedbackMatrixType::Hadamard;

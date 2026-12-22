@@ -58,6 +58,8 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "earlyDistance", "Source distance from the listener inside the room." },
         { "earlySpread", "Spacing of the two virtual microphones: stereo width of the early reflections." },
         { "earlyDamping", "High-frequency absorption of the walls (stronger for later reflections)." },
+        { "motion", "Movement of the tail without detuning: the feedback matrix turns slowly (speed: Mod Rate), so the "
+                    "resonances keep moving and never ring. Unlike Modulation it changes no delay, so pitch stays put." },
         { "erMicPattern", "Polar pattern of the two virtual microphones. Omni hears every reflection alike; directional patterns "
                           "favour the reflections from the front and change the stereo image (figure-8: rear ones with inverted "
                           "polarity). The early level stays the same." },

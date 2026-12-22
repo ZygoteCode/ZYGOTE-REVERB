@@ -32,6 +32,7 @@ struct LateSettings
     double diffusionSizeMs = 12.0;
     double modDepthMs = 0.25;
     double modRateHz = 0.5;
+    double motion = 0.0;          // v0.5: depth of the rotating feedback matrix (0 .. 1), rate modRateHz
     bool freeze = false;
     FreezeMode freezeMode = FreezeMode::Freeze;
     std::uint64_t seed = 1;

@@ -95,6 +95,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     c.diffusion = pct (v, diffusion);
     c.modulation = pct (v, modulation);
     c.modRateHz = v[modRate];
+    c.motion = pct (v, motion);
     c.earlyShape = pct (v, earlyShape);
     c.sourceDistance = pct (v, earlyDistance);
     c.earlySpread = pct (v, earlySpread);

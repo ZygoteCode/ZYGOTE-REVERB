@@ -191,6 +191,12 @@ public:
     void setDecay (const DecaySpec& spec) noexcept;
     /** The depth glides to its new value while the network runs. */
     void setModulation (double depthSamples, double rateHz) noexcept;
+    /** v0.5 tail motion without detuning: the line outputs of each pair (within a decay group) are
+        turned by theta(t) = depth * pi/4 * sin(2 pi f_k t) before the mixing matrix, so the feedback
+        matrix A(t) = M G(t) stays orthogonal (lossless) at every sample while it moves the modes
+        (Schlecht & Habets 2015, time-varying feedback matrices). No delay changes: no Doppler.
+        f_k: rateHz times a spread of factors 0.69 .. 1.43, one per pair. depth 0: off (v0.4). */
+    void setMotion (double depth01, double rateHz) noexcept;
     void setMatrixType (FeedbackMatrixType type) noexcept { matrix = type; }
     void setFreeze (bool shouldFreeze) noexcept { freezeOn = shouldFreeze; }
     void setFreezeMode (FreezeMode m) noexcept;
@@ -298,6 +304,7 @@ private:
     void fadeFilters() noexcept;
     [[nodiscard]] bool isSilent (const Line& l) const noexcept;
     void fadeOutputGains() noexcept;
+    void applyMotion (double (*y)[FdnBlock::kSamples]) noexcept;
     [[nodiscard]] double effectiveLength (int line) const noexcept; // delay per pass, all paths included
     [[nodiscard]] double shimmerShare (int line) const noexcept;
     [[nodiscard]] double slopeRatio (int slope) const noexcept;
@@ -343,6 +350,9 @@ private:
     std::array<double, kMaxLines> modCurrent {}, modStep {};
     int modCounter = 0;
     double modDepth = 0.0, modDepthNow = 0.0;
+    // v0.5 motion (setMotion): pair rotations, cos/sin at the end of the last block.
+    double motionTarget = 0.0, motionNow = 0.0;
+    std::array<double, kMaxLines / 2> motionPhase {}, motionStep {}, motionCos {}, motionSin {};
     std::uint64_t modSeed = 0;
     bool reseed = false, holdModulation = false;
 
