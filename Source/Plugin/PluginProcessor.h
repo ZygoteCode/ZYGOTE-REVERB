@@ -87,7 +87,7 @@ public:
     /** v0.5 undo / redo and A/B compare of the user's edits (message thread). */
     EditHistory& getEditHistory() noexcept { return *history; }
     /** v0.5 live analyser feed (input, wet bus, output). */
-    const SpectrumTap& getSpectrumTap() const noexcept { return spectrum; }
+    const SpectrumTap& getSpectrumTap() const noexcept { return *spectrum; }
     /** Message thread: hands the inactive A/B slot to the audio thread for the A/B Morph control
         (called after every A/B change and when a session is restored). */
     void refreshMorphTarget();
@@ -116,8 +116,8 @@ private:
 
     juce::AudioProcessorValueTreeState state;
     ParameterReader reader;
-    ZusteEngine engine;
-    SpectrumTap spectrum; // v0.5 analyser feed, written by the engine
+    std::unique_ptr<ZusteEngine> engine = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    std::unique_ptr<SpectrumTap> spectrum = std::make_unique<SpectrumTap>(); // v0.5 analyser feed (96 kB: on the heap)
     MeterState meters;
     std::array<float, kMaxParameters> snapshot {};
     // Audio thread: the settings mapped last and what they were mapped from (mapped only on change).

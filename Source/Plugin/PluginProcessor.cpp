@@ -28,9 +28,9 @@ ZygoteReverbProcessor::ZygoteReverbProcessor()
     (void) params::sendIndex (0, 0);          // initialise the static tables off the audio thread
     (void) params::defaultSend (0, 0);
     state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
-    convolution = std::make_unique<ConvolutionManager> (reader, [this] (const PreparedConvolution* p) { return engine.isConvolutionInUse (p); });
+    convolution = std::make_unique<ConvolutionManager> (reader, [this] (const PreparedConvolution* p) { return engine->isConvolutionInUse (p); });
 
-    engine.setSpectrumTap (&spectrum); // v0.5 live analyser
+    engine->setSpectrumTap (spectrum.get()); // v0.5 live analyser
     // v0.5 undo / redo and A/B: bypass is never recorded; A/B leaves the session settings alone.
     history = std::make_unique<EditHistory> (
         *this, [] (const juce::String& id) { return id == "bypass"; },
@@ -68,25 +68,25 @@ bool ZygoteReverbProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
     currentSampleRate.store (sampleRate, std::memory_order_relaxed);
-    engine.prepare (sampleRate, maximumExpectedSamplesPerBlock); // drops IR data built for another rate
+    engine->prepare (sampleRate, maximumExpectedSamplesPerBlock); // drops IR data built for another rate
     convolution->setSampleRate (sampleRate);                    // ... and the builder makes new data
     reader.read (snapshot);
     mappedValues = snapshot;
     mappedTempo = lastTempo.load();
     mappedSettings = params::mapToEngine (snapshot.data(), mappedTempo, sampleRate);
-    engine.setSettings (mappedSettings);
+    engine->setSettings (mappedSettings);
     // Rendering offline can wait for the IR of this rate; playing starts without it if need be.
     if (isNonRealtime())
         convolution->waitUntilIdle (kOfflineIrWaitMs);
-    convolution->installLatest (sampleRate, [this] (const PreparedConvolution* p) { engine.setConvolution (p); });
-    engine.reset();
+    convolution->installLatest (sampleRate, [this] (const PreparedConvolution* p) { engine->setConvolution (p); });
+    engine->reset();
     dryCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
     sidechainCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
     bypassStep = 1.0 / (kBypassFadeS * sampleRate);
     bypassMix = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
     engineIdle = bypassMix >= 1.0;
     tailRecorder.prepare (sampleRate);
-    setLatencySamples (engine.getLatencySamples());
+    setLatencySamples (engine->getLatencySamples());
 }
 
 void ZygoteReverbProcessor::releaseResources() {}
@@ -228,10 +228,10 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     {
         if (! engineIdle)
         {
-            engine.beginReset(); // a later un-bypass starts from silence, not from a stale tail
+            engine->beginReset(); // a later un-bypass starts from silence, not from a stale tail
             engineIdle = true;
         }
-        engine.continueReset (n);
+        engine->continueReset (n);
         for (int c = 0; c < 2; ++c)
             MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
         return;
@@ -243,10 +243,10 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         for (int c = 0; c < 2; ++c)
             dryCopy.copyFrom (c, 0, buffer, c, 0, n);
 
-    if (! engine.isConvolutionCrossfading())
+    if (! engine->isConvolutionCrossfading())
         if (const auto* prepared = convolution->takePending())
         {
-            engine.setConvolution (prepared); // lock-free hand-off; the builder frees old data later
+            engine->setConvolution (prepared); // lock-free hand-off; the builder frees old data later
             convolution->acknowledge (prepared);
         }
     reader.read (snapshot);
@@ -258,8 +258,8 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         mappedValues = snapshot;
         mappedTempo = tempo;
     }
-    engine.setSettings (mappedSettings);
-    engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, sidechainL, sidechainR);
+    engine->setSettings (mappedSettings);
+    engine->process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, sidechainL, sidechainR);
 
     if (fading && n <= dryCopy.getNumSamples())
     {
@@ -290,7 +290,7 @@ void ZygoteReverbProcessor::processBlockBypassed (juce::AudioBuffer<float>& buff
 
 void ZygoteReverbProcessor::publishMeters() noexcept
 {
-    const auto& t = engine.getTelemetry();
+    const auto& t = engine->getTelemetry();
     for (int c = 0; c < 2; ++c)
         MeterState::raise (meters.wetPeak[c], t.wetPeak[c]);
     MeterState::raise (meters.guardReductionDb, t.guardReductionDb);
