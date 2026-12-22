@@ -152,6 +152,8 @@ TEST_CASE ("Plug-in processes mono and stereo inputs and bypasses exactly", "[pl
     surround.inputBuses.add (juce::AudioChannelSet::create5point1());
     surround.inputBuses.add (juce::AudioChannelSet::disabled());
     surround.outputBuses.add (juce::AudioChannelSet::create5point1());
+    REQUIRE (p.checkBusesLayoutSupported (surround)); // v0.5: surround and immersive layouts, the same in and out
+    surround.outputBuses.getReference (0) = juce::AudioChannelSet::stereo();
     REQUIRE_FALSE (p.checkBusesLayoutSupported (surround));
     // Sidechain: mono or stereo, with a mono or stereo main input.
     for (const auto& main : { juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo() })
@@ -749,4 +751,71 @@ TEST_CASE ("v0.5 modulation matrix: a slot moves its target in the engine, the c
     REQUIRE (hi > 0.3f);  // the LFO swings the slot through most of +-50 %
     REQUIRE (lo < -0.3f);
     REQUIRE (std::abs (getPlain (p, "wet") - (-6.0f)) < 0.01f); // the control itself is untouched
+}
+
+TEST_CASE ("v0.5 immersive layout 7.1.4: dry stays per speaker, the tail reaches every speaker decorrelated", "[plugin][multichannel]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    juce::AudioProcessor::BusesLayout layout;
+    layout.inputBuses.add (juce::AudioChannelSet::create7point1point4());
+    layout.inputBuses.add (juce::AudioChannelSet::disabled());
+    layout.outputBuses.add (juce::AudioChannelSet::create7point1point4());
+    REQUIRE (p.checkBusesLayoutSupported (layout));
+    {
+        auto big = layout; // the largest supported: 9.1.6 (16 speakers)
+        big.inputBuses.getReference (0) = juce::AudioChannelSet::create9point1point6();
+        big.outputBuses.getReference (0) = juce::AudioChannelSet::create9point1point6();
+        REQUIRE (p.checkBusesLayoutSupported (big));
+        big.inputBuses.getReference (0) = juce::AudioChannelSet::stereo(); // different sets in and out: no
+        REQUIRE_FALSE (p.checkBusesLayoutSupported (big));
+    }
+    REQUIRE (p.setBusesLayout (layout));
+    p.prepareToPlay (48000.0, 480);
+    const auto set = juce::AudioChannelSet::create7point1point4();
+    const int channels = set.size(), left = set.getChannelIndexForType (juce::AudioChannelSet::left);
+    const int lfe = set.getChannelIndexForType (juce::AudioChannelSet::LFE);
+    const int sideLeft = set.getChannelIndexForType (juce::AudioChannelSet::leftSurroundSide);
+    juce::AudioBuffer<float> buffer (channels, 480);
+    juce::MidiBuffer midi;
+    std::vector<std::vector<float>> out ((std::size_t) channels);
+    for (int b = 0; b < 300; ++b) // 3 s
+    {
+        buffer.clear();
+        if (b == 0)
+            buffer.setSample (left, 0, 1.0f);
+        p.processBlock (buffer, midi);
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < 480; ++i)
+                out[(std::size_t) c].push_back (buffer.getSample (c, i));
+    }
+    auto energy = [&out] (int c, int from) {
+        double e = 0.0;
+        for (std::size_t i = (std::size_t) from; i < out[(std::size_t) c].size(); ++i)
+            e += (double) out[(std::size_t) c][i] * out[(std::size_t) c][i];
+        return e;
+    };
+    bool finite = true;
+    for (auto& v : out)
+        for (float x : v)
+            finite = finite && std::isfinite (x);
+    REQUIRE (finite);
+    REQUIRE (std::abs (out[(std::size_t) left][0]) > 0.5f); // the dry impulse is in its own speaker only
+    for (int c = 0; c < channels; ++c)
+        if (c != left)
+            REQUIRE (std::abs (out[(std::size_t) c][0]) < 1.0e-3f);
+    REQUIRE (energy (lfe, 0) < 1.0e-12);                     // no reverb in the LFE
+    for (int c = 0; c < channels; ++c)
+        if (c != lfe)
+            REQUIRE (energy (c, 2400) > 1.0e-6);              // the tail reaches every other speaker
+    // The side surround is a decorrelated version of the front left tail.
+    double lr = 0.0, ll = 0.0, ss = 0.0;
+    for (std::size_t i = 4800; i < out[0].size(); ++i)
+    {
+        const double a = out[(std::size_t) left][i], s = out[(std::size_t) sideLeft][i];
+        lr += a * s;
+        ll += a * a;
+        ss += s * s;
+    }
+    REQUIRE (std::abs (lr / std::sqrt (ll * ss)) < 0.3);
 }

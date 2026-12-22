@@ -79,6 +79,9 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "lfo2Div", "Length of one cycle of LFO 2 when synchronised." },
         { "envAttack", "How fast the input envelope rises (it maps -60..0 dBFS of the input to 0..1)." },
         { "envRelease", "How fast the input envelope falls." },
+        { "centerWet", "Surround and immersive layouts: wet level of the centre speaker (the dry is never touched)." },
+        { "surroundWet", "Surround and immersive layouts: wet level of the surround speakers, each with its own decorrelated tail." },
+        { "heightWet", "Immersive layouts (7.1.2, 7.1.4, 9.1.6...): wet level of the height speakers, each decorrelated." },
         { "abMorph", "Moves continuously from the slot you are editing (0 %) to the other A/B slot (100 %): every continuous "
                      "control glides along its own range, choices and switches change half way. Automatable; MIDI can drive it." },
         { "midiFreeze", "MIDI notes freeze the tail. Hold: frozen while any note is down. Toggle: each note switches the freeze. "

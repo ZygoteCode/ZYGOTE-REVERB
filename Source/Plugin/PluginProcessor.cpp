@@ -54,9 +54,17 @@ const juce::String ZygoteReverbProcessor::getName() const { return "ZYGOTE REVER
 bool ZygoteReverbProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
-    if (out != juce::AudioChannelSet::stereo())
+    if (out.size() > 2)
+    {
+        // v0.5: surround and immersive layouts up to 9.1.6 (16 channels), the same set in and out,
+        // with a left and a right channel (the engine's stereo wet goes there).
+        if (in != out || out.size() > 16 || out.getChannelIndexForType (juce::AudioChannelSet::left) < 0
+            || out.getChannelIndexForType (juce::AudioChannelSet::right) < 0)
+            return false;
+    }
+    else if (out != juce::AudioChannelSet::stereo())
         return false;
-    if (in != juce::AudioChannelSet::mono() && in != juce::AudioChannelSet::stereo())
+    else if (in != juce::AudioChannelSet::mono() && in != juce::AudioChannelSet::stereo())
         return false;
     if (layouts.inputBuses.size() > 1)
     {
@@ -88,6 +96,11 @@ void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     engineIdle = bypassMix >= 1.0;
     tailRecorder.prepare (sampleRate);
     modSources.prepare (sampleRate);
+    downmix.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
+    dryMulti.setSize (std::max (2, getMainBusNumOutputChannels()), std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
+    for (auto* s : { &multiDry, &wetLevel[0], &wetLevel[1], &wetLevel[2] })
+        s->reset (sampleRate, 0.020);
+    configureChannels();
     setLatencySamples (engine->getLatencySamples());
 }
 
@@ -249,8 +262,191 @@ bool ZygoteReverbProcessor::restOnSilence (juce::AudioBuffer<float>& buffer, flo
     return true;
 }
 
+void ZygoteReverbProcessor::configureChannels()
+{
+    // Roles from the channel types of the output layout; one decorrelator (6 allpass stages, prime
+    // delays from 2 to 23 ms, different for every channel) for each speaker that is not front L/R.
+    const auto set = getChannelLayoutOfBus (false, 0);
+    roles.assign ((std::size_t) set.size(), {});
+    decorrelators.clear();
+    const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    juce::Random rng (0x5EC7u);
+    for (int c = 0; c < set.size(); ++c)
+    {
+        using T = juce::AudioChannelSet;
+        const auto type = set.getTypeOfChannel (c);
+        auto& r = roles[(std::size_t) c];
+        switch (type)
+        {
+            case T::left:              r = { 0, -1, 1.0f }; break;
+            case T::right:             r = { 0, 1, 1.0f }; break;
+            case T::centre:            r = { 1, 0, 0.7071f }; break;
+            case T::LFE:
+            case T::LFE2:              r = { 2, 0, 0.0f }; break;
+            case T::leftSurround:
+            case T::leftSurroundSide:
+            case T::leftSurroundRear:
+            case T::wideLeft:
+            case T::leftCentre:        r = { 3, -1, 0.7071f }; break;
+            case T::rightSurround:
+            case T::rightSurroundSide:
+            case T::rightSurroundRear:
+            case T::wideRight:
+            case T::rightCentre:       r = { 3, 1, 0.7071f }; break;
+            case T::centreSurround:    r = { 3, 0, 0.5f }; break;
+            case T::topFrontLeft:
+            case T::topRearLeft:
+            case T::topSideLeft:       r = { 4, -1, 0.5f }; break;
+            case T::topFrontRight:
+            case T::topRearRight:
+            case T::topSideRight:      r = { 4, 1, 0.5f }; break;
+            default:                   r = { 4, 0, 0.5f }; break; // top centres and anything else
+        }
+        auto d = std::make_unique<AllpassDiffuser>();
+        d->prepare (fs, 0.03);
+        int delays[6];
+        for (int k = 0; k < 6; ++k)
+        {
+            int v = (int) std::lround ((0.002 + 0.021 * (k + rng.nextDouble()) / 6.0) * fs);
+            auto isPrime = [] (int x) {
+                if (x < 2)
+                    return false;
+                for (int q = 2; q * q <= x; ++q)
+                    if (x % q == 0)
+                        return false;
+                return true;
+            };
+            while (! isPrime (v))
+                ++v;
+            delays[k] = v;
+        }
+        d->configure (delays, 6, 0.5);
+        decorrelators.push_back (std::move (d));
+    }
+}
+
+void ZygoteReverbProcessor::processMultichannel (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) noexcept
+{
+    // The engine runs on a stereo downmix with no dry; the dry stays in every channel, the wet goes
+    // to front left / right as it is and to every other speaker through its own decorrelator.
+    const int n = buffer.getNumSamples(), channels = std::min (buffer.getNumChannels(), (int) roles.size());
+    if (n > downmix.getNumSamples() || channels <= 2)
+        return;
+    downmix.clear (0, n);
+    float loudestInput = 0.0f;
+    for (int c = 0; c < channels; ++c)
+    {
+        const auto& r = roles[(std::size_t) c];
+        loudestInput = std::max (loudestInput, buffer.getMagnitude (c, 0, n));
+        if (r.inWeight <= 0.0f)
+            continue;
+        if (r.side <= 0)
+            downmix.addFrom (0, 0, buffer, c, 0, n, r.inWeight);
+        if (r.side >= 0)
+            downmix.addFrom (1, 0, buffer, c, 0, n, r.inWeight);
+    }
+    MeterState::raise (meters.inputPeak[0], loudestInput);
+    MeterState::raise (meters.inputPeak[1], loudestInput);
+
+    if (auto* head = getPlayHead())
+        if (auto pos = head->getPosition())
+            if (auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
+                lastTempo.store (*bpm, std::memory_order_relaxed);
+    reader.read (snapshot);
+    handleMidi (midi);
+    applyMorph (snapshot);
+    applyModulation (snapshot, n, loudestInput);
+    if (const double tempo = lastTempo.load (std::memory_order_relaxed); tempo != mappedTempo || snapshot != mappedValues)
+    {
+        mappedSettings = params::mapToEngine (snapshot.data(), tempo, getSampleRate());
+        mappedValues = snapshot;
+        mappedTempo = tempo;
+    }
+    auto settings = mappedSettings;
+    const double dryDb = settings.dryDb, outDb = settings.outputGainDb;
+    settings.dryDb = -120.0; // the dry stays in the channels
+    engine->setSettings (settings);
+    if (! engine->isConvolutionCrossfading())
+        if (const auto* prepared = convolution->takePending())
+        {
+            engine->setConvolution (prepared);
+            convolution->acknowledge (prepared);
+        }
+    float* wl = downmix.getWritePointer (0);
+    float* wr = downmix.getWritePointer (1);
+    engine->process (wl, wr, n, nullptr, nullptr);
+
+    multiDry.setTargetValue (dryDb <= -96.0 ? 0.0f : (float) juce::Decibels::decibelsToGain (dryDb + outDb));
+    const float levels[3] = { snapshot[(std::size_t) params::centerWet], snapshot[(std::size_t) params::surroundWet],
+                              snapshot[(std::size_t) params::heightWet] };
+    for (int k = 0; k < 3; ++k)
+        wetLevel[k].setTargetValue (levels[k] <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (levels[k]));
+    float dry[512];
+    for (int start = 0; start < n; start += 512)
+    {
+        const int m = std::min (512, n - start);
+        float wetGain[3][512];
+        for (int i = 0; i < m; ++i)
+        {
+            dry[i] = multiDry.getNextValue();
+            for (int k = 0; k < 3; ++k)
+                wetGain[k][i] = wetLevel[k].getNextValue();
+        }
+        for (int c = 0; c < channels; ++c)
+        {
+            const auto& r = roles[(std::size_t) c];
+            float* out = buffer.getWritePointer (c, start);
+            auto* d = decorrelators[(std::size_t) c].get();
+            for (int i = 0; i < m; ++i)
+            {
+                const float l = wl[start + i], rr = wr[start + i];
+                float wet = 0.0f;
+                if (r.kind == 0)
+                    wet = r.side < 0 ? l : rr;
+                else if (r.kind != 2)
+                {
+                    const float src = r.side < 0 ? l : (r.side > 0 ? rr : 0.7071f * (l + rr));
+                    wet = (float) d->process ((double) src) * wetGain[r.kind == 1 ? 0 : (r.kind == 3 ? 1 : 2)][i];
+                }
+                out[i] = dry[i] * out[i] + wet;
+            }
+        }
+    }
+    publishMeters();
+    for (int c = 0; c < 2; ++c)
+        MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
+}
+
 void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    if (getMainBusNumOutputChannels() > 2) // v0.5 surround and immersive layouts
+    {
+        // Soft bypass as in stereo: 20 ms between the processed and the untouched signal.
+        const int n = buffer.getNumSamples(), channels = std::min (buffer.getNumChannels(), dryMulti.getNumChannels());
+        const double target = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
+        if (target >= 1.0 && bypassMix >= 1.0)
+            return;
+        const bool fadingMulti = (target > 0.0 || bypassMix > 0.0) && n <= dryMulti.getNumSamples();
+        if (fadingMulti)
+            for (int c = 0; c < channels; ++c)
+                dryMulti.copyFrom (c, 0, buffer, c, 0, n);
+        processMultichannel (buffer, midi);
+        if (fadingMulti)
+        {
+            double mix = bypassMix;
+            for (int i = 0; i < n; ++i)
+            {
+                mix = mix < target ? std::min (target, mix + bypassStep) : std::max (target, mix - bypassStep);
+                for (int c = 0; c < channels; ++c)
+                {
+                    float* o = buffer.getWritePointer (c);
+                    o[i] += (float) mix * (dryMulti.getSample (c, i) - o[i]);
+                }
+            }
+            bypassMix = mix;
+        }
+        return;
+    }
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     const int inChannels = getMainBusNumInputChannels();
@@ -367,6 +563,8 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
 void ZygoteReverbProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
+    if (getMainBusNumOutputChannels() > 2)
+        return; // the same layout in and out: the input passes unchanged
     // Zero latency: passing the input through unchanged is the exact bypass.
     if (getMainBusNumInputChannels() == 1 && buffer.getNumChannels() >= 2)
         buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());

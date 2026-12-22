@@ -277,7 +277,11 @@ struct Spec
     X (mod5Amt,        "mod5Amt",        "Mod 5 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation") \
     X (mod6Src,        "mod6Src",        "Mod 6 Source",     Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Modulation") \
     X (mod6Dst,        "mod6Dst",        "Mod 6 Target",     Int,      0.0f, 1023.0f,   0.0f,   0.0f, "",    "Modulation") \
-    X (mod6Amt,        "mod6Amt",        "Mod 6 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation")
+    X (mod6Amt,        "mod6Amt",        "Mod 6 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation") \
+    /* v0.5: surround and immersive layouts (up to 9.1.6): wet levels of the other speakers */ \
+    X (centerWet,      "centerWet",      "Centre Wet",       Float,  -60.0f,   6.0f,   -6.0f,   0.0f, "dB",  "Output") \
+    X (surroundWet,    "surroundWet",    "Surround Wet",     Float,  -60.0f,   6.0f,    0.0f,   0.0f, "dB",  "Output") \
+    X (heightWet,      "heightWet",      "Height Wet",       Float,  -60.0f,   6.0f,   -3.0f,   0.0f, "dB",  "Output")
 // clang-format on
 
 enum Index : int

@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "DSP/Engine/ModSources.h"
+#include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
 #include "Plugin/ConvolutionManager.h"
@@ -121,6 +122,9 @@ private:
     void publishMeters() noexcept;
     void handleMidi (const juce::MidiBuffer& midi) noexcept;
     bool restOnSilence (juce::AudioBuffer<float>& buffer, float loudestInput) noexcept;
+    // v0.5 surround and immersive layouts (up to 9.1.6)
+    void configureChannels();
+    void processMultichannel (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) noexcept;
     void applyMorph (std::array<float, kMaxParameters>& values) noexcept;
     void applyModulation (std::array<float, kMaxParameters>& values, int samples, float inputPeak) noexcept;
 
@@ -162,6 +166,17 @@ private:
     float midiMorphValue = -1.0f;                    // 0 .. 1 once a CC arrived
     std::atomic<bool> midiFreezeOn { false };
     std::atomic<float> uiScale { 1.0f };
+    // v0.5 multichannel: role of every output channel, its decorrelator, the stereo downmix
+    struct ChannelRole
+    {
+        int kind = 0;       // 0 front left/right (the engine's wet itself), 1 centre, 2 LFE, 3 surround, 4 height
+        int side = 0;       // -1 left, 0 centre, +1 right
+        float inWeight = 0.0f; // weight in the downmix fed to the engine
+    };
+    std::vector<ChannelRole> roles;
+    std::vector<std::unique_ptr<AllpassDiffuser>> decorrelators;
+    juce::AudioBuffer<float> downmix, dryMulti;
+    juce::SmoothedValue<float> multiDry, wetLevel[3]; // dry x output gain; centre / surround / height wet
     // v0.5 modulation matrix
     ModSources modSources;
     double hostPpq = -1.0; // beat position while the host plays (-1: unknown or stopped)
