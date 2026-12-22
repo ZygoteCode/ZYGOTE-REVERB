@@ -29,6 +29,7 @@ struct PresetInfo
     juce::String json;         // factory presets (embedded text)
     juce::String irFile;       // optional: user IR file of the convolution node
     int schemaVersion = 1;
+    juce::StringArray tags;    // v0.5: "tags" of the file, else derived from its parameters (deriveTags)
 };
 
 inline constexpr const char* kSchemaName = "zygote-reverb-preset";
@@ -67,6 +68,14 @@ public:
 
     /** Parses and validates preset text; on success fills info (without key/file). */
     static juce::Result parse (const juce::String& jsonText, PresetInfo& info, juce::var& parameters);
+    /** v0.5: tags from the parameters and texts of a preset: space, decay length, colour, effects in
+        use and the sources it is meant for (lower case, English). */
+    static juce::StringArray deriveTags (const juce::var& parameters, const PresetInfo& info);
+    /** v0.5 search: indices of the presets whose name, category, texts or tags contain every word of
+        `query` and that carry every tag of `requiredTags`, in list order. */
+    [[nodiscard]] std::vector<int> search (const juce::String& query, const juce::StringArray& requiredTags) const;
+    /** The tags of all presets, most frequent first. */
+    [[nodiscard]] juce::StringArray allTags() const;
 
     static juce::File getRootDirectory();
     static juce::File getUserPresetDirectory();

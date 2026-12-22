@@ -1,4 +1,5 @@
 #include "GUI/PresetBar.h"
+#include "GUI/PresetBrowser.h"
 
 #include "Plugin/ParameterLayout.h"
 
@@ -7,11 +8,17 @@ namespace zygote::ui
 PresetBar::PresetBar (presets::PresetManager& m, juce::AudioProcessorValueTreeState& s) : manager (m), state (s)
 {
     setTitle ("Preset browser");
-    for (auto* b : { &prevButton, &nextButton, &nameButton, &favButton, &saveButton, &moreButton })
+    for (auto* b : { &prevButton, &nextButton, &nameButton, &favButton, &saveButton, &moreButton, &searchButton, &lockButton })
     {
         b->setWantsKeyboardFocus (true);
         addAndMakeVisible (b);
     }
+    searchButton.setTooltip ("Search presets by name, use and tags");
+    lockButton.setTooltip ("Wet Lock: loading a preset keeps your Dry and Wet levels (kept with the session)");
+    lockButton.setClickingTogglesState (true);
+    lockButton.setToggleState (wetLocked(), juce::dontSendNotification);
+    lockButton.onClick = [this] { state.state.setProperty ("wetLock", lockButton.getToggleState(), nullptr); };
+    searchButton.onClick = [this] { showSearch(); };
     prevButton.setTooltip ("Previous preset");
     nextButton.setTooltip ("Next preset");
     nameButton.setTooltip ("Browse presets by category");
@@ -22,8 +29,8 @@ PresetBar::PresetBar (presets::PresetManager& m, juce::AudioProcessorValueTreeSt
     nextButton.setTitle ("Next preset");
     favButton.setTitle ("Favourite");
 
-    prevButton.onClick = [this] { if (manager.loadNext (-1)) snapshotValues(); update(); };
-    nextButton.onClick = [this] { if (manager.loadNext (+1)) snapshotValues(); update(); };
+    prevButton.onClick = [this] { loadWith ([this] { return manager.loadNext (-1); }); };
+    nextButton.onClick = [this] { loadWith ([this] { return manager.loadNext (+1); }); };
     nameButton.onClick = [this] { showPresetMenu(); };
     favButton.onClick = [this] {
         manager.toggleFavourite (manager.getCurrentIndex());
@@ -77,19 +84,52 @@ void PresetBar::update()
     modified = name.isNotEmpty() && valuesChanged();
     nameButton.setButtonText ((name.isNotEmpty() ? name : juce::String ("Init (no preset)")) + (modified ? "  *" : ""));
     nameButton.setTitle ("Current preset: " + (name.isNotEmpty() ? name : juce::String ("none")) + (modified ? ", modified" : ""));
+    lockButton.setToggleState (wetLocked(), juce::dontSendNotification);
     const int index = manager.getCurrentIndex();
     favButton.setButtonText (juce::String (juce::CharPointer_UTF8 (manager.isFavourite (index) ? "\xe2\x98\x85" : "\xe2\x98\x86")));
     favButton.setEnabled (index >= 0);
 }
 
-void PresetBar::loadIndex (int index)
+bool PresetBar::wetLocked() const
+{
+    return (bool) state.state.getProperty ("wetLock", false);
+}
+
+void PresetBar::loadWith (const std::function<bool()>& doLoad)
 {
     {
         const reverb::plugin::EditHistory::ScopedAction step (history); // one undo step (v0.5)
-        if (manager.load (index))
+        const char* const kLocked[] = { "dry", "wet" };
+        float kept[2] {};
+        const bool locked = wetLocked();
+        for (int i = 0; i < 2; ++i)
+            if (auto* p = state.getParameter (kLocked[i]))
+                kept[i] = p->getValue();
+        if (doLoad())
+        {
+            if (locked)
+                for (int i = 0; i < 2; ++i)
+                    if (auto* p = state.getParameter (kLocked[i]); p != nullptr && p->getValue() != kept[i])
+                    {
+                        p->beginChangeGesture();
+                        p->setValueNotifyingHost (kept[i]);
+                        p->endChangeGesture();
+                    }
             snapshotValues();
+        }
     }
     update();
+}
+
+void PresetBar::loadIndex (int index)
+{
+    loadWith ([this, index] { return manager.load (index); });
+}
+
+void PresetBar::showSearch()
+{
+    auto browser = std::make_unique<PresetBrowser> (manager, [this] (int index) { loadIndex (index); });
+    juce::CallOutBox::launchAsynchronously (std::move (browser), searchButton.getScreenBounds(), nullptr);
 }
 
 void PresetBar::showPresetMenu()
@@ -238,6 +278,10 @@ void PresetBar::resized()
     moreButton.setBounds (r.removeFromRight (h + 6));
     r.removeFromRight (4);
     saveButton.setBounds (r.removeFromRight (64));
+    r.removeFromRight (4);
+    lockButton.setBounds (r.removeFromRight (50));
+    r.removeFromRight (4);
+    searchButton.setBounds (r.removeFromRight (50));
     r.removeFromRight (4);
     nextButton.setBounds (r.removeFromRight (h));
     r.removeFromRight (4);

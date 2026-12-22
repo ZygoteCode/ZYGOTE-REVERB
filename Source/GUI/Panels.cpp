@@ -61,6 +61,14 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "earlyDistance", "Source distance from the listener inside the room." },
         { "earlySpread", "Spacing of the two virtual microphones: stereo width of the early reflections." },
         { "earlyDamping", "High-frequency absorption of the walls (stronger for later reflections)." },
+        { "preDelaySync", "The pre-delay follows the tempo of the host (note value below) instead of milliseconds." },
+        { "preDelayDiv", "Note value of the synchronised pre-delay (at most 500 ms)." },
+        { "gateOn", "Gate on the reverb (the gated-reverb sound): the wet stays open while the key is above the threshold and "
+                    "for the hold time after, then closes in the release time." },
+        { "gateThreshold", "Key level that opens the gate." },
+        { "gateHold", "How long the gate stays open after the key falls below the threshold." },
+        { "gateRelease", "How fast the gate closes after the hold." },
+        { "gateKey", "What opens the gate: the input (each hit opens it, the classic sound) or the wet signal itself." },
         { "abMorph", "Moves continuously from the slot you are editing (0 %) to the other A/B slot (100 %): every continuous "
                      "control glides along its own range, choices and switches change half way. Automatable; MIDI can drive it." },
         { "midiFreeze", "MIDI notes freeze the tail. Hold: frozen while any note is down. Toggle: each note switches the freeze. "

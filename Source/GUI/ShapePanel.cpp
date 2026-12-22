@@ -348,10 +348,16 @@ ShapePanel::ShapePanel (juce::AudioProcessorValueTreeState& s)
       slope3Level (s, "slope3Level", "3 Level", slopeColour (2), parameterTooltip ("slope3Level", "Slope 3 Level")),
       shimmer (s, "shimAmount", "Shimmer", colours::pingPong, parameterTooltip ("shimAmount", "Shimmer")),
       shimmerPitch (s, "shimPitch", "Pitch", colours::pingPong, parameterTooltip ("shimPitch", "Shimmer Pitch")),
-      shimmerTone (s, "shimTone", "Tone", colours::pingPong, parameterTooltip ("shimTone", "Shimmer Tone"))
+      shimmerTone (s, "shimTone", "Tone", colours::pingPong, parameterTooltip ("shimTone", "Shimmer Tone")),
+      gateOn (s, "gateOn", "GATE", parameterTooltip ("gateOn", "Gate")),
+      gateKey (s, "gateKey", "Key", parameterTooltip ("gateKey", "Gate Key")),
+      gateThreshold (s, "gateThreshold", "Threshold", colours::delay, parameterTooltip ("gateThreshold", "Gate Threshold")),
+      gateHold (s, "gateHold", "Hold", colours::delay, parameterTooltip ("gateHold", "Gate Hold")),
+      gateRelease (s, "gateRelease", "Release", colours::delay, parameterTooltip ("gateRelease", "Gate Release"))
 {
     for (auto* c : std::initializer_list<juce::Component*> { &canvas, &slopes, &decay, &slope2Time, &slope2Level, &slope3Time, &slope3Level,
-                                                             &shimmer, &shimmerPitch, &shimmerTone })
+                                                             &shimmer, &shimmerPitch, &shimmerTone, &gateOn, &gateKey, &gateThreshold,
+                                                             &gateHold, &gateRelease })
         addAndMakeVisible (c);
 }
 
@@ -365,13 +371,18 @@ void ShapePanel::paint (juce::Graphics& g)
     g.drawText ("DECAY SLOPES", slopesArea.withHeight (16), juce::Justification::centredLeft);
     g.setColour (colours::pingPong);
     g.drawText ("SHIMMER", shimmerArea.withHeight (16), juce::Justification::centredLeft);
+    g.setColour (colours::delay);
+    g.drawText ("GATE", gateArea.withHeight (16), juce::Justification::centredLeft);
     g.setColour (colours::panelEdge);
     g.drawVerticalLine (shimmerArea.getX() - 10, (float) shimmerArea.getY(), (float) shimmerArea.getBottom());
+    g.drawVerticalLine (gateArea.getX() - 10, (float) gateArea.getY(), (float) gateArea.getBottom());
 }
 
 void ShapePanel::resized()
 {
     auto r = getLocalBounds().reduced (10, 8);
+    gateArea = r.removeFromRight (190);
+    r.removeFromRight (20);
     shimmerArea = r.removeFromRight (150);
     r.removeFromRight (20);
     slopesArea = r.removeFromRight (330);
@@ -392,6 +403,15 @@ void ShapePanel::resized()
     place (shimmer, first);
     place (shimmerPitch, m.removeFromLeft (m.getWidth() / 2));
     place (shimmerTone, m);
+
+    auto gArea = gateArea.withTrimmedTop (18);
+    auto gTop = gArea.removeFromTop (gArea.getHeight() / 2);
+    gateOn.setBounds (gTop.removeFromLeft (80).withSizeKeepingCentre (76, 26));
+    gateKey.setBounds (gTop.withSizeKeepingCentre (gTop.getWidth() - 4, 48));
+    const int gw = gArea.getWidth() / 3;
+    place (gateThreshold, gArea.removeFromLeft (gw));
+    place (gateHold, gArea.removeFromLeft (gw));
+    place (gateRelease, gArea);
 }
 
 } // namespace zygote::ui

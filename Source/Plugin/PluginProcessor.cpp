@@ -30,6 +30,7 @@ ZygoteReverbProcessor::ZygoteReverbProcessor()
     state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
     convolution = std::make_unique<ConvolutionManager> (reader, [this] (const PreparedConvolution* p) { return engine.isConvolutionInUse (p); });
 
+    engine.setSpectrumTap (&spectrum); // v0.5 live analyser
     // v0.5 undo / redo and A/B: bypass is never recorded; A/B leaves the session settings alone.
     history = std::make_unique<EditHistory> (
         *this, [] (const juce::String& id) { return id == "bypass"; },

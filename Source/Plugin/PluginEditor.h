@@ -11,6 +11,7 @@
 #include "GUI/Panels.h"
 #include "GUI/PresetBar.h"
 #include "GUI/ShapePanel.h"
+#include "GUI/SpectrumDisplay.h"
 #include "GUI/SmartPanel.h"
 #include "GUI/ZygoteLookAndFeel.h"
 #include "Plugin/ParameterLayout.h"
@@ -36,7 +37,7 @@ public:
     /** v0.5: the layout is drawn at this size and scaled to the window (fixed proportions). */
     static constexpr int kBaseWidth = 1200, kBaseHeight = 800;
 
-    /** Selects the analysis display (0 decay, 1 early, 2 graph, 3 EQ) and the module panel (tab
+    /** Selects the analysis display (0 decay, 1 early, 2 graph, 3 EQ, 4 spectrum) and the module panel (tab
         order: reverb, shape, early, delay, ping-pong, chorus, flanger, diffuser, convolution, EQ, smart,
         routing, output). */
     void showView (int display, int panel)
@@ -95,6 +96,7 @@ private:
     ui::EarlyDisplay earlyDisplay;
     ui::GraphDisplay graphDisplay;
     ui::EqDisplay eqDisplay;
+    ui::SpectrumDisplay spectrumDisplay; // v0.5 live analyser
     int currentDisplay = 0;
     ui::EqPanel* eqPanel = nullptr;       // owned by panels
     ui::SmartPanel* smartPanel = nullptr; // owned by panels

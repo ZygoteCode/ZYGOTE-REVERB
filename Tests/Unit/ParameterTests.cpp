@@ -164,3 +164,15 @@ TEST_CASE ("v0.5 decay bands in dB/s: the band adds its rate to the decay at its
     const auto slow = mapToEngine (v.data(), 120.0, 48000.0);
     REQUIRE (60.0 / slow.late.decay.time (1000.0) >= 1.0 - 1.0e-9);
 }
+
+TEST_CASE ("v0.5 pre-delay follows the tempo when synchronised", "[params]")
+{
+    auto v = defaultValues();
+    v[preDelaySync] = 1.0f;
+    v[preDelayDiv] = 8.0f; // 1/8
+    REQUIRE (mapToEngine (v.data(), 120.0, 48000.0).preDelayS == Catch::Approx (0.25));
+    v[preDelayDiv] = 17.0f; // 1/1: longer than the line, clamped
+    REQUIRE (mapToEngine (v.data(), 120.0, 48000.0).preDelayS == Catch::Approx (0.5));
+    v[preDelaySync] = 0.0f;
+    REQUIRE (mapToEngine (v.data(), 120.0, 48000.0).preDelayS == Catch::Approx (v[preDelay] * 1.0e-3));
+}

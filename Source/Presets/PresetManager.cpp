@@ -1,5 +1,7 @@
 #include "Presets/PresetManager.h"
 
+#include <map>
+
 #include "Plugin/ParameterLayout.h"
 
 #if __has_include(<ZygoteFactoryPresets.h>)
@@ -85,7 +87,116 @@ juce::Result PresetManager::parse (const juce::String& text, PresetInfo& info, j
     if (info.category.isEmpty())
         info.category = "User";
     parameters = root["parameters"];
+    info.tags.clear();
+    if (const auto* list = root["tags"].getArray())
+        for (const auto& t : *list)
+            if (const auto s = t.toString().trim().toLowerCase(); s.isNotEmpty())
+                info.tags.addIfNotAlreadyThere (s);
+    if (info.tags.isEmpty())
+        info.tags = deriveTags (parameters, info);
     return juce::Result::ok();
+}
+
+juce::StringArray PresetManager::deriveTags (const juce::var& p, const PresetInfo& info)
+{
+    juce::StringArray tags;
+    auto number = [&p] (const char* id, double fallback) {
+        const auto v = p[id];
+        return v.isVoid() ? fallback : (double) v;
+    };
+    auto flag = [&p] (const char* id) {
+        const auto v = p[id];
+        return v.isBool() ? (bool) v : (! v.isVoid() && (double) v >= 0.5);
+    };
+    // Space: the algorithm (name or index).
+    static const char* const kAlgorithms[] = { "room", "chamber", "hall", "cathedral", "plate", "ambience" };
+    const auto algorithm = p["algorithm"];
+    if (algorithm.isString())
+        tags.add (algorithm.toString().toLowerCase());
+    else if (! algorithm.isVoid())
+        tags.add (kAlgorithms[juce::jlimit (0, 5, (int) algorithm)]);
+    // Length and colour of the tail.
+    const double decay = number ("decay", 2.5);
+    tags.add (decay < 1.2 ? "short" : (decay <= 3.5 ? "medium" : (decay <= 8.0 ? "long" : "huge")));
+    const double high = number ("highDecay", 0.55), cut = number ("wetHighCut", 20000.0);
+    if (high >= 0.8 && cut >= 12000.0)
+        tags.add ("bright");
+    else if (high <= 0.4 || cut <= 6000.0)
+        tags.add ("dark");
+    // Effects in use.
+    if (flag ("onDelay") || flag ("onPingPong"))
+        tags.add ("delay");
+    if (flag ("onChorus"))
+        tags.add ("chorus");
+    if (flag ("onFlanger"))
+        tags.add ("flanger");
+    if (flag ("onConv"))
+        tags.add ("convolution");
+    if (number ("shimAmount", 0.0) > 0.0)
+        tags.add ("shimmer");
+    if (flag ("gateOn"))
+        tags.add ("gated");
+    if (flag ("freeze"))
+        tags.add ("freeze");
+    if (flag ("dlyReverse"))
+        tags.add ("reverse");
+    if (number ("modulation", 30.0) >= 60.0 || number ("motion", 0.0) >= 40.0)
+        tags.add ("modulated");
+    // Sources it is meant for (from its own texts).
+    const auto text = (info.intendedSource + " " + info.intendedResult + " " + info.description + " " + info.name).toLowerCase();
+    struct Word { const char* tag; std::initializer_list<const char*> words; };
+    static const Word kWords[] = { { "vocals", { "vocal", "voice", "singer" } },
+                                   { "drums", { "drum", "snare", "kick", "percussion", "toms" } },
+                                   { "guitar", { "guitar" } },
+                                   { "keys", { "piano", "keys", "organ", "rhodes" } },
+                                   { "synth", { "synth", "pad" } },
+                                   { "orchestral", { "string", "orchestra", "brass", "choir" } },
+                                   { "speech", { "dialogue", "podcast", "speech", "spoken" } },
+                                   { "mix", { "mix bus", "master", "full mix" } } };
+    for (const auto& w : kWords)
+        for (const char* k : w.words)
+            if (text.contains (k))
+            {
+                tags.addIfNotAlreadyThere (w.tag);
+                break;
+            }
+    return tags;
+}
+
+std::vector<int> PresetManager::search (const juce::String& query, const juce::StringArray& requiredTags) const
+{
+    juce::StringArray words;
+    words.addTokens (query.toLowerCase(), " ,;", "\"");
+    words.removeEmptyStrings();
+    std::vector<int> out;
+    for (int i = 0; i < (int) presets.size(); ++i)
+    {
+        const auto& p = presets[(std::size_t) i];
+        bool ok = true;
+        for (const auto& t : requiredTags)
+            ok = ok && p.tags.contains (t);
+        const auto haystack = (p.name + " " + p.category + " " + p.description + " " + p.intendedSource + " " + p.intendedResult + " "
+                               + p.tags.joinIntoString (" ")).toLowerCase();
+        for (const auto& w : words)
+            ok = ok && haystack.contains (w);
+        if (ok)
+            out.push_back (i);
+    }
+    return out;
+}
+
+juce::StringArray PresetManager::allTags() const
+{
+    std::map<juce::String, int> count;
+    for (const auto& p : presets)
+        for (const auto& t : p.tags)
+            ++count[t];
+    std::vector<std::pair<juce::String, int>> sorted (count.begin(), count.end());
+    std::stable_sort (sorted.begin(), sorted.end(), [] (const auto& a, const auto& b) { return a.second > b.second; });
+    juce::StringArray out;
+    for (const auto& [t, n] : sorted)
+        out.add (t);
+    return out;
 }
 
 void PresetManager::loadFactoryPresets()

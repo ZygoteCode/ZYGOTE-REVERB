@@ -26,7 +26,8 @@ namespace
             case dlyMode:     return { "Stereo", "Mono", "Multi-Tap" };
             case dlyDivL:
             case dlyDivR:
-            case ppDiv:       return noteDivisionNames();
+            case ppDiv:
+            case preDelayDiv: return noteDivisionNames();
             case dlyTimeMode: return { "Crossfade", "Glide", "Tape", "Jump", "Hold" };
             case engine:      return { "Current", "Classic 0.3", "Classic 0.4" };
             case freezeMode:  return { "Freeze", "Infinite", "Near-Infinite", "Kill Input" };
@@ -36,6 +37,7 @@ namespace
             case decBandUnit: return { "Multiplier", "Decay Rate" };
             case adMode:      return { "Wet EQ", "Decay" };
             case midiFreeze:  return { "Off", "Hold (any note)", "Toggle (any note)" };
+            case gateKey:     return { "Input", "Wet" };
             case midiMorphCc: return { "Off", "CC1 Mod Wheel", "CC2 Breath", "CC4 Foot", "CC11 Expression", "CC64 Sustain" };
             case ppInput:     return { "Left First", "Right First", "Stereo" };
             case choShape:

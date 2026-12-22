@@ -73,6 +73,10 @@ private:
     ChoiceBox slopes;
     Knob decay, slope2Time, slope2Level, slope3Time, slope3Level;
     Knob shimmer, shimmerPitch, shimmerTone;
+    Toggle gateOn;                                 // v0.5 gate on the reverb
+    ChoiceBox gateKey;
+    Knob gateThreshold, gateHold, gateRelease;
+    juce::Rectangle<int> gateArea;
     juce::Rectangle<int> slopesArea, shimmerArea;
 };
 

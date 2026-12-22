@@ -43,6 +43,7 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
         e->prepare (fs);
     geqInput.prepare (fs);
     toneEq.prepare (fs);
+    gate.prepare (fs);
     geqOutput.prepare (fs);
     smart.prepare (fs);
 
@@ -175,6 +176,7 @@ void ZusteEngine::resetControls() noexcept
     geqInput.reset();
     geqOutput.reset();
     smart.reset();
+    gate.reset();
     guardPower = 0.0;
     guardGain = 1.0;
     protectGain = 1.0;
@@ -383,6 +385,7 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     geqInput.setSettings (s.geqInput);
     geqOutput.setSettings (s.geqOutput);
     smart.setSettings (s.smart);
+    gate.setSettings (s.gate);
     fdn.setFreezeModulation (s.smart.freezeModulation);
     if (force || s.diffusion.amount != current.diffusion.amount || s.diffusion.stages != current.diffusion.stages
         || s.diffusion.sizeMs != current.diffusion.sizeMs)
@@ -646,6 +649,8 @@ void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
 
 void ZusteEngine::process (float* left, float* right, int numSamples, const float* sidechainL, const float* sidechainR) noexcept
 {
+    if (spectrumTap != nullptr)
+        spectrumTap->push (SpectrumTap::Input, left, right, numSamples);
     const bool useSidechain = current.smart.duckFromSidechain && sidechainL != nullptr;
     telemetry.sidechainMissing = current.smart.duckFromSidechain && sidechainL == nullptr && current.smart.duckRangeDb > 0.0;
     ScopedFlushDenormals noDenormals;
@@ -726,6 +731,13 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
                 smart.processWet (c.wet[0][i], c.wet[1][i]);
         geqOutput.process (c.wet[0], c.wet[1], n);
         eqOutput.process (c.wet[0], c.wet[1], n);
+        if (gate.active()) // v0.5 gated reverb, keyed by the input or the wet itself
+            for (int i = 0; i < n; ++i)
+            {
+                const double g = gate.keyFromWet() ? gate.next (c.wet[0][i], c.wet[1][i]) : gate.next (c.in[0][i], c.in[1][i]);
+                c.wet[0][i] *= g;
+                c.wet[1][i] *= g;
+            }
         const bool duckWet = duckTarget == 0 || duckTargetBefore == 0;
 
         // 4. Mix with the dry signal, output protection, meters.
@@ -759,11 +771,17 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             t.outputPeak[1] = std::max (t.outputPeak[1], (float) std::abs (oR));
             t.wetPeak[0] = std::max (t.wetPeak[0], (float) std::abs (wL));
             t.wetPeak[1] = std::max (t.wetPeak[1], (float) std::abs (wR));
+            tapWet[0][i] = wL;
+            tapWet[1][i] = wR;
             sLL += wL * wL;
             sRR += wR * wR;
             sLR += wL * wR;
         }
+        if (spectrumTap != nullptr)
+            spectrumTap->push (SpectrumTap::Wet, tapWet[0], tapWet[1], n);
     }
+    if (spectrumTap != nullptr)
+        spectrumTap->push (SpectrumTap::Output, left, right, numSamples);
     t.wetCorrelation = (sLL > 1.0e-20 && sRR > 1.0e-20) ? (float) (sLR / std::sqrt (sLL * sRR)) : 1.0f;
     t.guardReductionDb = (float) -amplitudeToDb (guardMinGain);
     t.protectionReductionDb = (float) -amplitudeToDb (protectMinGain);

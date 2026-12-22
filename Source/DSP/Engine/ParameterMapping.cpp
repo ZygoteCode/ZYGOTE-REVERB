@@ -140,7 +140,13 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.lateOffsetS = model.lateOffsetS;
     e.earlyLevelDb = v[earlyLevel] + model.earlyOffsetDb;
     e.lateLevelDb = v[lateLevel];
-    e.preDelayS = v[preDelay] * 1.0e-3;
+    // v0.5: the pre-delay may follow the tempo (note values; at most the 500 ms of the delay line).
+    e.preDelayS = std::min (syncedSeconds (v, preDelaySync, preDelay, preDelayDiv, bpm), 0.5);
+    e.gate.on = on (v, gateOn);
+    e.gate.thresholdDb = v[gateThreshold];
+    e.gate.holdS = v[gateHold] * 1.0e-3;
+    e.gate.releaseS = v[gateRelease] * 1.0e-3;
+    e.gate.keyFromWet = choice (v, gateKey) == 1;
 
     // Delay.
     auto& d = e.delay;

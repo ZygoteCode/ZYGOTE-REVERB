@@ -5,6 +5,8 @@
 #include "DSP/Filters/FadingBiquad.h"
 #include "DSP/Delay/PingPongEngine.h"
 #include "DSP/Dynamics/SmartControls.h"
+#include "DSP/Analysis/SpectrumTap.h"
+#include "DSP/Dynamics/ReverbGate.h"
 #include "DSP/Eq/GraphicEq.h"
 #include "DSP/Eq/ParametricEq.h"
 #include "DSP/Modulation/ChorusEngine.h"
@@ -91,6 +93,7 @@ struct EngineSettings
     ParametricEqSettings eqInput, eqEarly, eqLate, eqDelay, eqOutput;
     GraphicEqSettings geqInput, geqOutput;
     SmartSettings smart;
+    GateSettings gate;            // v0.5 gate on the wet bus (gated reverb)
 
     double preDelayS = 0.020;   // reverb pre-delay (early reflections and late tail)
     double lateOffsetS = 0.010; // the late tail starts this much after the early reflections
@@ -154,6 +157,8 @@ public:
     /** Processes in place. `sidechainL/R` (optional, may be null) feed the ducking detector when
         the settings ask for the external sidechain; without them the plug-in input is used. */
     void process (float* left, float* right, int numSamples, const float* sidechainL = nullptr, const float* sidechainR = nullptr) noexcept;
+    /** v0.5: the live analyser feed (input, wet bus, output); null: none. Not owned. */
+    void setSpectrumTap (SpectrumTap* tap) noexcept { spectrumTap = tap; }
 
     [[nodiscard]] const EngineTelemetry& getTelemetry() const noexcept { return telemetry; }
     [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
@@ -225,6 +230,9 @@ private:
     ConvolutionNode convNode;
     ParametricEq eqInput, eqEarly, eqLate, eqDelay, eqPing, eqOutput;
     GraphicEq geqInput, geqOutput;
+    ReverbGate gate;              // v0.5
+    SpectrumTap* spectrumTap = nullptr; // v0.5 live analyser feed (owned by the plug-in)
+    double tapWet[2][kChunk] {};
     GraphicEq toneEq;             // v0.5 tonal correction of the late network (LateSettings::toneCorrection)
     bool toneActive = false;
     void updateToneCorrection (bool wanted) noexcept;

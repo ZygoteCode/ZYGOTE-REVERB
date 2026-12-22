@@ -12,6 +12,7 @@
 
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PluginProcessor.h"
+#include "GUI/PresetBrowser.h"
 
 #include "DSP/Routing/InteractionMatrix.h"
 
@@ -72,6 +73,7 @@ int main (int argc, char** argv)
         set ("convSource", (float) convSource);
     int eqPage = -1;
     bool analyse = false;
+    int browserTags = -1;
     for (const auto& [id, value] : overrides)
     {
         if (id == "eqPage")
@@ -89,6 +91,11 @@ int main (int argc, char** argv)
             processor.setUiScale (value);
             continue;
         }
+        if (id == "browser") // v0.5: renders the preset search instead of the editor (value: tag buttons pressed)
+        {
+            browserTags = (int) value;
+            continue;
+        }
         if (state.getParameter (id) == nullptr)
         {
             std::printf ("unknown parameter: %s\n", id.toRawUTF8());
@@ -103,6 +110,25 @@ int main (int argc, char** argv)
     processor.prepareToPlay (fs, block);
     processor.getConvolutionManager().waitUntilIdle (30000); // IR built before the first block
 
+    if (browserTags >= 0)
+    {
+        zygote::ui::PresetBrowser browser (processor.getPresetManager(), [] (int) {});
+        int pressed = 0;
+        for (auto* child : browser.getChildren())
+            if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && pressed < browserTags)
+            {
+                b->triggerClick();
+                ++pressed;
+            }
+        const auto image = browser.createComponentSnapshot (browser.getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream stream (out);
+        stream.setPosition (0);
+        stream.truncate();
+        juce::PNGImageFormat png;
+        png.writeImageToStream (image, stream);
+        std::printf ("wrote %s (preset search)\n", out.getFullPathName().toRawUTF8());
+        return 0;
+    }
     std::unique_ptr<juce::AudioProcessorEditor> base (processor.createEditorAndMakeActive());
     auto* editor = dynamic_cast<zygote::reverb::plugin::ZygoteReverbEditor*> (base.get());
     if (editor == nullptr)

@@ -382,3 +382,24 @@ TEST_CASE ("v0.5 Adaptive Decay shortens the ringing band inside the tail, leave
     REQUIRE_THAT (o1 - o0, Catch::Matchers::WithinAbs (0.0, 1.5)); // the rest of the tail is left alone
     REQUIRE (p1 <= p0 * 1.05);                 // never louder
 }
+
+TEST_CASE ("v0.5 gate on the reverb: open while the key plays and for the hold, then closed", "[smart][gate]")
+{
+    const auto in = noise (1.5, 0.05, 0.3, 21u); // a 50 ms hit
+    auto s = wetOnly();
+    s.late.decay.t60Low = s.late.decay.t60Mid = s.late.decay.t60High = 3.0;
+    auto plain = in;
+    {
+        auto owner = std::make_unique<ZusteEngine>();
+        plain = render (s, in, nullptr, owner.get());
+    }
+    s.gate.on = true;
+    s.gate.thresholdDb = -40.0;
+    s.gate.holdS = 0.20;
+    s.gate.releaseS = 0.010;
+    auto owner = std::make_unique<ZusteEngine>();
+    const auto gated = render (s, in, nullptr, owner.get());
+    // While the hit and the hold last, the wet is untouched; 100 ms after the hold it is 60 dB down.
+    REQUIRE_THAT (10.0 * std::log10 (energy (gated.l, 0.06, 0.2) / energy (plain.l, 0.06, 0.2)), Catch::Matchers::WithinAbs (0.0, 0.5));
+    REQUIRE (energy (gated.l, 0.45, 1.0) < 1.0e-6 * energy (plain.l, 0.45, 1.0));
+}

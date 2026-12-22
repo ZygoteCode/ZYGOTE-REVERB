@@ -237,7 +237,15 @@ struct Spec
     /* v0.5: A/B morph (towards the other compare slot) and MIDI control (session settings, not in presets) */ \
     X (abMorph,        "abMorph",        "A/B Morph",        Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Output") \
     X (midiFreeze,     "midiFreeze",     "MIDI Freeze",      Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Output") \
-    X (midiMorphCc,    "midiMorphCc",    "MIDI Morph CC",    Choice,   0.0f,   5.0f,    0.0f,   0.0f, "",    "Output")
+    X (midiMorphCc,    "midiMorphCc",    "MIDI Morph CC",    Choice,   0.0f,   5.0f,    0.0f,   0.0f, "",    "Output") \
+    /* v0.5: tempo pre-delay and the gate on the reverb */ \
+    X (preDelaySync,   "preDelaySync",   "Pre-Delay Sync",   Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb") \
+    X (preDelayDiv,    "preDelayDiv",    "Pre-Delay Note",   Choice,   0.0f,  18.0f,    5.0f,   0.0f, "",    "Reverb") \
+    X (gateOn,         "gateOn",         "Gate",             Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Shape") \
+    X (gateThreshold,  "gateThreshold",  "Gate Threshold",   Float,  -80.0f,   0.0f,  -40.0f,   0.0f, "dB",  "Shape") \
+    X (gateHold,       "gateHold",       "Gate Hold",        Float,    0.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Shape") \
+    X (gateRelease,    "gateRelease",    "Gate Release",     Float,    1.0f, 1000.0f,  40.0f,  60.0f, "ms",  "Shape") \
+    X (gateKey,        "gateKey",        "Gate Key",         Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Shape")
 // clang-format on
 
 enum Index : int

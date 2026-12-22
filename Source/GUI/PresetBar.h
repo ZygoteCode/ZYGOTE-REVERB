@@ -25,7 +25,11 @@ public:
 private:
     void showPresetMenu();
     void showActionsMenu();
+    void showSearch();
     void loadIndex (int index);
+    /** Runs a preset load as one undo step; with WET LOCK the dry and wet levels stay as they were. */
+    void loadWith (const std::function<bool()>& doLoad);
+    [[nodiscard]] bool wetLocked() const;
     void askForName (const juce::String& title, const juce::String& initial, std::function<void (juce::String)> onOk);
     void snapshotValues();
     bool valuesChanged() const;
@@ -35,6 +39,7 @@ private:
     juce::AudioProcessorValueTreeState& state;
 
     juce::TextButton prevButton { "<" }, nextButton { ">" }, nameButton, favButton, saveButton { "SAVE" }, moreButton { "..." };
+    juce::TextButton searchButton { "FIND" }, lockButton { "LOCK" }; // v0.5 search and wet lock
     std::vector<float> loadedValues;
     juce::String shownName;
     bool modified = false;

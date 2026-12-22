@@ -38,7 +38,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
 {
     auto& state = p.getValueTreeState();
     for (auto* comp : std::initializer_list<juce::Component*> { &presetBar, &algorithmSelector, &densityBox, &freezeToggle, &bypassToggle,
-                                                                &decayDisplay, &earlyDisplay, &graphDisplay, &eqDisplay, &inMeter, &outMeter, &wetMeter,
+                                                                &decayDisplay, &earlyDisplay, &graphDisplay, &eqDisplay, &spectrumDisplay, &inMeter, &outMeter, &wetMeter,
                                                                 &dryKnob, &wetKnob, &widthKnob, &outputKnob, &protectionToggle, &statusLabel })
         addAndMakeVisible (comp);
 
@@ -46,8 +46,8 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
     statusLabel.setColour (juce::Label::textColourId, c::textSecondary);
     statusLabel.setJustificationType (juce::Justification::topLeft);
 
-    const char* displayNames[] = { "DECAY", "EARLY", "GRAPH", "EQ" };
-    for (int i = 0; i < 4; ++i)
+    const char* displayNames[] = { "DECAY", "EARLY", "GRAPH", "EQ", "SPECTRUM" };
+    for (int i = 0; i < 5; ++i)
     {
         auto* b = displayTabs.add (new juce::TextButton (displayNames[i]));
         b->setClickingTogglesState (false);
@@ -273,6 +273,7 @@ void ZygoteReverbEditor::showDisplay (int index)
     earlyDisplay.setVisible (index == 1);
     graphDisplay.setVisible (index == 2);
     eqDisplay.setVisible (index == 3);
+    spectrumDisplay.setVisible (index == 4);
     for (int i = 0; i < displayTabs.size(); ++i)
         displayTabs[i]->setToggleState (i == index, juce::dontSendNotification);
 }
@@ -344,6 +345,8 @@ void ZygoteReverbEditor::timerCallback()
 
     if (processor.getEditHistory().getChangeCount() != seenHistory)
         refreshEditButtons();
+    if (currentDisplay == 4)
+        spectrumDisplay.update (processor.getSpectrumTap(), processor.getCurrentSampleRate(), dt);
     if (++ticks % 3 == 0)
     {
         refreshModel (false);
@@ -463,6 +466,7 @@ void ZygoteReverbEditor::resized()
     earlyDisplay.setBounds (m);
     graphDisplay.setBounds (m);
     eqDisplay.setBounds (m);
+    spectrumDisplay.setBounds (m);
 
     r.removeFromTop (10);
     auto tabRow = r.removeFromTop (28);
