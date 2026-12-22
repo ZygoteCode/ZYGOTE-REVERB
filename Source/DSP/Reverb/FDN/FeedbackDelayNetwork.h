@@ -84,6 +84,7 @@ struct FdnStructure
     double outputScale = 1.0; // v0.5: output level, against the longer passes of a larger scattering
     bool scatteredInput = false; // v0.5: the input enters before the mixing matrix (spread like every pass)
     double directInput = 0.0;    // v0.5: share of the input energy that still enters the lines directly
+    bool lengthWeightedInput = false; // v0.5 hybrid tail: input energy of each line in proportion to its length
 
     [[nodiscard]] bool operator== (const FdnStructure&) const = default;
 };

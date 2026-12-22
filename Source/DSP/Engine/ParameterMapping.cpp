@@ -269,6 +269,7 @@ ConvolutionBuildSpec convolutionBuildSpec (const float* v) noexcept
     b.order = (choice (v, convOrder) == 1) ? TrueStereoOrder::LL_RL_LR_RR : TrueStereoOrder::LL_LR_RL_RR;
     b.splitS = v[convSplit] * 1.0e-3;
     b.classic = b.mode == ConvolutionMode::Hybrid && choice (v, engine) == 1; // (irrelevant without a tail)
+    b.smooth = b.mode == ConvolutionMode::Hybrid && engineGeneration (v) >= 5; // v0.5 hand-over (Classic 0.4: as v0.4)
     b.processing.trimOnset = true;
     b.processing.startMs = v[convStart];
     b.processing.lengthFraction = std::clamp (pct (v, convLength), 0.01, 1.0);

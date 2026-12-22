@@ -298,7 +298,11 @@ void FeedbackDelayNetwork::setDelayLengths (const double* samples, int count) no
     if (supportedLines (count) != numLines)
         setNumLines (count);
     else
+    {
         assignLengths();
+        if (structure.lengthWeightedInput)
+            updateGainVectors(); // (the input gains follow the lengths)
+    }
 }
 
 void FeedbackDelayNetwork::assignLengths() noexcept
@@ -414,6 +418,24 @@ void FeedbackDelayNetwork::updateGainVectors() noexcept
             level *= outputSign (size[g], i - first[g]);
             outTarget[0][(std::size_t) i] = level * hadamardEntry (n / 2 + 1, i, n);
             outTarget[1][(std::size_t) i] = level * hadamardEntry (n / 2 + 2, i, n);
+        }
+    // v0.5 (lengthWeightedInput): each line takes input energy in proportion to its length, so the
+    // first passes leave the network at the level of the steady state. With equal shares the short
+    // lines give theirs back first and the first tens of ms are mean(L) mean(1/L) too loud (+0.4 dB
+    // for lengths from 20 to 65 ms). The energy of each channel stays 1.
+    if (structure.lengthWeightedInput)
+        for (int c = 0; c < 2; ++c)
+        {
+            double sum = 0.0, weighted = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double b = inTarget[c][(std::size_t) i];
+                sum += b * b;
+                weighted += b * b * lines[(std::size_t) i].length;
+            }
+            if (weighted > 0.0)
+                for (int i = 0; i < n; ++i)
+                    inTarget[c][(std::size_t) i] *= std::sqrt (lines[(std::size_t) i].length * sum / weighted);
         }
     // v0.5 input of the mixing matrix (scatteredInput): every branch gets 1 / sqrt n of each channel,
     // signs from a fixed pseudo-random pattern, the two channels orthogonal (unit energy each).

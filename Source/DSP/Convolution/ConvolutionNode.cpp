@@ -14,6 +14,9 @@ namespace zygote::reverb
 namespace
 {
     constexpr double kSplitMinS = 0.040, kSplitMaxS = 0.500, kFadeMaxS = 0.030;
+    // v0.5 hybrid hand-over: the window closes at the latest between these times after the tail's
+    // input arrives (its energy has risen in about 25 ms).
+    constexpr double kCloseFromS = 0.060, kTailReachS = 0.090;
     constexpr double kBandCentres[3] = { 125.0, 1000.0, 8000.0 };
     constexpr double kButterQ = 0.70710678118654752440;
     constexpr double kShelfLowHz = 250.0, kShelfHighHz = 4000.0;
@@ -248,12 +251,14 @@ namespace
 
     /** Hybrid hand-over and matching since v0.4 (docs/CONVOLUTION_ENGINE.md section 8). Returns the
         window of the IR's early part (from its first sample until it closes). */
-    std::vector<double> matchTailInOctaves (PreparedConvolution& p, const StereoSignal& y, double fs, double splitS, const std::function<bool()>& cancelled)
+    std::vector<double> matchTailInOctaves (PreparedConvolution& p, const StereoSignal& y, double fs, double splitS, bool smooth,
+                                            const std::function<bool()>& cancelled)
     {
         constexpr int B = HybridTailMatch::kBands;
         auto& m = p.tail;
         m = {};
         m.classic = false;
+        m.smooth = smooth;
         m.splitS = splitS;
         m.fadeS = std::min (0.5 * splitS, kFadeMaxS);
 
@@ -283,14 +288,15 @@ namespace
         fdn.prepare (fs, 0.1);
         for (auto& d : dif)
             d.prepare (fs, 0.03);
-        HybridTailStructure::configure (fdn, dif, fs, false);
+        HybridTailStructure::configure (fdn, dif, fs, false, smooth);
         const double longest = *std::max_element (t60.begin(), t60.end());
         const int n = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((1.2 * longest + 0.2) * fs));
         StereoSignal r;
         r.l.resize ((std::size_t) n);
         r.r.resize ((std::size_t) n);
         std::vector<float> both ((std::size_t) n);
-        for (int pass = 0; pass < 3; ++pass)
+        const int passes = 3; // (more corrections do not converge better: the octaves pull on each other)
+        for (int pass = 0; pass < passes; ++pass)
         {
             fdn.setDecay (m.decay);
             fdn.reset();
@@ -313,7 +319,7 @@ namespace
                     both[(std::size_t) k] = 0.5f * (r.l[(std::size_t) k] + r.r[(std::size_t) k]);
                 }
             }
-            if (pass == 2)
+            if (pass == passes - 1)
                 break;
             // The slow edge of an octave dominates its late decay, in the IR and in the tail alike:
             // the times are adjusted until both measure the same with the same method.
@@ -388,56 +394,182 @@ namespace
             window.push_back (std::sqrt (left));
         }
         // The steps of the window become 2 ms ramps.
-        {
+        auto rampSteps = [&] (std::vector<double>& w) {
             const int half = std::max (1, (int) std::lround (0.001 * fs));
-            const auto raw = window;
+            const auto raw = w;
             double sum = 0.0;
             auto at = [&raw] (int i) { return i < 0 ? 1.0 : (i < (int) raw.size() ? raw[(std::size_t) i] : 0.0); };
-            window.resize (std::min (raw.size() + (std::size_t) half, y.l.size()));
+            w.resize (std::min (raw.size() + (std::size_t) half, y.l.size()));
             for (int i = -half; i <= half; ++i)
                 sum += at (i);
-            for (int i = 0; i < (int) window.size(); ++i)
+            for (int i = 0; i < (int) w.size(); ++i)
             {
-                window[(std::size_t) i] = sum / (2 * half + 1);
+                w[(std::size_t) i] = sum / (2 * half + 1);
                 sum += at (i + half + 1) - at (i - half);
             }
-        }
+        };
+        rampSteps (window);
 
         // Levels: the energy the window leaves out against the energy of the tail, per octave.
-        StereoSignal rest;
-        for (const auto* c : { &y.l, &y.r })
-        {
-            auto& out = c == &y.l ? rest.l : rest.r;
-            out = *c;
-            for (std::size_t i = 0; i < std::min (window.size(), out.size()); ++i)
-                out[i] = (float) (out[i] * std::sqrt (std::max (0.0, 1.0 - window[i] * window[i])));
-        }
-        const auto target = OctaveEnergies (rest.l, rest.r, fs).bands();
-        const double total = std::accumulate (target.begin(), target.end(), 0.0);
-        if (total < 1.0e-20)
+        const OctaveEnergies tail (r.l, r.r, fs);
+        GraphicEq eq;
+        eq.prepare (fs);
+        BandValues target {}, e {};
+        double total = 0.0;
+        const int bandsUsed = (int) std::count_if (std::begin (DecaySpec::kGraphicCentres), std::end (DecaySpec::kGraphicCentres),
+                                                  [fs] (double f) { return f * 1.42 < 0.5 * fs; });
+        // `from` > 0 (v0.5): only the energy after that sample counts, where the window is closed and
+        // the tail plays alone; the tail is compared over the same span of time.
+        std::unique_ptr<OctaveEnergies> tailAfter;
+        auto matchLevels = [&] (bool first, int from) {
+            StereoSignal rest;
+            for (const auto* c : { &y.l, &y.r })
+            {
+                auto& out = c == &y.l ? rest.l : rest.r;
+                out.assign (c->begin() + std::min ((std::size_t) from, c->size()), c->end());
+                for (std::size_t i = 0; i < out.size() && i + (std::size_t) from < window.size(); ++i)
+                {
+                    const double w = window[i + (std::size_t) from];
+                    out[i] = (float) (out[i] * std::sqrt (std::max (0.0, 1.0 - w * w)));
+                }
+            }
+            target = OctaveEnergies (rest.l, rest.r, fs).bands();
+            total = std::accumulate (target.begin(), target.end(), 0.0);
+            if (total < 1.0e-20)
+                return false;
+            const int skip = std::clamp (from - (int) std::lround (m.delayS * fs), 0, n);
+            if (from > 0)
+                tailAfter = std::make_unique<OctaveEnergies> (std::vector<float> (r.l.begin() + skip, r.l.end()),
+                                                              std::vector<float> (r.r.begin() + skip, r.r.end()), fs);
+            const OctaveEnergies& source = from > 0 ? *tailAfter : tail;
+            if (first)
+            {
+                e = source.bands();
+                m.gain = std::sqrt (total / std::max (std::accumulate (e.begin(), e.end(), 0.0), 1.0e-30));
+            }
+            else
+            {
+                e = source.bands (&eq); // (the equaliser holds the levels found so far)
+            }
+            for (int iteration = 0; iteration < 6; ++iteration)
+            {
+                for (int k = 0; k < bandsUsed; ++k)
+                {
+                    const auto i = (std::size_t) k;
+                    const double wanted = 10.0 * std::log10 (std::max (target[i], 1.0e-9 * total) / std::max (m.gain * m.gain * e[i], 1.0e-30));
+                    m.bandDb[i] = std::clamp (m.bandDb[i] + 0.8 * wanted, -24.0, 24.0);
+                }
+                for (int k = bandsUsed; k < B; ++k)
+                    m.bandDb[(std::size_t) k] = m.bandDb[(std::size_t) bandsUsed - 1];
+                eq.setSettings (HybridTailStructure::equaliser (m));
+                e = source.bands (&eq);
+            }
+            return true;
+        };
+        if (! matchLevels (true, 0))
         {
             m.gain = 0.0;
             return window;
         }
-        const OctaveEnergies tail (r.l, r.r, fs);
-        GraphicEq eq;
-        eq.prepare (fs);
-        BandValues e = tail.bands();
-        const int bandsUsed = (int) std::count_if (std::begin (DecaySpec::kGraphicCentres), std::end (DecaySpec::kGraphicCentres),
-                                                  [fs] (double f) { return f * 1.42 < 0.5 * fs; });
-        m.gain = std::sqrt (total / std::max (std::accumulate (e.begin(), e.end(), 0.0), 1.0e-30));
-        for (int iteration = 0; iteration < 6; ++iteration)
+
+        // v0.5: the window keeps the share of the IR's energy that the matched tail does not carry
+        // yet, w^2 = 1 - E_tail / E_IR (5 ms means; the ratio made non-decreasing without changing
+        // its sums, at most 1), and the levels are matched again after it. The tail's energy is
+        // compared with the IR's own envelope, not with the tail's late exponential: early on, the
+        // high octaves (which die first) lift the broadband level of both, and the v0.4 window
+        // closed when the tail had reached about half of the IR (a dip of 1 to 4 dB).
+        if (smooth)
         {
-            for (int k = 0; k < bandsUsed; ++k)
+            const int delay = (int) std::lround (m.delayS * fs);
+            const int bins = std::min ((int) y.l.size() / step, (delay + (int) std::lround (kTailReachS * fs)) / step + 3);
+            for (int round = 0; round < 3 && bins > delay / step + 1; ++round)
             {
-                const auto i = (std::size_t) k;
-                const double wanted = 10.0 * std::log10 (std::max (target[i], 1.0e-9 * total) / std::max (m.gain * m.gain * e[i], 1.0e-30));
-                m.bandDb[i] = std::clamp (m.bandDb[i] + 0.8 * wanted, -24.0, 24.0);
+                if (cancelled && cancelled())
+                    return {};
+                // The matched tail as the node plays it, on the IR's time axis.
+                const int length = std::clamp (bins * step - delay, 0, n);
+                std::vector<double> tl ((std::size_t) length), tr ((std::size_t) length);
+                for (int i = 0; i < length; ++i)
+                {
+                    tl[(std::size_t) i] = r.l[(std::size_t) i];
+                    tr[(std::size_t) i] = r.r[(std::size_t) i];
+                }
+                GraphicEq played;
+                played.prepare (fs);
+                played.setSettings (HybridTailStructure::equaliser (m));
+                played.reset();
+                played.process (tl.data(), tr.data(), length);
+                std::vector<double> et ((std::size_t) bins, 0.0), ey ((std::size_t) bins, 0.0);
+                for (int i = 0; i < length; ++i)
+                {
+                    const auto j = (std::size_t) ((delay + i) / step);
+                    if (j < et.size())
+                        et[j] += m.gain * m.gain * (tl[(std::size_t) i] * tl[(std::size_t) i] + tr[(std::size_t) i] * tr[(std::size_t) i]);
+                }
+                for (int i = 0; i < bins * step && i < (int) y.l.size(); ++i)
+                    ey[(std::size_t) (i / step)] += (double) y.l[(std::size_t) i] * y.l[(std::size_t) i] + (double) y.r[(std::size_t) i] * y.r[(std::size_t) i];
+                auto mean5 = [] (const std::vector<double>& x) {
+                    std::vector<double> s (x.size(), 0.0);
+                    for (std::size_t j = 0; j < x.size(); ++j)
+                    {
+                        double sum = 0.0;
+                        int count = 0;
+                        for (std::size_t q = j >= 2 ? j - 2 : 0; q <= std::min (x.size() - 1, j + 2); ++q, ++count)
+                            sum += x[q];
+                        s[j] = sum / count;
+                    }
+                    return s;
+                };
+                const auto st = mean5 (et), sy = mean5 (ey);
+                struct Pool
+                {
+                    double tail, ir;
+                    int bins;
+                };
+                std::vector<Pool> pools;
+                const int from = delay / step;
+                for (int j = from; j < bins; ++j)
+                {
+                    pools.push_back ({ st[(std::size_t) j], sy[(std::size_t) j], 1 });
+                    while (pools.size() > 1 && pools[pools.size() - 2].tail * pools.back().ir >= pools.back().tail * pools[pools.size() - 2].ir)
+                    {
+                        const auto last = pools.back();
+                        pools.pop_back();
+                        pools.back().tail += last.tail;
+                        pools.back().ir += last.ir;
+                        pools.back().bins += last.bins;
+                    }
+                }
+                std::vector<double> carried ((std::size_t) bins, 0.0); // share of the IR's energy the tail carries
+                int j = from;
+                for (const auto& q : pools)
+                    for (int k = 0; k < q.bins; ++k, ++j)
+                        carried[(std::size_t) j] = q.ir > 0.0 ? std::min (1.0, q.tail / q.ir) : 1.0;
+                // Whatever the IR does, the window is closed kTailReachS after the tail starts.
+                for (int q = from; q < bins; ++q)
+                {
+                    const double after = (q * step - delay) / fs, closing = std::clamp ((after - kCloseFromS) / (kTailReachS - kCloseFromS), 0.0, 1.0);
+                    carried[(std::size_t) q] = std::max (carried[(std::size_t) q], closing);
+                }
+                window.clear();
+                for (int i = 0; i < (int) y.l.size(); ++i)
+                {
+                    const int q = i / step;
+                    const double left = q < from ? 1.0 : (q < bins ? 1.0 - carried[(std::size_t) q] : 0.0);
+                    if (left <= 1.0e-4)
+                        break;
+                    window.push_back (std::sqrt (left));
+                }
+                rampSteps (window);
+                // The levels are matched where the tail plays alone: early on, the tail's octaves
+                // decay a little faster than the IR's (the shape of the decay EQ within an octave), and
+                // a match of the whole energy left the following hundreds of ms up to 1 dB short.
+                if (! matchLevels (false, (int) window.size()) && ! matchLevels (false, 0))
+                {
+                    m.gain = 0.0;
+                    return window;
+                }
             }
-            for (int k = bandsUsed; k < B; ++k)
-                m.bandDb[(std::size_t) k] = m.bandDb[(std::size_t) bandsUsed - 1];
-            eq.setSettings (HybridTailStructure::equaliser (m));
-            e = tail.bands (&eq);
         }
         for (int b = 0; b < 3; ++b)
         {
@@ -528,7 +660,7 @@ GraphicEqSettings HybridTailStructure::equaliser (const HybridTailMatch& m) noex
     return g;
 }
 
-void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double fs, bool classic) noexcept
+void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double fs, bool classic, bool smooth) noexcept
 {
     FdnStructure structure;
     if (! classic)
@@ -536,6 +668,7 @@ void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser 
         structure.polyphase = true;
         structure.scatterMs = kScatterMs;
         structure.outputTaps = FdnStructure::kMaxTaps;
+        structure.lengthWeightedInput = smooth;
     }
     fdn.setStructure (structure);
     setup::configureFdnLines (fdn, kLines, kMinDelayMs, kMaxDelayMs, kSeed, fs);
@@ -543,7 +676,8 @@ void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser 
     fdn.setModulation (kModDepthMs * 1.0e-3 * fs, kModRateHz);
     fdn.setDecay (DecaySpec {});
     for (int c = 0; c < 2; ++c)
-        setup::configureDiffuser (diffusers[c], c, kDiffuserStages, classic ? kDiffuserSizeMs : 0.4 * kDiffuserSizeMs, kDiffuserCoefficient, fs);
+        setup::configureDiffuser (diffusers[c], c, kDiffuserStages,
+                                  classic ? kDiffuserSizeMs : (smooth ? kDiffuserScaleSmooth : kDiffuserScaleV4) * kDiffuserSizeMs, kDiffuserCoefficient, fs);
 }
 
 std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const ConvolutionBuildSpec& spec, double fs, const std::function<bool()>& cancelled)
@@ -603,7 +737,7 @@ std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const
     }
     else
     {
-        window = matchTailInOctaves (*p, y, fs, splitS, cancelled);
+        window = matchTailInOctaves (*p, y, fs, splitS, spec.smooth, cancelled);
     }
     if (cancelled && cancelled())
         return nullptr;
@@ -637,7 +771,7 @@ void ConvolutionNode::prepare (double sampleRate)
         highCut[c].prepare (fs);
     }
     tail.prepare (fs, 0.1);
-    HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic);
+    HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic, tailSmooth);
     tailEq.prepare (fs);
     preDelaySamples.setTimeConstant (0.050, fs);
     tailDelaySamples.setTimeConstant (0.050, fs);
@@ -714,10 +848,11 @@ void ConvolutionNode::applyTail() noexcept
     if (prepared != nullptr && prepared->mode == ConvolutionMode::Hybrid && prepared->tail.gain > 0.0)
     {
         const auto& m = prepared->tail;
-        if (m.classic != tailClassic)
+        if (m.classic != tailClassic || m.smooth != tailSmooth)
         {
             tailClassic = m.classic;
-            HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic);
+            tailSmooth = m.smooth;
+            HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic, tailSmooth);
         }
         DecaySpec d = m.decay;
         const double k = std::clamp (settings.tailDecayScale, 0.1, 10.0);

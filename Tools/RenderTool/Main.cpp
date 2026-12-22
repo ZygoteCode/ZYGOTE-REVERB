@@ -1,7 +1,7 @@
 // zygote_reverb_render - offline renderer for the measurement harness (docs/MEASUREMENTS.md).
 //
 //   zygote_reverb_render <out.wav> [--fs 48000] [--seconds 6] [--input impulse|burst]
-//                        [--block 512] [--ir file.wav] [--tune key=value ...] [id=value ...]
+//                        [--block 512] [--preroll S] [--ir file.wav] [--tune key=value ...] [id=value ...]
 //
 // Parameters are given by ID in their natural units (same table as the plug-in, docs/PARAMETERS.md);
 // choices by index. The output is the plug-in output (dry + wet) for a unit impulse at t = 0 on both
@@ -13,6 +13,8 @@
 // input before the scattering, v0.5).
 // With onConv=1 the convolution node is prepared exactly as in the plug-in (built-in synthetic IR,
 // or --ir for convSource=0), synchronously, before the first sample.
+// --preroll S processes S seconds of silence first (not written): the state of a session where the
+// settings and the IR were loaded before playback (every glide finished).
 #include "../Common/WavReader.h"
 #include "../Common/WavWriter.h"
 
@@ -20,6 +22,7 @@
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -33,11 +36,11 @@ int main (int argc, char** argv)
     using namespace zygote::reverb;
     if (argc < 2)
     {
-        std::printf ("usage: zygote_reverb_render <out.wav> [--fs N] [--seconds S] [--input impulse|burst] [--block N] [id=value ...]\n");
+        std::printf ("usage: zygote_reverb_render <out.wav> [--fs N] [--seconds S] [--input impulse|burst] [--block N] [--preroll S] [id=value ...]\n");
         return 2;
     }
     const std::string out = argv[1];
-    double fs = 48000.0, seconds = 6.0, tempo = 120.0;
+    double fs = 48000.0, seconds = 6.0, tempo = 120.0, preroll = 0.0;
     int block = 512;
     std::string input = "impulse", irFile;
     std::vector<std::pair<std::string, double>> tuning;
@@ -51,6 +54,7 @@ int main (int argc, char** argv)
         else if (a == "--input" && i + 1 < argc) input = argv[++i];
         else if (a == "--block" && i + 1 < argc) block = std::max (1, std::atoi (argv[++i]));
         else if (a == "--tempo" && i + 1 < argc) tempo = std::atof (argv[++i]);
+        else if (a == "--preroll" && i + 1 < argc) preroll = std::max (0.0, std::atof (argv[++i]));
         else if (a == "--ir" && i + 1 < argc) irFile = argv[++i];
         else if (a == "--tune" && i + 1 < argc)
         {
@@ -143,6 +147,17 @@ int main (int argc, char** argv)
     else
     {
         ch[0][0] = ch[1][0] = 1.0f;
+    }
+    {
+        std::vector<float> silence[2] = { std::vector<float> ((std::size_t) block, 0.0f), std::vector<float> ((std::size_t) block, 0.0f) };
+        for (std::size_t done = 0, total = (std::size_t) (preroll * fs); done < total; done += (std::size_t) block)
+        {
+            const int len = (int) std::min ((std::size_t) block, total - done);
+            std::fill (silence[0].begin(), silence[0].end(), 0.0f);
+            std::fill (silence[1].begin(), silence[1].end(), 0.0f);
+            engine.setSettings (settings);
+            engine.process (silence[0].data(), silence[1].data(), len);
+        }
     }
     for (std::size_t offset = 0; offset < n; offset += (std::size_t) block)
     {

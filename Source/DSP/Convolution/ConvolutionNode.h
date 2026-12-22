@@ -35,12 +35,14 @@ struct ConvolutionBuildSpec
     double splitS = 0.080;       // hybrid: IR -> tail transition time (40 .. 500 ms)
     TrueStereoOrder order = TrueStereoOrder::LL_LR_RL_RR;
     bool classic = false;        // hybrid: the tail and the hand-over of v0.3
+    bool smooth = true;          // hybrid (v0.5): window from the matched tail, smoother tail onset; false = v0.4
 
     [[nodiscard]] bool operator== (const ConvolutionBuildSpec& o) const noexcept
     {
         const auto& a = processing;
         const auto& b = o.processing;
-        return mode == o.mode && splitS == o.splitS && order == o.order && classic == o.classic && a.trimOnset == b.trimOnset && a.startMs == b.startMs
+        return mode == o.mode && splitS == o.splitS && order == o.order && classic == o.classic && smooth == o.smooth
+               && a.trimOnset == b.trimOnset && a.startMs == b.startMs
                && a.lengthFraction == b.lengthFraction && a.fadeOutMs == b.fadeOutMs && a.reverse == b.reverse
                && a.normalize == b.normalize && a.gainDb == b.gainDb;
     }
@@ -50,13 +52,16 @@ struct ConvolutionBuildSpec
     section 8). Decay times from the T30 of the IR in ten octave bands (decay EQ of the network),
     levels from the energy the IR's early window leaves out in the same bands (ten-band equaliser),
     and a window that closes exactly as fast as the energy of the rendered tail builds up:
-    w^2(t) = 1 - F(t) / F_exp(t). With `classic` as in v0.3: three bands (broadband gain + 250 Hz /
-    4 kHz shelves) and a 30 ms raised-cosine window. */
+    w^2(t) = 1 - F(t) / F_exp(t). With `smooth` (v0.5) the window is the share of the IR's energy the
+    matched tail does not yet carry, w^2(t) = 1 - E_tail(t) / E_IR(t) (5 ms means, monotone), solved
+    together with the levels, and the tail's input diffuser is longer (no early hump). With `classic`
+    as in v0.3: three bands (broadband gain + 250 Hz / 4 kHz shelves) and a 30 ms raised-cosine window. */
 struct HybridTailMatch
 {
     static constexpr int kBands = DecaySpec::kGraphicBands;
 
     bool classic = true;
+    bool smooth = false;              // v0.5 hand-over (see above)
     DecaySpec decay;
     double gain = 0.0;
     double lowShelfDb = 0.0, highShelfDb = 0.0;  // classic
@@ -130,8 +135,12 @@ struct HybridTailStructure
     static constexpr double kModDepthMs = 0.15, kModRateHz = 0.37;
 
     static constexpr double kScatterMs = 2.5;
+    /** Size of the input diffuser against kDiffuserSizeMs: v0.4 0.4 (3.2 ms); v0.5 2.0 (16 ms), so
+        the tail's energy rises in about 25 ms without the +2.6 dB hump the first passes of the output
+        taps made 10 to 17 ms after its start. */
+    static constexpr double kDiffuserScaleV4 = 0.4, kDiffuserScaleSmooth = 2.0;
 
-    static void configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double sampleRate, bool classic) noexcept;
+    static void configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double sampleRate, bool classic, bool smooth = false) noexcept;
     /** The levels of `m` as settings of the tail's graphic EQ. */
     static GraphicEqSettings equaliser (const HybridTailMatch& m) noexcept;
 };
@@ -199,6 +208,7 @@ private:
     Biquad tailLowShelf[2], tailHighShelf[2]; // classic
     GraphicEq tailEq;
     bool tailClassic = true;
+    bool tailSmooth = false; // v0.5 tail structure (longer input diffuser)
     double tailGainTarget = 0.0, tailShelfMax = 1.0;
     bool tailActive = false;
     bool tailDirty = false;         // faded out, being cleared: it can start again when it is clean
