@@ -31,6 +31,7 @@ struct PingPongSettings
     double diffusion = 0.0;      // allpass coefficient per stage
     double modDepthMs = 0.0, modRateHz = 0.5;
     bool freeze = false;
+    bool lagrange = false;       // v0.5: 3rd-order Lagrange fractional reads instead of Hermite
     // Feedback EQ (v0.3): the same parametric bands on every hop, after the cuts.
     ParametricEqSettings feedbackEq;
 };

@@ -223,7 +223,11 @@ struct Spec
     X (erMicAngle,     "erMicAngle",     "Mic Angle",        Float,    0.0f,  90.0f,   45.0f,   0.0f, "deg", "Early") \
     X (erScatter,      "erScatter",      "Wall Diffusion",   Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Early") \
     /* v0.5: tail motion without detuning (rotating feedback matrix, rate: Mod Rate) */ \
-    X (motion,         "motion",         "Motion",           Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Reverb")
+    X (motion,         "motion",         "Motion",           Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Reverb") \
+    /* v0.5: fractional reads of the delay and ping-pong lines */ \
+    X (dlyInterp,      "dlyInterp",      "Delay Interpolation", Choice, 0.0f,  1.0f,    0.0f,   0.0f, "",    "Delay") \
+    /* v0.5: Jot's tonal correction of the tail (energy flat over frequency) */ \
+    X (toneCorrection, "toneCorrection", "Tone Correction",  Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb")
 // clang-format on
 
 enum Index : int

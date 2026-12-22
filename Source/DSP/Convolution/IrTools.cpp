@@ -228,6 +228,146 @@ std::vector<double> energyDecayCurveDb (const std::vector<float>& h)
 
 double measureDecayTime (const std::vector<float>& h, double fs) { return h.size() < 64 ? 0.0 : decayTime (energyDecayCurveDb (h), fs); }
 
+NoiseFloor findNoiseFloor (const std::vector<float>& h, double fs)
+{
+    NoiseFloor out;
+    const int n = (int) h.size();
+    if (n < 64 || ! (fs > 0.0))
+        return out;
+    int start = 0;
+    double peak = 0.0;
+    for (int i = 0; i < n; ++i)
+        if (std::abs ((double) h[(std::size_t) i]) > peak)
+        {
+            peak = std::abs ((double) h[(std::size_t) i]);
+            start = i;
+        }
+    if (peak <= 0.0)
+        return out;
+    const int length = n - start;
+    if (length < (int) (0.1 * fs))
+        return out;
+    // Mean energy per sample over [a, b) as dB.
+    auto meanDb = [&] (int a, int b) {
+        double e = 0.0;
+        for (int i = std::max (a, start); i < std::min (b, n); ++i)
+            e += (double) h[(std::size_t) i] * h[(std::size_t) i];
+        return 10.0 * std::log10 (std::max (e / std::max (1, std::min (b, n) - std::max (a, start)), 1.0e-300));
+    };
+    // Envelope in intervals of `width` samples from the peak: (centre time in s, level in dB).
+    auto envelope = [&] (int width, std::vector<double>& tt, std::vector<double>& db) {
+        tt.clear();
+        db.clear();
+        for (int a = start; a + width <= n; a += width)
+        {
+            tt.push_back ((a - start + 0.5 * width) / fs);
+            db.push_back (meanDb (a, a + width));
+        }
+    };
+    // Line through (t, db) where db lies in [lo, hi] and t < tMax: level = a + b t.
+    auto fit = [] (const std::vector<double>& tt, const std::vector<double>& db, double lo, double hi, double tMax, double& a, double& b) {
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        int k = 0;
+        for (std::size_t i = 0; i < tt.size(); ++i)
+            if (db[i] <= hi && db[i] >= lo && tt[i] < tMax)
+            {
+                sx += tt[i]; sy += db[i]; sxx += tt[i] * tt[i]; sxy += tt[i] * db[i];
+                ++k;
+            }
+        if (k < 3 || k * sxx - sx * sx <= 0.0)
+            return false;
+        b = (k * sxy - sx * sy) / (k * sxx - sx * sx);
+        a = (sy - b * sx) / k;
+        return b < 0.0;
+    };
+
+    const double endS = length / fs;
+    std::vector<double> tt, db;
+    envelope (std::max (1, (int) std::lround (0.010 * fs)), tt, db);
+    double noise = meanDb (n - std::max (1, length / 10), n);
+    const double top = db.empty() ? noise : *std::max_element (db.begin(), db.end());
+    if (top - noise < 20.0)
+        return out; // too little dynamic range to tell a decay from a floor
+    // First regression: from the start down to 10 dB above the noise (before the first interval there).
+    double firstBelow = endS;
+    for (std::size_t i = 0; i < db.size(); ++i)
+        if (db[i] <= noise + 10.0)
+        {
+            firstBelow = tt[i];
+            break;
+        }
+    double a = 0.0, b = 0.0;
+    if (! fit (tt, db, noise + 10.0, top + 1.0, firstBelow, a, b))
+        return out;
+    {
+        // A floor is flat: if the last tenth still falls at more than half the main rate, the response
+        // decays into its end and there is nothing to cut.
+        double la = 0.0, lb = 0.0;
+        std::vector<double> lt, ld;
+        for (std::size_t i = 0; i < tt.size(); ++i)
+            if (tt[i] >= 0.9 * endS)
+            {
+                lt.push_back (tt[i]);
+                ld.push_back (db[i]);
+            }
+        if (fit (lt, ld, -1.0e9, 1.0e9, 1.0e9, la, lb) && lb < 0.5 * b)
+            return out;
+    }
+    double cross = (noise - a) / b;
+    for (int iteration = 0; iteration < 5; ++iteration)
+    {
+        // About five intervals per 10 dB of decay.
+        const int width = std::clamp ((int) std::lround (10.0 / (5.0 * -b) * fs), (int) (0.001 * fs) + 1, (int) (0.050 * fs));
+        envelope (width, tt, db);
+        // Noise: from 7.5 dB of decay past the crossing, but at least the last 10 %.
+        const double from = std::min (cross + 7.5 / -b, endS - 0.1 * endS);
+        noise = meanDb (start + (int) std::lround (std::max (0.0, from) * fs), n);
+        double na = 0.0, nb = 0.0;
+        if (! fit (tt, db, noise + 5.0, noise + 25.0, cross, na, nb) && ! fit (tt, db, noise + 5.0, noise + 15.0, endS, na, nb))
+            break;
+        const double next = (noise - na) / nb;
+        a = na;
+        b = nb;
+        const bool settled = std::abs (next - cross) < width / fs;
+        cross = next;
+        if (settled)
+            break;
+    }
+    if (! (cross > 0.0) || cross >= 0.95 * endS)
+        return out; // the decay reaches the end before any floor
+    out.noisy = true;
+    out.crossing = start + (int) std::lround (cross * fs);
+    out.noiseDb = noise;
+    // Energy of the fitted decay after the crossing: E(t) = 10^((a + b t)/10) per sample.
+    const double perSample = std::pow (10.0, (a + b * cross) / 10.0), k = -b * std::log (10.0) / 10.0; // 1/s
+    out.compensation = perSample * fs / k;
+    return out;
+}
+
+std::vector<double> energyDecayCurveDbCompensated (const std::vector<float>& h, double fs)
+{
+    const auto floor = findNoiseFloor (h, fs);
+    if (! floor.noisy)
+        return energyDecayCurveDb (h);
+    const int c = std::clamp (floor.crossing, 1, (int) h.size());
+    std::vector<double> edc ((std::size_t) c);
+    double acc = floor.compensation;
+    for (int i = c; i-- > 0;)
+    {
+        acc += (double) h[(std::size_t) i] * h[(std::size_t) i];
+        edc[(std::size_t) i] = acc;
+    }
+    const double total = std::max (acc, 1.0e-300);
+    for (auto& v : edc)
+        v = 10.0 * std::log10 (std::max (v / total, 1.0e-30));
+    return edc;
+}
+
+double measureDecayTimeCompensated (const std::vector<float>& h, double fs)
+{
+    return h.size() < 64 ? 0.0 : decayTime (energyDecayCurveDbCompensated (h, fs), fs);
+}
+
 IrAnalysis analyseImpulseResponse (const IrData& ir)
 {
     IrAnalysis a;
@@ -252,6 +392,20 @@ IrAnalysis analyseImpulseResponse (const IrData& ir)
     a.t30Low = decayTime (energyDecayCurveDb (octaveBand (m, 125.0, fs)), fs);
     a.t30Mid = decayTime (energyDecayCurveDb (octaveBand (m, 1000.0, fs)), fs);
     a.t30High = decayTime (energyDecayCurveDb (octaveBand (m, 8000.0, fs)), fs);
+    // v0.5: the same with the noise floor cut off (Lundeby); without a floor the values are equal.
+    {
+        const auto compensated = energyDecayCurveDbCompensated (m, fs);
+        a.t30Compensated = decayTime (compensated, fs);
+        a.edtCompensated = decayFit (compensated, fs, 0.0, -10.0);
+        a.t30LowCompensated = measureDecayTimeCompensated (octaveBand (m, 125.0, fs), fs);
+        a.t30MidCompensated = measureDecayTimeCompensated (octaveBand (m, 1000.0, fs), fs);
+        a.t30HighCompensated = measureDecayTimeCompensated (octaveBand (m, 8000.0, fs), fs);
+        if (const auto floor = findNoiseFloor (m, fs); floor.noisy)
+        {
+            a.noiseFloorDb = floor.noiseDb - powerToDb (peak * peak);
+            a.noiseFloorS = floor.crossing / fs;
+        }
+    }
 
     // Mixing time: normalised echo density >= 0.9 (20 ms Hann window), searched in the first 400 ms.
     {

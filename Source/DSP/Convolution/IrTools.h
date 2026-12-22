@@ -61,6 +61,11 @@ struct IrAnalysis
     double energyDb = -120.0;
     int channels = 0;
     bool valid = false;
+    // v0.5: the same decay times from the Lundeby-compensated curve (a noise floor no longer
+    // lengthens them), and the floor itself (noiseDb relative to the peak; -300 when none).
+    double t30Compensated = 0.0, edtCompensated = 0.0;
+    double t30LowCompensated = 0.0, t30MidCompensated = 0.0, t30HighCompensated = 0.0;
+    double noiseFloorDb = -300.0, noiseFloorS = 0.0; // level re. the peak, and where the decay meets it
 };
 
 IrAnalysis analyseImpulseResponse (const IrData& ir);
@@ -70,5 +75,27 @@ double measureDecayTime (const std::vector<float>& h, double sampleRate);
 
 /** Energy decay curve (Schroeder backward integration, dB, 0 dB at the start). */
 std::vector<double> energyDecayCurveDb (const std::vector<float>& h);
+
+/** v0.5: where the decay of `h` meets its background noise (Lundeby, Vigran, Bietz & Vorlaender
+    1995). The squared response is averaged in 10 ms intervals, the noise is the mean of the last
+    10 %, the decay a regression down to 10 dB above it; their crossing is refined up to five times
+    with intervals of about 5 per 10 dB, the noise taken from 7.5 dB of decay past the crossing (at
+    least the last 10 %) and the late decay fitted from 25 to 5 dB above the noise. `noisy` is false
+    when the response decays into the end without a floor (then nothing is truncated). */
+struct NoiseFloor
+{
+    bool noisy = false;
+    int crossing = 0;            // first sample left out
+    double noiseDb = -300.0;     // mean energy per sample of the floor, dB
+    double compensation = 0.0;   // energy the decay would have carried after the crossing
+};
+NoiseFloor findNoiseFloor (const std::vector<float>& h, double sampleRate);
+
+/** Schroeder curve truncated at the Lundeby crossing and compensated for the energy after it (ISO
+    3382-1): a noise floor no longer flattens the curve. Without a floor, energyDecayCurveDb(h). */
+std::vector<double> energyDecayCurveDbCompensated (const std::vector<float>& h, double sampleRate);
+
+/** measureDecayTime on the compensated curve (v0.5 analysis and hybrid matching). */
+double measureDecayTimeCompensated (const std::vector<float>& h, double sampleRate);
 
 } // namespace zygote::reverb

@@ -190,3 +190,37 @@ TEST_CASE ("Hybrid mode keeps the early decay and the level of the full convolut
     REQUIRE_THAT (10.0 * std::log10 (energy (out[1], 0.0, 0.08) / energy (out[1], 0.08)) - 10.0 * std::log10 (energy (out[0], 0.0, 0.08) / energy (out[0], 0.08)),
                   WithinAbs (0.0, 1.0)); // C80
 }
+
+TEST_CASE ("v0.5 Lundeby truncation: a noise floor no longer lengthens the measured decay", "[ir][analysis]")
+{
+    Random rng (31u);
+    const double t60 = 1.2;
+    const int n = (int) (3.0 * kFs);
+    std::vector<float> clean ((std::size_t) n), noisy ((std::size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double env = std::pow (10.0, -3.0 * i / (kFs * t60));
+        const double v = env * rng.nextBipolar();
+        clean[(std::size_t) i] = (float) v;
+        noisy[(std::size_t) i] = (float) (v + 3.0e-3 * rng.nextBipolar()); // floor about 50 dB down
+    }
+    // Clean: no floor found, the compensated time equals the plain one.
+    REQUIRE_FALSE (findNoiseFloor (clean, kFs).noisy);
+    REQUIRE (measureDecayTimeCompensated (clean, kFs) == measureDecayTime (clean, kFs));
+    // Noisy: the plain Schroeder curve flattens; the truncated and compensated one does not.
+    const auto floor = findNoiseFloor (noisy, kFs);
+    REQUIRE (floor.noisy);
+    const double crossS = floor.crossing / kFs, expected = 50.0 / 60.0 * t60; // where -50 dB is reached
+    REQUIRE_THAT (crossS, WithinAbs (expected, 0.2 * expected));
+    const double plain = measureDecayTime (noisy, kFs), compensated = measureDecayTimeCompensated (noisy, kFs);
+    INFO ("plain " << plain << " s, compensated " << compensated << " s");
+    REQUIRE (plain > 1.1 * t60);
+    REQUIRE_THAT (compensated, WithinAbs (t60, 0.05 * t60));
+    // The built-in synthetic IRs decay into their end: nothing to truncate.
+    for (int source : { 1, 2, 4 })
+    {
+        const auto ir = generateSyntheticIr (builtInSyntheticIrs()[(std::size_t) source - 1], kFs);
+        const auto a = analyseImpulseResponse (ir);
+        REQUIRE (a.t30Compensated == a.t30);
+    }
+}

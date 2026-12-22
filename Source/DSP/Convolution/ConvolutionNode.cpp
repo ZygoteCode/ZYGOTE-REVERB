@@ -269,7 +269,11 @@ namespace
         BandValues t60 {};
         for (int k = 0; k < B; ++k)
             if (DecaySpec::kGraphicCentres[k] * 1.42 < 0.5 * fs)
-                t60[(std::size_t) k] = measureDecayTime (octaveBand (mono, DecaySpec::kGraphicCentres[k], fs), fs);
+            {
+                // v0.5: a noise floor in the IR no longer lengthens the tail (Lundeby truncation).
+                const auto band = octaveBand (mono, DecaySpec::kGraphicCentres[k], fs);
+                t60[(std::size_t) k] = smooth ? measureDecayTimeCompensated (band, fs) : measureDecayTime (band, fs);
+            }
         const double middle = t60[5] > 0.0 ? t60[5] : (p.analysis.t30 > 0.0 ? p.analysis.t30 : 1.0);
         const double base = std::clamp (middle, 0.1, 30.0);
         double previous = base;

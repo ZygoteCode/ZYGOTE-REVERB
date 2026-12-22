@@ -35,6 +35,7 @@ struct SpaceControls
     double modulation = 0.3;      // 0 .. 1 (scaled to the model's depth range)
     double modRateHz = 0.5;
     double motion = 0.0;          // v0.5: 0 .. 1 rotating feedback matrix (no Doppler)
+    bool toneCorrection = false;  // v0.5: Jot's tonal correction after the network
     double earlyShape = 0.5;      // 0 .. 1 room proportions (narrow/tall .. wide/low)
     double sourceDistance = 0.4;  // 0 .. 1 source-to-listener distance inside the room
     double earlySpread = 0.5;     // 0 .. 1 receiver spacing (early-reflection width)

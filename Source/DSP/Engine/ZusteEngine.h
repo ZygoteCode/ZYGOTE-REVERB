@@ -33,6 +33,7 @@ struct LateSettings
     double modDepthMs = 0.25;
     double modRateHz = 0.5;
     double motion = 0.0;          // v0.5: depth of the rotating feedback matrix (0 .. 1), rate modRateHz
+    bool toneCorrection = false;  // v0.5: Jot's tonal correction after the network (energy flat over frequency)
     bool freeze = false;
     FreezeMode freezeMode = FreezeMode::Freeze;
     std::uint64_t seed = 1;
@@ -224,6 +225,9 @@ private:
     ConvolutionNode convNode;
     ParametricEq eqInput, eqEarly, eqLate, eqDelay, eqPing, eqOutput;
     GraphicEq geqInput, geqOutput;
+    GraphicEq toneEq;             // v0.5 tonal correction of the late network (LateSettings::toneCorrection)
+    bool toneActive = false;
+    void updateToneCorrection (bool wanted) noexcept;
     SmartProcessor smart;
     DelayLine<float> preEarly[2], preLate[2];
     OnePoleSmoother preEarlySamples, preLateSamples;

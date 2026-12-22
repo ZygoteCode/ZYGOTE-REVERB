@@ -163,7 +163,9 @@ void PingPongEngine::setSettings (const PingPongSettings& in) noexcept
 double PingPongEngine::readStage (const Stage& s, double position) const noexcept
 {
     const double p = std::clamp (position, 1.0, (double) s.line.getMaxDelay() - 3.0);
-    return s.age > p + 2.0 ? s.line.readHermite (p) : 0.0; // older content is from before the stage joined
+    if (s.age <= p + 2.0)
+        return 0.0; // older content is from before the stage joined
+    return settings.lagrange ? s.line.readLagrange3 (p) : s.line.readHermite (p);
 }
 
 void PingPongEngine::process (double inL, double inR, double& outL, double& outR) noexcept

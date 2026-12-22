@@ -96,6 +96,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     c.modulation = pct (v, modulation);
     c.modRateHz = v[modRate];
     c.motion = pct (v, motion);
+    c.toneCorrection = on (v, toneCorrection);
     c.earlyShape = pct (v, earlyShape);
     c.sourceDistance = pct (v, earlyDistance);
     c.earlySpread = pct (v, earlySpread);
@@ -140,6 +141,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     d.highCutHz = v[dlyHighCut];
     d.drive = pct (v, dlyDrive);
     d.diffusion = 0.8 * pct (v, dlyDiffusion);
+    d.lagrange = choice (v, dlyInterp) == 1;
     d.wowDepthMs = 3.0 * pct (v, dlyWow);
     d.wowRateHz = 0.7;
     d.flutterDepthMs = 0.25 * pct (v, dlyFlutter);
@@ -241,6 +243,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.eqOutput = mapEq (v, (int) EqSlot::Output);
     e.delay.feedbackEq = mapEq (v, (int) EqSlot::Feedback);
     e.pingPong.feedbackEq = e.delay.feedbackEq;
+    e.pingPong.lagrange = e.delay.lagrange;
     e.geqInput = mapGeq (v, (int) GeqSlot::Input);
     e.geqOutput = mapGeq (v, (int) GeqSlot::Output);
 

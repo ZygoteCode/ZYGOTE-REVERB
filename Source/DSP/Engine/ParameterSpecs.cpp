@@ -32,6 +32,7 @@ namespace
             case freezeMode:  return { "Freeze", "Infinite", "Near-Infinite", "Kill Input" };
             case slopes:      return { "Single", "Double", "Triple" };
             case erMicPattern: return { "Omni", "Wide Cardioid", "Cardioid", "Supercardioid", "Hypercardioid", "Figure-8" };
+            case dlyInterp:   return { "Hermite", "Lagrange" };
             case ppInput:     return { "Left First", "Right First", "Stereo" };
             case choShape:
             case flaShape:    return lfoShapes();

@@ -42,6 +42,7 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     for (ParametricEq* e : { &eqInput, &eqEarly, &eqLate, &eqDelay, &eqPing, &eqOutput })
         e->prepare (fs);
     geqInput.prepare (fs);
+    toneEq.prepare (fs);
     geqOutput.prepare (fs);
     smart.prepare (fs);
 
@@ -229,6 +230,59 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
             setup::configureDiffuser (lateDiffuser[ch], ch, s.diffusionStages, s.diffusionSizeMs, s.diffusion, fs);
 }
 
+namespace
+{
+    /** Decay time the spec asks for at f (the design reaches it within a few %): the three-band
+        shelves as decay rates with first-order transitions, times the graphic octave factor
+        (log-interpolated) and the parametric bands (bell weights in the rate domain). */
+    double targetDecay (const DecaySpec& d, double f) noexcept
+    {
+        const double rl = 1.0 / std::max (d.t60Low, 0.01), rm = 1.0 / std::max (d.t60Mid, 0.01), rh = 1.0 / std::max (d.t60High, 0.01);
+        const double xl = f / std::max (d.lowCrossoverHz, 1.0), xh = f / std::max (d.highCrossoverHz, 1.0);
+        double rate = rm + (rl - rm) / (1.0 + xl * xl) + (rh - rm) * xh * xh / (1.0 + xh * xh);
+        const double place = std::clamp (std::log2 (f / DecaySpec::kGraphicCentres[0]), 0.0, (double) DecaySpec::kGraphicBands - 1.0);
+        const int k = std::min (DecaySpec::kGraphicBands - 2, (int) place);
+        const double r = place - k;
+        rate /= std::exp ((1.0 - r) * std::log (std::clamp (d.graphicScale[(std::size_t) k], 0.05, 20.0))
+                          + r * std::log (std::clamp (d.graphicScale[(std::size_t) k + 1], 0.05, 20.0)));
+        for (const auto& b : d.bands)
+            if (b.on && b.scale != 1.0)
+            {
+                const double y = (f / std::max (b.freqHz, 1.0) - std::max (b.freqHz, 1.0) / f) * std::clamp (b.q, 0.2, 20.0);
+                rate *= 1.0 + (1.0 / std::clamp (b.scale, 0.05, 20.0) - 1.0) / (1.0 + y * y);
+            }
+        return 1.0 / std::max (rate, 1.0e-3);
+    }
+} // namespace
+
+void ZusteEngine::updateToneCorrection (bool wanted) noexcept
+{
+    // Jot (1992): the energy of the tail at f grows with T60(f); a correction of 10 log10(T60(1 kHz) /
+    // T60(f)) dB per octave makes it flat, so a band that rings longer does not also sound louder.
+    // Outside the loop: no effect on stability. Switching off glides to flat, then stops.
+    GraphicEqSettings g;
+    g.bands = 10;
+    g.rangeDb = 24.0;
+    if (wanted)
+    {
+        const auto& d = current.late.decay;
+        const double reference = targetDecay (d, 1000.0);
+        for (int k = 0; k < DecaySpec::kGraphicBands; ++k)
+        {
+            const double f = std::min (DecaySpec::kGraphicCentres[k], 0.45 * fs);
+            const double db = 10.0 * std::log10 (reference / targetDecay (d, f));
+            g.sliders[(std::size_t) (3 * k + 2)] = std::clamp (db, -12.0, 12.0) / g.rangeDb;
+        }
+    }
+    if (wanted || toneActive)
+    {
+        if (wanted && ! toneActive)
+            toneEq.reset(); // (starts from its own flat state)
+        toneEq.setSettings (g);
+        toneActive = true;
+    }
+}
+
 void ZusteEngine::updateGainBounds() noexcept
 {
     auto& g = telemetry.nodeGainBounds;
@@ -238,7 +292,8 @@ void ZusteEngine::updateGainBounds() noexcept
     // per pass, i.e. the shortest line at the longest band decay (conservative, never optimistic).
     const bool held = s.late.freeze && s.late.freezeMode != FreezeMode::KillInput;
     const double loop = held ? 1.0 - 1.0 / kFrozenGainBound : fdn.maxLoopGain();
-    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) * fdn.outputNorm() / std::max (1.0 - loop, 1.0 / kFrozenGainBound) * eqLate.maxGain();
+    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) * fdn.outputNorm() / std::max (1.0 - loop, 1.0 / kFrozenGainBound) * eqLate.maxGain()
+                                      * (toneActive ? toneEq.maxGain() : 1.0);
 
     double taps = 0.0;
     if (s.delay.mode == DelayMode::MultiTap)
@@ -274,6 +329,8 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
         return;
     }
     const bool force = firstSettings;
+    const bool toneChanged = force || s.late.toneCorrection != current.late.toneCorrection
+                             || (s.late.toneCorrection && ! (s.late.decay == current.late.decay));
     applyLate (s.late, force);
 
     if (force || ! s.early.sameGeometry (current.early))
@@ -340,6 +397,8 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     const auto previousBounds = telemetry.nodeGainBounds;
     current = s;
     firstSettings = false;
+    if (toneChanged)
+        updateToneCorrection (s.late.toneCorrection);
     updateGainBounds();
     if (routingChanged || previousBounds != telemetry.nodeGainBounds)
         telemetry.stability = analyseStability (s.routing, telemetry.nodeGainBounds);
@@ -382,6 +441,8 @@ void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, doubl
                 l[i] *= c.lateLevel[first + i];
                 r[i] *= c.lateLevel[first + i];
             }
+            if (toneActive)
+                toneEq.process (l, r, n);
             eqLate.process (l, r, n);
             break;
         case Node::Delay:

@@ -171,13 +171,18 @@ double DelayEngine::saturate (double x, double drive) noexcept
     return std::tanh (k * x) / k;
 }
 
+double DelayEngine::fractional (const DelayLine<float>& line, double d) const noexcept
+{
+    return settings.lagrange ? line.readLagrange3 (d) : line.readHermite (d);
+}
+
 double DelayEngine::readChannel (Channel& k, double modulation) noexcept
 {
     const double maxRead = (double) k.line.getMaxDelay() - 3.0;
     if (settings.timeChange == TimeChange::Glide)
     {
         k.readA = k.glideTarget + aGlide * (k.readA - k.glideTarget);
-        return k.line.readHermite (std::clamp (k.readA + modulation, 1.0, maxRead));
+        return fractional (k.line, std::clamp (k.readA + modulation, 1.0, maxRead));
     }
     if (settings.timeChange == TimeChange::Tape && xfade >= 1.0)
     {
@@ -192,12 +197,12 @@ double DelayEngine::readChannel (Channel& k, double modulation) noexcept
             k.readA = k.glideTarget;
             k.speed = 0.0;
         }
-        return k.line.readHermite (std::clamp (k.readA + modulation, 1.0, maxRead));
+        return fractional (k.line, std::clamp (k.readA + modulation, 1.0, maxRead));
     }
-    const double a = k.line.readHermite (std::clamp (k.readA + modulation, 1.0, maxRead));
+    const double a = fractional (k.line, std::clamp (k.readA + modulation, 1.0, maxRead));
     if (xfade >= 1.0)
         return a;
-    const double b = k.line.readHermite (std::clamp (k.readB + modulation, 1.0, maxRead));
+    const double b = fractional (k.line, std::clamp (k.readB + modulation, 1.0, maxRead));
     return a + xfade * (b - a);
 }
 
@@ -235,11 +240,11 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
             if (level <= 0.0)
                 continue;
             const double posA = std::clamp (settings.tapTime[t] * ch[0].readA, 1.0, maxRead);
-            double v = 0.5 * (ch[0].line.readHermite (posA) + ch[1].line.readHermite (posA));
+            double v = 0.5 * (fractional (ch[0].line, posA) + fractional (ch[1].line, posA));
             if (settings.timeChange != TimeChange::Glide && xfade < 1.0)
             {
                 const double posB = std::clamp (settings.tapTime[t] * ch[0].readB, 1.0, maxRead);
-                const double vb = 0.5 * (ch[0].line.readHermite (posB) + ch[1].line.readHermite (posB));
+                const double vb = 0.5 * (fractional (ch[0].line, posB) + fractional (ch[1].line, posB));
                 v += xfade * (vb - v);
             }
             const double pan = std::clamp (settings.tapPan[t], -1.0, 1.0);

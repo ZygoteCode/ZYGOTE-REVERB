@@ -58,6 +58,8 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "earlyDistance", "Source distance from the listener inside the room." },
         { "earlySpread", "Spacing of the two virtual microphones: stereo width of the early reflections." },
         { "earlyDamping", "High-frequency absorption of the walls (stronger for later reflections)." },
+        { "toneCorrection", "Jot's tonal correction: the tail's energy becomes flat over frequency, so a band that rings longer "
+                            "(Low Decay above 1, decay EQ boosts) no longer sounds louder too. Changes the colour, not the decay." },
         { "motion", "Movement of the tail without detuning: the feedback matrix turns slowly (speed: Mod Rate), so the "
                     "resonances keep moving and never ring. Unlike Modulation it changes no delay, so pitch stays put." },
         { "erMicPattern", "Polar pattern of the two virtual microphones. Omni hears every reflection alike; directional patterns "
@@ -73,6 +75,8 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
                          "the head speeds up and slows down like a machine (an octave at most). Jump: immediate, 3 ms fade. Hold: the "
                          "repeats keep their time until the control rests, then change between two repeats." },
         { "dlyReverse", "Plays every repeat backwards, in chunks of the delay time." },
+        { "dlyInterp", "How the delay and ping-pong lines are read between samples (modulation, glides, tape). Hermite: "
+                       "smooth when the time moves. Lagrange: flatter at high frequencies for repeats that sit between samples." },
         { "engine", "Current: the v0.5 sound (a tail without metallic ringing in small rooms and plates, more exact EQs). "
                     "Classic 0.4 and Classic 0.3: the sound of those versions; sessions and presets saved with them load this way." },
         { "freezeMode", "What FREEZE does. Freeze: holds the tail, mutes the input. Infinite: holds the tail and keeps adding the input. "

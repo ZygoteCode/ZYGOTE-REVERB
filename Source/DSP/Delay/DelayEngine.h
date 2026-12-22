@@ -46,6 +46,7 @@ struct DelaySettings
     double glideS = 0.15;
     bool freeze = false;
     bool reverse = false;        // the repeats play backwards (chunks of the delay time)
+    bool lagrange = false;       // v0.5: 3rd-order Lagrange fractional reads instead of Hermite
     // Ducking of the delay output by the input level.
     double duckRangeDb = 0.0, duckThresholdDb = -30.0, duckAttackS = 0.010, duckReleaseS = 0.250;
     // Multi-tap: tap k at tapTime[k] * timeLeft, level and pan (-1 .. 1).
@@ -56,7 +57,7 @@ struct DelaySettings
 
 /** Delay engine (docs/MODULATION.md section 3). Per channel c:
 
-        r_c[n]   = read_c(tau_c(n) + wow(n) + flutter(n))            Hermite fractional read
+        r_c[n]   = read_c(tau_c(n) + wow(n) + flutter(n))            Hermite (or v0.5 Lagrange-3) fractional read
         f_c[n]   = sat( EQ( HP( LP( D_c( r_c ) ) ) ) )               feedback path, D = allpass diffuser
         w_c[n]   = x_c[n] g_in + fb ((1 - k) f_c[n] + k f_{c'}[n])   k = cross-feedback
         y_c[n]   = r_c[n] (1 - duck(n)) + taps                       with Reverse: B_c(w_c) instead of r_c,
@@ -103,6 +104,7 @@ private:
     };
 
     double readChannel (Channel& c, double modulation) noexcept;
+    [[nodiscard]] double fractional (const DelayLine<float>& line, double d) const noexcept;
     static double saturate (double x, double drive) noexcept;
 
     double fs = 48000.0;

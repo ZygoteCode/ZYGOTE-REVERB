@@ -157,8 +157,11 @@ void IrDisplay::paint (juce::Graphics& g)
     // Analysis (units always shown; values the analysis could not measure are dashes).
     const auto& a = info.analysis;
     juce::String line1, line2;
-    line1 << "T30 " << seconds (a.t30) << "   EDT " << seconds (a.edt) << "   octave T30: 125 Hz " << seconds (a.t30Low) << ", 1 kHz "
-          << seconds (a.t30Mid) << ", 8 kHz " << seconds (a.t30High);
+    // v0.5: decay times with the noise floor cut off (Lundeby; equal to the plain ones without a floor).
+    line1 << "T30 " << seconds (a.t30Compensated) << "   EDT " << seconds (a.edtCompensated) << "   octave T30: 125 Hz "
+          << seconds (a.t30LowCompensated) << ", 1 kHz " << seconds (a.t30MidCompensated) << ", 8 kHz " << seconds (a.t30HighCompensated);
+    if (a.noiseFloorDb > -299.0)
+        line1 << "   noise floor " << juce::String (a.noiseFloorDb, 0) << " dB from " << seconds (a.noiseFloorS);
     line2 << "Mixing time " << (a.mixingReached ? seconds (a.mixingTimeS) : juce::String ("> 400 ms (echo density < 0.9: sparse IR)"));
     if (info.channels >= 2)
         line2 << "   L/R correlation " << juce::String (a.correlation, 2);
