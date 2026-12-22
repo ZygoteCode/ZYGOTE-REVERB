@@ -71,9 +71,26 @@ campione con l'IR dopo l'elaborazione del plug-in (trim d'onset, fade di 20 ms, 
 T30 d'ottava (125 Hz, 1 kHz, 8 kHz), energia per ottava dopo 100 ms; (3) figura delle EDC
 (`docs/images/conv_hybrid_edc.png`).
 
-## 6. Confronti con altri prodotti (protocollo, non ancora eseguito)
+## 6. Confronti con altri prodotti
 
-Stesso materiale e durata, livelli allineati in loudness, impostazioni documentate, ascolto controllato
-(MUSHRA o confronto a coppie), attributi: naturalezza, densità, levigatezza, chiarezza, immagine stereo,
-transitori, modulazione, decadimento, bilanciamento spettrale, artefatti. Nessuna IR commerciale senza
-licenza; nessuna dichiarazione di superiorità basata su un singolo ascolto.
+### 6.1 Misure alla pari (v0.5)
+
+`Tools/BenchHost` (`zygote_reverb_bench`) è un host VST3 senza interfaccia: rende un segnale attraverso un plug-in installato con
+le regolazioni indicate. `Research/Python/zr/bench.py` e `compare_products.py` misurano **solo l'audio in uscita**, con lo
+stesso metodo per tutti:
+
+1. impulso su entrambi gli ingressi; il decadimento di ogni prodotto è tarato finché il T30 misurato è entro il 3 % dello stesso
+   obiettivo (2 s per hall e plate, 1 s per room e ambience), modulazione al minimo;
+2. dispersione spettrale della coda, ripetizione, densità d'eco, livello della somma in mono, latenza dichiarata;
+3. click: salto istantaneo di un controllo su un tono a 1 kHz, residuo sopra 6 kHz;
+4. facoltativo (`--no-cpu` lo esclude): tempo di CPU del processo.
+
+Le regolazioni dei prodotti (`Research/Bench/local`) e i rendering restano sulla macchina e non sono nel repository. Nessun
+prodotto di terzi viene analizzato all'interno, copiato o imitato.
+
+### 6.2 Ascolto (protocollo, non ancora eseguito)
+
+Stesso materiale e durata, livelli allineati in loudness, impostazioni documentate, ascolto controllato (MUSHRA o confronto a
+coppie), attributi: naturalezza, densità, levigatezza, chiarezza, immagine stereo, transitori, modulazione, decadimento,
+bilanciamento spettrale, artefatti. Nessuna IR commerciale senza licenza; nessuna dichiarazione di superiorità basata su un
+singolo ascolto.

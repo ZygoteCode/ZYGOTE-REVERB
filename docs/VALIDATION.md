@@ -1,14 +1,18 @@
-# ZYGOTE REVERB — Rapporto di validazione (v0.4.0)
+# ZYGOTE REVERB — Rapporto di validazione (v0.5.0)
 
 Misure eseguite sul motore reale con il protocollo di [MEASUREMENTS.md](MEASUREMENTS.md):
 `zygote_reverb_render` produce le risposte all'impulso (48 kHz, dry escluso, pre-delay 0, modulazione 0
 per le misure di decadimento), `Research/Python/validate_models.py` le misura con l'harness `zr`
 (verificato contro decadimenti analitici). Dati grezzi: `Research/Reports/generated/validation.json`
-(rigenerabile). Nessun confronto con prodotti commerciali è incluso: non ne sono stati misurati. Tutte le
-sezioni sono rifatte per la v0.4.0 con il motore *Current*; i valori della v0.3.0 citati vengono dallo
-stesso rapporto nel tag `v0.3.0` o dal suo binario, misurato con lo stesso metodo.
+(rigenerabile). Le sezioni 2, 3, 4, 6, 8 e 9 sono rifatte per la v0.5.0 con il motore *Current*; il costo CPU **non** è stato
+rimisurato e resta quello della v0.4.0. I valori delle versioni precedenti vengono dallo stesso rapporto nel loro tag o dal
+loro binario, misurato con lo stesso metodo.
 
-## 1. Costo CPU
+## 1. Costo CPU (v0.4.0)
+
+> Non rimisurato per la v0.5.0. La rete della v0.5 usa ritardi di scattering più lunghi con lo stesso numero di operazioni per
+> campione; le funzioni nuove, spente, non vengono eseguite; a silenzio il motore non gira affatto. Non sono state fatte
+> misure che quantifichino la differenza.
 
 Tempo di CPU del processo di rendering, in percentuale di un core per la durata dell'audio (Ryzen 5 3600,
 stereo, blocchi di 512 campioni). I due binari sono stati **alternati** sullo stesso segnale mentre la
@@ -42,35 +46,35 @@ primo istante con densità d'eco normalizzata ≥ 0,9. IACC: massimo della corre
 
 | Modello | Dim. | T60 richiesto | Linee | T30 | errore | EDT | C80 | D50 | NED ≥ 0,9 | IACC early | IACC late |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Room | 25 % | 0.6 s | 16 | 0.601 s | +0.1 % | 0.41 s | +11.3 dB | 0.86 | 25 ms | 0.21 | 0.04 |
-| Room | 25 % | 2.0 s | 32 | 2.003 s | +0.1 % | 1.92 s | +1.6 dB | 0.50 | 22 ms | 0.14 | 0.05 |
-| Room | 25 % | 5.0 s | 32 | 5.007 s | +0.1 % | 4.96 s | -2.5 dB | 0.30 | 20 ms | 0.18 | 0.04 |
-| Room | 50 % | 0.6 s | 16 | 0.592 s | -1.3 % | 0.34 s | +12.1 dB | 0.88 | 34 ms | 0.23 | 0.05 |
-| Room | 50 % | 2.0 s | 32 | 2.005 s | +0.2 % | 1.90 s | +2.4 dB | 0.55 | 25 ms | 0.21 | 0.05 |
-| Room | 50 % | 5.0 s | 32 | 5.004 s | +0.1 % | 4.97 s | -2.5 dB | 0.31 | 26 ms | 0.20 | 0.05 |
-| Room | 75 % | 0.6 s | 16 | 0.596 s | -0.7 % | 0.30 s | +12.4 dB | 0.89 | 30 ms | 0.22 | 0.05 |
-| Room | 75 % | 2.0 s | 32 | 2.005 s | +0.3 % | 1.84 s | +2.7 dB | 0.57 | 37 ms | 0.19 | 0.03 |
-| Room | 75 % | 5.0 s | 32 | 5.007 s | +0.1 % | 4.98 s | -2.4 dB | 0.31 | 37 ms | 0.18 | 0.02 |
-| Chamber | 25 % | 0.6 s | 16 | 0.602 s | +0.4 % | 0.37 s | +11.4 dB | 0.87 | 27 ms | 0.16 | 0.04 |
-| Chamber | 25 % | 2.0 s | 32 | 2.001 s | +0.0 % | 1.93 s | +1.8 dB | 0.50 | 33 ms | 0.15 | 0.02 |
-| Chamber | 25 % | 5.0 s | 32 | 5.000 s | +0.0 % | 4.98 s | -3.2 dB | 0.26 | 34 ms | 0.14 | 0.02 |
-| Chamber | 50 % | 0.6 s | 16 | 0.595 s | -0.9 % | 0.38 s | +10.8 dB | 0.85 | 37 ms | 0.18 | 0.04 |
-| Chamber | 50 % | 2.0 s | 32 | 2.005 s | +0.3 % | 1.89 s | +1.4 dB | 0.48 | 30 ms | 0.17 | 0.04 |
-| Chamber | 50 % | 5.0 s | 32 | 4.998 s | -0.0 % | 4.97 s | -3.6 dB | 0.25 | 30 ms | 0.16 | 0.03 |
-| Chamber | 75 % | 0.6 s | 16 | 0.583 s | -2.9 % | 0.35 s | +11.6 dB | 0.85 | 45 ms | 0.23 | 0.05 |
-| Chamber | 75 % | 2.0 s | 16 | 2.008 s | +0.4 % | 1.73 s | +2.6 dB | 0.55 | 42 ms | 0.20 | 0.03 |
-| Chamber | 75 % | 5.0 s | 32 | 4.993 s | -0.1 % | 4.93 s | -2.2 dB | 0.32 | 43 ms | 0.20 | 0.02 |
-| Hall | 25 % | 0.6 s | 16 | 0.586 s | -2.3 % | 0.52 s | +9.5 dB | 0.72 | 76 ms | 0.15 | 0.06 |
-| Hall | 25 % | 2.0 s | 16 | 2.011 s | +0.5 % | 1.84 s | +1.4 dB | 0.44 | 73 ms | 0.14 | 0.02 |
+| Room | 25 % | 0.6 s | 16 | 0.600 s | +0.1 % | 0.40 s | +11.4 dB | 0.87 | 26 ms | 0.20 | 0.04 |
+| Room | 25 % | 2.0 s | 32 | 1.999 s | -0.0 % | 1.96 s | +1.8 dB | 0.51 | 21 ms | 0.16 | 0.03 |
+| Room | 25 % | 5.0 s | 32 | 4.998 s | -0.0 % | 5.02 s | -2.6 dB | 0.30 | 24 ms | 0.19 | 0.03 |
+| Room | 50 % | 0.6 s | 16 | 0.601 s | +0.1 % | 0.31 s | +12.5 dB | 0.89 | 36 ms | 0.26 | 0.05 |
+| Room | 50 % | 2.0 s | 32 | 1.999 s | -0.1 % | 1.92 s | +2.5 dB | 0.55 | 26 ms | 0.21 | 0.04 |
+| Room | 50 % | 5.0 s | 32 | 5.010 s | +0.2 % | 4.94 s | -2.3 dB | 0.32 | 33 ms | 0.19 | 0.04 |
+| Room | 75 % | 0.6 s | 16 | 0.591 s | -1.5 % | 0.30 s | +12.4 dB | 0.90 | 31 ms | 0.23 | 0.04 |
+| Room | 75 % | 2.0 s | 32 | 2.009 s | +0.4 % | 1.85 s | +2.6 dB | 0.57 | 31 ms | 0.19 | 0.04 |
+| Room | 75 % | 5.0 s | 32 | 4.997 s | -0.1 % | 4.97 s | -2.5 dB | 0.31 | 31 ms | 0.18 | 0.04 |
+| Chamber | 25 % | 0.6 s | 16 | 0.596 s | -0.7 % | 0.36 s | +11.3 dB | 0.87 | 26 ms | 0.20 | 0.06 |
+| Chamber | 25 % | 2.0 s | 32 | 2.008 s | +0.4 % | 1.94 s | +1.8 dB | 0.51 | 25 ms | 0.16 | 0.03 |
+| Chamber | 25 % | 5.0 s | 32 | 5.010 s | +0.2 % | 4.97 s | -3.3 dB | 0.26 | 25 ms | 0.15 | 0.02 |
+| Chamber | 50 % | 0.6 s | 16 | 0.599 s | -0.1 % | 0.37 s | +10.9 dB | 0.85 | 37 ms | 0.18 | 0.04 |
+| Chamber | 50 % | 2.0 s | 32 | 2.003 s | +0.1 % | 1.91 s | +1.4 dB | 0.49 | 38 ms | 0.17 | 0.03 |
+| Chamber | 50 % | 5.0 s | 32 | 5.009 s | +0.2 % | 4.96 s | -3.6 dB | 0.25 | 38 ms | 0.16 | 0.03 |
+| Chamber | 75 % | 0.6 s | 16 | 0.588 s | -1.9 % | 0.33 s | +12.0 dB | 0.86 | 45 ms | 0.24 | 0.05 |
+| Chamber | 75 % | 2.0 s | 16 | 1.998 s | -0.1 % | 1.79 s | +2.5 dB | 0.54 | 46 ms | 0.23 | 0.02 |
+| Chamber | 75 % | 5.0 s | 32 | 4.996 s | -0.1 % | 4.96 s | -2.3 dB | 0.31 | 42 ms | 0.21 | 0.04 |
+| Hall | 25 % | 0.6 s | 16 | 0.590 s | -1.7 % | 0.53 s | +9.7 dB | 0.71 | 76 ms | 0.14 | 0.05 |
+| Hall | 25 % | 2.0 s | 16 | 2.008 s | +0.4 % | 1.89 s | +1.3 dB | 0.44 | 71 ms | 0.14 | 0.03 |
 | Hall | 25 % | 5.0 s | 32 | 5.001 s | +0.0 % | 4.91 s | -3.4 dB | 0.23 | 72 ms | 0.10 | 0.05 |
-| Hall | 50 % | 0.6 s | 16 | 0.579 s | -3.6 % | 0.66 s | +8.0 dB | 0.63 | 100 ms | 0.14 | 0.11 |
-| Hall | 50 % | 2.0 s | 16 | 2.003 s | +0.1 % | 1.81 s | +1.5 dB | 0.41 | 96 ms | 0.13 | 0.03 |
+| Hall | 50 % | 0.6 s | 16 | 0.573 s | -4.6 % | 0.71 s | +7.6 dB | 0.63 | 99 ms | 0.15 | 0.11 |
+| Hall | 50 % | 2.0 s | 16 | 2.011 s | +0.6 % | 1.74 s | +1.2 dB | 0.40 | 94 ms | 0.14 | 0.03 |
 | Hall | 50 % | 5.0 s | 32 | 4.989 s | -0.2 % | 4.93 s | -3.1 dB | 0.23 | 97 ms | 0.14 | 0.03 |
-| Hall | 75 % | 0.6 s | 16 | 0.568 s | -5.3 % | 0.83 s | +4.8 dB | 0.49 | 73 ms | 0.12 | 0.06 |
-| Hall | 75 % | 2.0 s | 16 | 2.005 s | +0.3 % | 1.87 s | -0.7 dB | 0.28 | 72 ms | 0.11 | 0.02 |
+| Hall | 75 % | 0.6 s | 16 | 0.572 s | -4.7 % | 0.86 s | +4.6 dB | 0.50 | 123 ms | 0.13 | 0.08 |
+| Hall | 75 % | 2.0 s | 16 | 1.999 s | -0.1 % | 1.93 s | -0.9 dB | 0.28 | 74 ms | 0.12 | 0.04 |
 | Hall | 75 % | 5.0 s | 32 | 5.005 s | +0.1 % | 4.96 s | -4.8 dB | 0.15 | 71 ms | 0.10 | 0.04 |
-| Cathedral | 25 % | 0.6 s | 16 | 0.529 s | -11.8 % | 1.07 s | +4.8 dB | 0.60 | 60 ms | 0.15 | 0.23 |
-| Cathedral | 25 % | 2.0 s | 16 | 2.006 s | +0.3 % | 1.75 s | +0.4 dB | 0.40 | 60 ms | 0.15 | 0.09 |
+| Cathedral | 25 % | 0.6 s | 16 | 0.530 s | -11.6 % | 1.10 s | +4.4 dB | 0.60 | 60 ms | 0.16 | 0.25 |
+| Cathedral | 25 % | 2.0 s | 16 | 1.997 s | -0.2 % | 1.79 s | +0.1 dB | 0.40 | 60 ms | 0.16 | 0.10 |
 | Cathedral | 25 % | 5.0 s | 32 | 5.002 s | +0.0 % | 4.83 s | -3.5 dB | 0.23 | 63 ms | 0.14 | 0.04 |
 | Cathedral | 50 % | 0.6 s | 16 | 0.555 s | -7.4 % | 1.01 s | +5.1 dB | 0.51 | 72 ms | 0.14 | 0.25 |
 | Cathedral | 50 % | 2.0 s | 16 | 2.008 s | +0.4 % | 1.87 s | +0.4 dB | 0.34 | 72 ms | 0.14 | 0.08 |
@@ -78,24 +82,24 @@ primo istante con densità d'eco normalizzata ≥ 0,9. IACC: massimo della corre
 | Cathedral | 75 % | 0.6 s | 16 | 0.594 s | -1.0 % | 1.16 s | +4.6 dB | 0.56 | 85 ms | 0.12 | 0.11 |
 | Cathedral | 75 % | 2.0 s | 16 | 2.002 s | +0.1 % | 2.15 s | -0.6 dB | 0.35 | 85 ms | 0.11 | 0.03 |
 | Cathedral | 75 % | 5.0 s | 16 | 5.012 s | +0.2 % | 5.05 s | -4.6 dB | 0.19 | 86 ms | 0.11 | 0.02 |
-| Plate | 25 % | 0.6 s | 16 | 0.595 s | -0.8 % | 0.62 s | +6.5 dB | 0.63 | 9 ms | 0.07 | 0.06 |
-| Plate | 25 % | 2.0 s | 32 | 2.007 s | +0.3 % | 2.00 s | -1.6 dB | 0.27 | 7 ms | 0.06 | 0.03 |
-| Plate | 25 % | 5.0 s | 32 | 5.001 s | +0.0 % | 5.05 s | -6.1 dB | 0.13 | 4 ms | 0.05 | 0.02 |
-| Plate | 50 % | 0.6 s | 16 | 0.599 s | -0.2 % | 0.61 s | +6.6 dB | 0.65 | 6 ms | 0.08 | 0.04 |
-| Plate | 50 % | 2.0 s | 32 | 1.998 s | -0.1 % | 2.04 s | -1.6 dB | 0.27 | 6 ms | 0.05 | 0.03 |
-| Plate | 50 % | 5.0 s | 32 | 5.005 s | +0.1 % | 5.00 s | -6.3 dB | 0.12 | 11 ms | 0.06 | 0.04 |
-| Plate | 75 % | 0.6 s | 16 | 0.604 s | +0.7 % | 0.62 s | +6.2 dB | 0.61 | 5 ms | 0.07 | 0.05 |
-| Plate | 75 % | 2.0 s | 32 | 2.005 s | +0.3 % | 2.00 s | -1.7 dB | 0.26 | 7 ms | 0.05 | 0.03 |
-| Plate | 75 % | 5.0 s | 32 | 5.003 s | +0.1 % | 5.03 s | -6.3 dB | 0.11 | 8 ms | 0.06 | 0.03 |
-| Ambience | 25 % | 0.6 s | 32 | 0.605 s | +0.8 % | 0.52 s | +9.6 dB | 0.81 | 16 ms | 0.17 | 0.04 |
-| Ambience | 25 % | 2.0 s | 32 | 2.000 s | +0.0 % | 2.00 s | +0.3 dB | 0.41 | 16 ms | 0.13 | 0.03 |
-| Ambience | 25 % | 5.0 s | 32 | 5.002 s | +0.0 % | 4.98 s | -3.0 dB | 0.27 | 19 ms | 0.18 | 0.04 |
-| Ambience | 50 % | 0.6 s | 16 | 0.603 s | +0.5 % | 0.44 s | +10.8 dB | 0.85 | 24 ms | 0.15 | 0.06 |
-| Ambience | 50 % | 2.0 s | 32 | 2.001 s | +0.0 % | 1.98 s | +0.9 dB | 0.45 | 20 ms | 0.13 | 0.03 |
-| Ambience | 50 % | 5.0 s | 32 | 5.005 s | +0.1 % | 4.97 s | -2.4 dB | 0.31 | 32 ms | 0.15 | 0.04 |
-| Ambience | 75 % | 0.6 s | 16 | 0.603 s | +0.4 % | 0.40 s | +11.2 dB | 0.86 | 28 ms | 0.18 | 0.05 |
-| Ambience | 75 % | 2.0 s | 32 | 2.004 s | +0.2 % | 1.90 s | +1.7 dB | 0.50 | 25 ms | 0.14 | 0.04 |
-| Ambience | 75 % | 5.0 s | 32 | 5.000 s | -0.0 % | 4.95 s | -2.2 dB | 0.32 | 28 ms | 0.18 | 0.04 |
+| Plate | 25 % | 0.6 s | 16 | 0.600 s | -0.0 % | 0.62 s | +6.2 dB | 0.62 | 5 ms | 0.06 | 0.06 |
+| Plate | 25 % | 2.0 s | 32 | 1.998 s | -0.1 % | 2.00 s | -1.8 dB | 0.24 | 8 ms | 0.06 | 0.04 |
+| Plate | 25 % | 5.0 s | 32 | 4.999 s | -0.0 % | 5.01 s | -6.5 dB | 0.11 | 6 ms | 0.06 | 0.02 |
+| Plate | 50 % | 0.6 s | 16 | 0.598 s | -0.3 % | 0.63 s | +5.9 dB | 0.60 | 7 ms | 0.05 | 0.06 |
+| Plate | 50 % | 2.0 s | 32 | 1.998 s | -0.1 % | 2.02 s | -2.0 dB | 0.25 | 6 ms | 0.05 | 0.03 |
+| Plate | 50 % | 5.0 s | 32 | 5.006 s | +0.1 % | 4.99 s | -6.6 dB | 0.11 | 11 ms | 0.06 | 0.03 |
+| Plate | 75 % | 0.6 s | 16 | 0.599 s | -0.1 % | 0.61 s | +6.0 dB | 0.59 | 8 ms | 0.06 | 0.06 |
+| Plate | 75 % | 2.0 s | 32 | 2.013 s | +0.7 % | 1.95 s | -2.1 dB | 0.23 | 7 ms | 0.07 | 0.04 |
+| Plate | 75 % | 5.0 s | 32 | 4.996 s | -0.1 % | 5.05 s | -6.4 dB | 0.11 | 6 ms | 0.05 | 0.02 |
+| Ambience | 25 % | 0.6 s | 32 | 0.605 s | +0.9 % | 0.50 s | +10.4 dB | 0.83 | 18 ms | 0.21 | 0.04 |
+| Ambience | 25 % | 2.0 s | 32 | 1.997 s | -0.2 % | 1.97 s | +0.7 dB | 0.43 | 19 ms | 0.16 | 0.04 |
+| Ambience | 25 % | 5.0 s | 32 | 5.006 s | +0.1 % | 4.95 s | -2.5 dB | 0.30 | 26 ms | 0.21 | 0.02 |
+| Ambience | 50 % | 0.6 s | 16 | 0.596 s | -0.7 % | 0.42 s | +11.1 dB | 0.86 | 23 ms | 0.19 | 0.04 |
+| Ambience | 50 % | 2.0 s | 32 | 1.994 s | -0.3 % | 1.98 s | +1.3 dB | 0.46 | 23 ms | 0.15 | 0.04 |
+| Ambience | 50 % | 5.0 s | 32 | 5.005 s | +0.1 % | 4.98 s | -2.1 dB | 0.32 | 24 ms | 0.15 | 0.03 |
+| Ambience | 75 % | 0.6 s | 16 | 0.599 s | -0.2 % | 0.37 s | +11.7 dB | 0.87 | 27 ms | 0.19 | 0.05 |
+| Ambience | 75 % | 2.0 s | 32 | 2.003 s | +0.2 % | 1.93 s | +1.9 dB | 0.51 | 27 ms | 0.16 | 0.03 |
+| Ambience | 75 % | 5.0 s | 32 | 5.003 s | +0.1 % | 4.90 s | -2.0 dB | 0.33 | 28 ms | 0.19 | 0.03 |
 
 ## 3. Decadimento dipendente dalla frequenza
 
@@ -104,29 +108,41 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
 
 | Modello | Basse ×, alte × | 125 Hz | 250 Hz | 500 Hz | 1000 Hz | 2000 Hz | 4000 Hz | 8000 Hz |
 |---|---|---|---|---|---|---|---|---|
-| Hall | 2.0×, 0.5× | 3.70 s | 2.79 s | 2.06 s | 2.00 s | 1.85 s | 1.41 s | 1.04 s |
-| Room | 1.5×, 0.4× | 2.89 s | 2.48 s | 2.05 s | 2.00 s | 1.83 s | 1.28 s | 0.86 s |
-| Plate | 1.0×, 0.8× | 2.01 s | 2.01 s | 2.02 s | 2.01 s | 1.95 s | 1.79 s | 1.62 s |
+| Hall | 2.0×, 0.5× | 3.83 s | 2.77 s | 2.11 s | 2.03 s | 1.86 s | 1.43 s | 1.04 s |
+| Room | 1.5×, 0.4× | 2.71 s | 2.44 s | 1.97 s | 2.00 s | 1.82 s | 1.30 s | 0.86 s |
+| Plate | 1.0×, 0.8× | 2.07 s | 1.93 s | 2.02 s | 1.98 s | 1.95 s | 1.77 s | 1.61 s |
 
 ## 4. Lettura dei risultati
 
-- **Precisione del decadimento**: per T60 di 2 e 5 s il T30 misurato è entro ±0,5 % del valore richiesto
-  in tutti i 36 casi (JND ISO 3382: 5 %). Al centro delle bande lontane dai crossover anche il decadimento
-  per banda resta entro circa l'8 %; vicino ai crossover la transizione è graduale (shelf monotoni).
-- **Attacco della coda (EDT)**: nella v0.3 l'EDT delle sale grandi superava molto il T60 (Hall 2,13–2,44 s
-  e Cathedral 2,55–3,73 s per 2 s richiesti). Ora: **Hall 1,81–1,87 s, Cathedral 1,75–2,15 s**. Le prese
-  multiple fanno uscire l'energia a regime da subito e la coda può iniziare prima.
-- **Decadimenti brevi in spazi grandi** (0,6 s): il T30 di Hall e Cathedral va da 0,53 a 0,59 s (v0.3:
-  0,64–1,00 s). È una combinazione fisicamente incoerente, ma non allunga più il decadimento.
-- **Densità** (NED ≥ 0,9): Room 20–37 ms (v0.3: 35–56), Chamber 27–45 (51–79), Hall 71–100 (91–177),
-  Cathedral 60–86 (177–288), Plate 4–11 (7–21), Ambience 16–32 (24–59).
-- **Stereo**: le riflessioni iniziali non sono più quasi uguali nei due canali: IACC early 0,10–0,15 in
-  Hall e Cathedral (v0.3: 0,58–0,83), 0,13–0,23 altrove. La coda resta scorrelata (0,02–0,11; fino a 0,25
-  solo per Cathedral a 0,6 s, dove resta poca coda).
-- **Riflessioni forti nelle stanze a T60 breve**: con 0,6 s l'EDT di Room e Chamber scende a 0,30–0,41 s
-  perché dominano le riflessioni (C80 oltre +11 dB): plausibile per una stanza, da tenere presente.
+- **Precisione del decadimento**: per T60 di 2 e 5 s il T30 misurato è entro ±0,7 % del valore richiesto in tutti i 36 casi
+  (JND ISO 3382: 5 %). Al centro delle bande lontane dai crossover anche il decadimento per banda resta entro circa il 10 %;
+  vicino ai crossover la transizione è graduale (shelf monotoni).
+- **Attacco della coda (EDT)**: Hall 1,74–1,93 s e Cathedral 1,79–2,15 s per 2 s richiesti (v0.3: fino a 2,44 e 3,73 s).
+- **Decadimenti brevi in spazi grandi** (0,6 s): combinazione fisicamente incoerente; il T30 di Hall e Cathedral va da 0,53 a
+  0,59 s e l'EDT sale a 0,5–1,2 s perché dominano le riflessioni, che da sole durano di più.
+- **Densità** (NED ≥ 0,9): Room 21–36 ms, Chamber 25–46, Hall 71–123, Cathedral 60–86, Plate 5–11, Ambience 18–28.
+- **Stereo**: IACC early 0,10–0,15 in Hall, 0,11–0,16 in Cathedral, 0,15–0,26 nelle stanze, 0,05–0,07 in Plate; coda scorrelata
+  (0,02–0,11; 0,25 solo per Cathedral a 0,6 s, dove resta poca coda).
+- **Riflessioni forti nelle stanze a T60 breve**: con 0,6 s l'EDT di Room e Chamber scende a 0,30–0,40 s (C80 oltre +10 dB):
+  plausibile per una stanza, da tenere presente.
 
 ## 5. Test automatici
+
+**Stato alla release v0.5.0:** @@TESTS@@ voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti,
+ciascuno in un host del suo formato. Rispetto alla v0.4 si aggiungono:
+
+- **identità**: i 281 preset della v0.4.0 resi dal programma di allora e con *Classic 0.4*, campioni confrontati (script di
+  sviluppo, 281 su 281);
+- **rete**: dispersione spettrale, matrice rotante, correzione tonale, bande in dB/s, Adaptive Decay, cambi di struttura con
+  scattering lungo;
+- **filtri**: EQ grafico a ±18 dB, high cut a 24 dB/ottava, ogni salto di controllo sotto −60 dB;
+- **riflessioni**: figure polari, diffusione delle pareti a energia costante;
+- **convoluzione**: aggancio ibrido, rumore di fondo, piastra e stanza contro le loro leggi, accordo all'IR;
+- **carattere**: banda, ribaltamento, grana, silenzio finale e clock mobile dei convertitori; gate;
+- **delay**: ripetizioni intonate a tempo, passive, senza click, ferme durante il freeze;
+- **grafo**: ogni preset di routing senza cicli o garantito stabile con ogni motore;
+- **plug-in**: annulla (un'azione, un passo), A/B e morphing, MIDI, matrice di modulazione, riposo sul silenzio, surround,
+  blocchi più lunghi di quelli annunciati, tag e ricerca, tutti i 335 preset resi.
 
 **Stato alla release v0.4.0:** 157 voci CTest superate — 140 casi Catch2 della libreria DSP, 14 casi
 d'integrazione del plug-in, 3 casi di hosting VST3 reale. I casi DSP sono eseguiti anche sotto
@@ -188,20 +204,21 @@ energia per ottava dopo 100 ms, ibrido meno convoluzione):
 
 | IR | T30 conv / ibrido | EDT conv / ibrido | T30 125 Hz | T30 1 kHz | T30 8 kHz | energia tardiva Δ 125 / 1k / 8k |
 |---|---|---|---|---|---|---|
-| Velvet Room | 0,69 / 0,70 s | 0,58 / 0,58 s | 0,85 / 0,90 s | 0,83 / 0,84 s | 0,51 / 0,50 s | −0,89 / +0,79 / +0,21 dB |
-| Velvet Hall | 2,35 / 2,38 s | 1,74 / 1,74 s | 3,31 / 3,23 s | 2,57 / 2,56 s | 1,45 / 1,40 s | −0,07 / +0,12 / −0,23 dB |
-| Velvet Cathedral | 5,49 / 5,67 s | 3,87 / 3,93 s | 6,90 / 6,90 s | 5,97 / 5,97 s | 3,12 / 3,00 s | 0,00 / +0,30 / −0,16 dB |
-| Velvet Plate | 1,79 / 1,78 s | 1,76 / 1,67 s | 2,00 / 1,97 s | 2,02 / 1,99 s | 1,70 / 1,68 s | −0,17 / −0,25 / −0,04 dB |
-| Dark Velvet Chamber | 1,55 / 1,57 s | 1,00 / 0,93 s | 1,91 / 1,86 s | 1,59 / 1,57 s | 0,66 / 0,62 s | +0,66 / −0,23 / −0,92 dB |
+| Velvet Room | 0,69 / 0,69 s | 0,58 / 0,57 s | 0,85 / 0,89 s | 0,83 / 0,84 s | 0,51 / 0,51 s | −0,73 / +0,26 / +0,25 dB |
+| Velvet Hall | 2,35 / 2,38 s | 1,74 / 1,67 s | 3,31 / 3,23 s | 2,57 / 2,56 s | 1,45 / 1,40 s | −0,45 / +0,04 / −0,04 dB |
+| Velvet Cathedral | 5,49 / 5,64 s | 3,87 / 3,83 s | 6,90 / 6,90 s | 5,97 / 6,03 s | 3,12 / 3,00 s | +0,02 / +0,06 / −0,07 dB |
+| Velvet Plate | 1,79 / 1,78 s | 1,76 / 1,64 s | 2,00 / 1,96 s | 2,02 / 1,98 s | 1,70 / 1,68 s | −0,39 / −0,04 / +0,08 dB |
+| Dark Velvet Chamber | 1,55 / 1,55 s | 1,00 / 0,91 s | 1,91 / 1,86 s | 1,59 / 1,58 s | 0,66 / 0,62 s | +0,18 / −0,02 / −0,21 dB |
 
 ![EDC convoluzione contro ibrido](images/conv_hybrid_edc.png)
 
-Lettura: T30 a banda larga entro il 3 %, T30 d'ottava entro il 6 %, energia tardiva entro ±0,9 dB. **EDT
-entro il 7 %** (v0.3: 4–20 % più corto). Con split a 200 ms l'EDT è entro il 6 % per quattro IR e −10 % per
-Velvet Plate (v0.3: fino a −19 %); C80 entro 0,5 dB (v0.3: fino a +2 dB). Resta un calo locale di 1–3 dB
-nei 10 ms in cui la coda comincia.
+Lettura: T30 a banda larga entro il 3 %, T30 d'ottava entro il 6 %, energia tardiva entro ±0,75 dB (v0.4: ±0,9). EDT entro il 9 %
+(v0.4: 7 %). Attorno allo split il livello su medie di 5 ms resta entro **−1,0…+1,3 dB** dalla convoluzione completa: il calo di
+1,9–4,2 dB della v0.4 non c'è più. Errore medio della curva di decadimento sui primi 20 dB, split 80 / 200 ms: banda larga
+0,35 / 0,32 dB (v0.4: 0,30 / 0,31), 125 Hz 0,68 / 0,59 (0,76 / 0,66), 2 kHz 0,33 / 0,33 (0,36 / 0,30), 8 kHz 0,46 / 0,27
+(0,57 / 0,31).
 
-**CPU**: §1 e tabella seguente (solo CONV nel grafo, minimo di tre giri con altri carichi sulla stessa macchina).
+**CPU (v0.4.0)**: §1 e tabella seguente (solo CONV nel grafo, minimo di tre giri con altri carichi sulla stessa macchina).
 
 | IR | 44,1 kHz | 48 kHz | 96 kHz | 192 kHz |
 |---|---|---|---|---|
@@ -230,7 +247,8 @@ Vedi §1. Gli stadi spenti non costano nulla di misurabile.
 | Bande bilineari (motore Classic) contro biquad RBJ | scarto della risposta complessa < 1e−6 per tutti i tipi | `EqTests` |
 | Bande matched contro prototipo analogico, 20 Hz–20 kHz, 44,1–192 kHz | bell, shelf, tilt, tagli a 12 dB ≤ 1,2 dB; tagli a 24 dB ≤ 2,2 dB (di solito ≤ 0,5 dB); bilineari: fino a 8 dB (bell) e 27 dB (passa-basso) | `EqTests` |
 | EQ grafico, ±12 dB (10/15/31 bande, 44,1–192 kHz) | < 1,0 dB ai centri, < 1,25 dB tra i centri | `EqTests` |
-| EQ grafico, ±18 dB | 1,1–1,3 dB ai centri, 2,7–3,3 dB tra i centri (limite strutturale) | misura di progetto, [EQ.md](EQ.md) §3 |
+| EQ grafico, ±18 dB | v0.5: ≤ 0,35 dB ai centri, ≤ 0,30 dB tra i centri (v0.4: fino a 2,9 e 2,8 dB) | `EqTests`, [EQ.md](EQ.md) §3 |
+| High cut a 24 dB/ottava contro il prototipo, fino a 20 kHz | v0.5: ≤ 0,42 dB (v0.4: 1,6 dB a 44,1 kHz) | `EqTests` |
 | Decay EQ, progetto per linea | entro il 3 % del T60 richiesto ai centri delle bande | `FdnTests` |
 | Decay EQ sul suono renderizzato | vedi §8 | `FdnTests`, §8 |
 | Feedback EQ | guadagno di picco del loop ≤ 0,98 con qualunque boost; senza boost limite invariato | `TimeEffectsTests` |
@@ -247,7 +265,26 @@ stereo) e ripiego sull'ingresso segnalato quando il sidechain manca; guardia dei
 click e mai su un seno stabile; de-esser attivo sulle sibilanti (riduzione oltre 5 dB sopra 8 kHz) e
 non su un tono vocale dopo il suo attacco; nessuna allocazione con tutti gli stadi attivi.
 
-## 8. Struttura della coda: v0.3.0 contro v0.4.0
+## 8. Struttura della coda
+
+### 8.1 v0.4.0 contro v0.5.0
+
+Stesso rendering, senza modulazione, motori *Classic 0.4* e *Current*; definizioni al §8.2.
+
+| Modello, dimensione, T60 | Dispersione | Ripetizione | Densità 0,9 | EDT/T60 |
+|---|---|---|---|---|
+| Room 50 %, 2 s | 7,2 → 6,3 dB | 0,04 → 0,04 | 4 → 4 ms | 0,95 → 0,96 |
+| Chamber 50 %, 2 s | 6,4 → 6,2 dB | 0,03 → 0,03 | 7 → 6 ms | 0,95 → 0,96 |
+| Hall 50 %, 2 s | 6,7 → 6,2 dB | 0,05 → 0,05 | 17 → 9 ms | 0,91 → 0,87 |
+| Hall 75 %, 4 s | 5,9 → 5,9 dB | 0,03 → 0,03 | 9 → 9 ms | 0,98 → 0,98 |
+| Cathedral 75 %, 2 s | 6,0 → 6,0 dB | 0,04 → 0,04 | 32 → 32 ms | 1,07 → 1,07 |
+| Cathedral 50 %, 5 s | 5,9 → 5,9 dB | 0,04 → 0,04 | 18 → 18 ms | 0,98 → 0,98 |
+| Plate 50 %, 2 s | 8,2 → 6,2 dB | 0,05 → 0,04 | 6 → 6 ms | 1,02 → 1,01 |
+| Ambience 50 %, 1 s | 10,3 → 6,2 dB | 0,05 → 0,04 | 13 → 7 ms | 0,92 → 0,90 |
+
+Decay EQ sul suono renderizzato, stesso metodo della tabella del §8.2: errore peggiore **4,7 %** (v0.4: 6,2 %).
+
+### 8.2 v0.3.0 contro v0.4.0
 
 **Quanto è metallica la coda senza modulazione** (motore Classic / Current, stesso rendering). *Dispersione*:
 deviazione standard dello spettro della coda attorno alla media locale (5,57 dB per rumore gaussiano;
@@ -277,7 +314,7 @@ finestre, media di sei dimensioni; errore rispetto al valore richiesto, il peggi
 
 Alle bande basse la misura stessa ha qualche punto di rumore (pochi modi per terzo d'ottava).
 
-**Non misurato**: ascolto. Nessun test d'ascolto formale è stato fatto; i numeri sopra dicono che la coda è
+**Non misurato**: ascolto. Nessun test d'ascolto formale è stato fatto; i numeri dicono che la coda è
 più densa, meno periodica e più fedele al decadimento richiesto, non quanto piaccia.
 
 ## 9. Cambi di parametro a suono in corso
@@ -304,6 +341,10 @@ sopra 2 kHz (passa-alto di ordine 8), vale il peggiore dei due. Livelli rispetto
 | Tagli wet e della convoluzione | −14 … −22 | sotto −95 |
 | Duck Range | −23 | −92 |
 
-I tre casi rimasti sopra −30 dB sono salti istantanei di 48 dB di una banda EQ. I due pre-delay sono esclusi:
-scorrono di proposito, con una piega d'intonazione. La regressione è coperta da `SmoothChangeTests`, che
+**v0.5.0**: 1129 salti (i controlli sono di più), **nessuno sopra −60 dB**; nella v0.4.0 erano 120 sopra −60 dB, cinque sopra
+−30. Le bande EQ muovono i coefficienti campione per campione, i ritardi di chorus e flanger sono livellati al secondo ordine,
+la rete allunga le dissolvenze quando il decadimento cambia molto.
+
+Nella v0.4.0 i tre casi rimasti sopra −30 dB erano salti istantanei di 48 dB di una banda EQ. Esclusi i due pre-delay, che
+scorrono di proposito con una piega d'intonazione, e i controlli che traspongono il tono (shimmer, Repeat Pitch). La regressione è coperta da `SmoothChangeTests`, che
 muove ogni controllo dei nodi.

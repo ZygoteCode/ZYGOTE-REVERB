@@ -6,6 +6,7 @@
     .\scripts\build.ps1                      # Release build + tests
     .\scripts\build.ps1 -Config Debug
     .\scripts\build.ps1 -Target zygote_reverb_tests -NoTests
+    .\scripts\build.ps1 -Jobs 4              # leaves most of the computer free
 #>
 param(
     [ValidateSet('Debug', 'Release', 'RelWithDebInfo')]
@@ -13,7 +14,8 @@ param(
     [string] $Target = '',
     [switch] $Clean,
     [switch] $NoTests,
-    [switch] $Fresh
+    [switch] $Fresh,
+    [int] $Jobs = 0   # 0: as many as the processor has threads
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -48,12 +50,14 @@ if ($Fresh) { $configureArgs += '--fresh' }
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 
 $buildArgs = @('--build', $build, '--parallel')
+if ($Jobs -gt 0) { $buildArgs += "$Jobs" }
 if ($Target) { $buildArgs += @('--target', $Target) }
 & $cmake @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 if (-not $NoTests) {
-    & $ctest --test-dir $build --output-on-failure --timeout 600
+    $testJobs = if ($Jobs -gt 0) { $Jobs } else { 8 }
+    & $ctest --test-dir $build --output-on-failure --timeout 600 -j $testJobs
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 }
 Write-Host "Build OK: $build"

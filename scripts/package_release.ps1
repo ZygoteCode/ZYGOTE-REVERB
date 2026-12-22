@@ -4,9 +4,14 @@
 
 .DESCRIPTION
     Produces, for version X.Y.Z:
-      ZYGOTE-REVERB-vX.Y.Z-windows-x64-VST3.zip        "ZYGOTE REVERB.vst3" bundle + LICENSE + notices + INSTALL.txt
-      ZYGOTE-REVERB-vX.Y.Z-windows-x64-Standalone.zip  "ZYGOTE REVERB.exe" + LICENSE + notices + INSTALL.txt
+      ZYGOTE-REVERB-vX.Y.Z-windows-x64-VST3.zip        "ZYGOTE REVERB.vst3" bundle
+      ZYGOTE-REVERB-vX.Y.Z-windows-x64-CLAP.zip        "ZYGOTE REVERB.clap"
+      ZYGOTE-REVERB-vX.Y.Z-windows-x64-LV2.zip         "ZYGOTE REVERB.lv2" bundle
+      ZYGOTE-REVERB-vX.Y.Z-windows-x64-Standalone.zip  "ZYGOTE REVERB.exe"
+      ZYGOTE-REVERB-vX.Y.Z-Manual.pdf
       SHA256SUMS.txt
+    Every zip also holds the user manual, LICENSE, the third-party notices and INSTALL.txt. The manual is
+    printed by scripts\make_manual.py (Python environment .venv, Edge or Chrome).
     The version is read from the top-level CMakeLists.txt and checked against the VST3 moduleinfo.json.
 #>
 $ErrorActionPreference = 'Stop'
@@ -18,11 +23,17 @@ $version = $matches[1]
 
 $art = Join-Path $root 'build\release\Source\ZygoteReverb_artefacts\Release'
 $vst3 = Join-Path $art 'VST3\ZYGOTE REVERB.vst3'
+$clap = Join-Path $art 'CLAP\ZYGOTE REVERB.clap'
+$lv2 = Join-Path $art 'LV2\ZYGOTE REVERB.lv2'
 $exe = Join-Path $art 'Standalone\ZYGOTE REVERB.exe'
-foreach ($p in @($vst3, $exe)) { if (-not (Test-Path $p)) { throw "Missing build artefact: $p (run scripts\build.ps1 first)" } }
+foreach ($p in @($vst3, $clap, $lv2, $exe)) { if (-not (Test-Path $p)) { throw "Missing build artefact: $p (run scripts\build.ps1 first)" } }
 
 $moduleInfo = Get-Content (Join-Path $vst3 'Contents\Resources\moduleinfo.json') -Raw
 if ($moduleInfo -notmatch [regex]::Escape("""Version"": ""$version""")) { throw "moduleinfo.json does not report version $version" }
+
+$manual = Join-Path $root 'build\manual\ZYGOTE REVERB Manual.pdf'
+& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'make_manual.py') $manual
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $manual)) { throw 'The manual could not be printed' }
 
 $dist = Join-Path $root 'dist'
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
@@ -32,18 +43,21 @@ $install = @"
 ZYGOTE REVERB $version - unified reverb, delay, ping-pong, chorus and flanger processor
 https://github.com/ZygoteCode/ZYGOTE-REVERB
 
-VST3 installation (Windows 10/11 x64)
-1. Copy the whole "ZYGOTE REVERB.vst3" folder to
-   C:\Program Files\Common Files\VST3\
-   (administrator rights are required for that folder).
-2. Rescan plug-ins in your host. The plug-in appears as "ZYGOTE REVERB" by "ZygoteCode",
-   category Fx | Reverb.
+Installation (Windows 10/11 x64). Copy the plug-in to the folder of its format (administrator
+rights are required), then rescan plug-ins in your host:
 
-Standalone
-Run "ZYGOTE REVERB.exe" and choose the audio device in its settings.
+  VST3   the whole folder "ZYGOTE REVERB.vst3"   to  C:\Program Files\Common Files\VST3\
+  CLAP   the file "ZYGOTE REVERB.clap"           to  C:\Program Files\Common Files\CLAP\
+  LV2    the whole folder "ZYGOTE REVERB.lv2"    to  C:\Program Files\Common Files\LV2\
+
+The plug-in appears as "ZYGOTE REVERB" by "ZygoteCode". One format is enough.
+
+Standalone: run "ZYGOTE REVERB.exe" and choose the audio device in its settings.
+
+The user manual is "ZYGOTE REVERB Manual.pdf".
 
 Notes
-- Early development release: see the README and CHANGELOG on GitHub for status and limitations.
+- What is new, and the known limits: README and CHANGELOG on GitHub.
 - The binaries are not code-signed. No Visual C++ redistributable is required.
 - Licence: GNU Affero General Public License v3.0 (LICENSE). The complete corresponding source code
   is available at https://github.com/ZygoteCode/ZYGOTE-REVERB (tag v$version).
@@ -56,6 +70,7 @@ function New-Package ([string]$name, [string[]]$items) {
     foreach ($i in $items) { Copy-Item -Recurse -Path $i -Destination $stage }
     Copy-Item (Join-Path $root 'LICENSE') $stage
     Copy-Item (Join-Path $root 'THIRD_PARTY_NOTICES.md') $stage
+    Copy-Item $manual $stage
     Set-Content -Path (Join-Path $stage 'INSTALL.txt') -Value $install -Encoding ascii
     $zip = Join-Path $dist "ZYGOTE-REVERB-v$version-windows-x64-$name.zip"
     # bsdtar (tar.exe, built into Windows 10/11) writes standard '/' separators; Compress-Archive and
@@ -69,8 +84,13 @@ function New-Package ([string]$name, [string[]]$items) {
 
 $zips = @(
     (New-Package 'VST3' @($vst3)),
+    (New-Package 'CLAP' @($clap)),
+    (New-Package 'LV2' @($lv2)),
     (New-Package 'Standalone' @($exe))
 )
+$pdf = Join-Path $dist "ZYGOTE-REVERB-v$version-Manual.pdf"
+Copy-Item $manual $pdf
+$zips += $pdf
 
 $sums = foreach ($z in $zips) { '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $z).Hash.ToLower(), (Split-Path -Leaf $z) }
 Set-Content -Path (Join-Path $dist 'SHA256SUMS.txt') -Value $sums -Encoding ascii
