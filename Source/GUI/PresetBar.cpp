@@ -1,4 +1,5 @@
 #include "GUI/PresetBar.h"
+#include "GUI/Controls.h"
 #include "GUI/PresetBrowser.h"
 
 #include "Plugin/ParameterLayout.h"
@@ -128,8 +129,12 @@ void PresetBar::loadIndex (int index)
 
 void PresetBar::showSearch()
 {
-    auto browser = std::make_unique<PresetBrowser> (manager, [this] (int index) { loadIndex (index); });
-    juce::CallOutBox::launchAsynchronously (std::move (browser), searchButton.getScreenBounds(), nullptr);
+    showCallOut (std::make_unique<PresetBrowser> (manager,
+                                                  [safe = juce::Component::SafePointer<PresetBar> (this)] (int index) {
+                                                      if (safe != nullptr)
+                                                          safe->loadIndex (index);
+                                                  }),
+                 searchButton);
 }
 
 void PresetBar::showPresetMenu()

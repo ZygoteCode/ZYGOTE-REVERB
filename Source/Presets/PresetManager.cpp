@@ -104,20 +104,34 @@ juce::StringArray PresetManager::deriveTags (const juce::var& p, const PresetInf
         const auto v = p[id];
         return v.isVoid() ? fallback : (double) v;
     };
-    auto flag = [&p] (const char* id) {
+    auto flag = [&p] (const char* id, bool fallback = false) {
         const auto v = p[id];
-        return v.isBool() ? (bool) v : (! v.isVoid() && (double) v >= 0.5);
+        return v.isVoid() ? fallback : (v.isBool() ? (bool) v : (double) v >= 0.5);
     };
-    // Space: the algorithm (name or index).
+    // Space: the algorithm (name or index) of the reverb nodes, the source of the convolution.
     static const char* const kAlgorithms[] = { "room", "chamber", "hall", "cathedral", "plate", "ambience" };
+    const bool tail = flag ("onLate", true), convolution = flag ("onConv");
     const auto algorithm = p["algorithm"];
-    if (algorithm.isString())
-        tags.add (algorithm.toString().toLowerCase());
-    else if (! algorithm.isVoid())
-        tags.add (kAlgorithms[juce::jlimit (0, 5, (int) algorithm)]);
-    // Length and colour of the tail.
-    const double decay = number ("decay", 2.5);
-    tags.add (decay < 1.2 ? "short" : (decay <= 3.5 ? "medium" : (decay <= 8.0 ? "long" : "huge")));
+    if (tail || flag ("onEarly", true))
+    {
+        if (algorithm.isString())
+            tags.add (algorithm.toString().toLowerCase());
+        else if (! algorithm.isVoid())
+            tags.add (kAlgorithms[juce::jlimit (0, 5, (int) algorithm)]);
+    }
+    const auto source = p["convSource"].toString().toLowerCase();
+    if (convolution)
+        for (const char* kind : { "room", "chamber", "hall", "cathedral", "plate", "spring" })
+            if (source.contains (kind))
+                tags.addIfNotAlreadyThere (kind);
+    // Length of the longest tail in use, colour.
+    double decay = tail ? number ("decay", 2.5) : 0.0;
+    if (convolution && source.contains ("spring"))
+        decay = std::max (decay, number ("sprDecay", 2.2));
+    if (convolution && source.contains ("physical plate"))
+        decay = std::max (decay, number ("plDecay", 3.5));
+    if (decay > 0.0)
+        tags.add (decay < 1.2 ? "short" : (decay <= 3.5 ? "medium" : (decay <= 8.0 ? "long" : "huge")));
     const double high = number ("highDecay", 0.55), cut = number ("wetHighCut", 20000.0);
     if (high >= 0.8 && cut >= 12000.0)
         tags.add ("bright");
@@ -130,17 +144,26 @@ juce::StringArray PresetManager::deriveTags (const juce::var& p, const PresetInf
         tags.add ("chorus");
     if (flag ("onFlanger"))
         tags.add ("flanger");
-    if (flag ("onConv"))
+    if (convolution)
         tags.add ("convolution");
     if (number ("shimAmount", 0.0) > 0.0)
         tags.add ("shimmer");
     if (flag ("gateOn"))
         tags.add ("gated");
+    if (flag ("vinOn"))
+        tags.add ("vintage");
     if (flag ("freeze"))
         tags.add ("freeze");
     if (flag ("dlyReverse"))
         tags.add ("reverse");
-    if (number ("modulation", 30.0) >= 60.0 || number ("motion", 0.0) >= 40.0)
+    bool matrix = false; // any slot of the modulation matrix in use
+    for (int s = 1; s <= 6; ++s)
+    {
+        const auto slot = "mod" + juce::String (s);
+        const auto from = p[juce::Identifier (slot + "Src")];
+        matrix = matrix || (! from.isVoid() && from.toString() != "Off" && from.toString() != "0" && number ((slot + "Amt").toRawUTF8(), 0.0) != 0.0);
+    }
+    if (matrix || (tail && (number ("modulation", 30.0) >= 60.0 || number ("motion", 0.0) >= 40.0)))
         tags.add ("modulated");
     // Sources it is meant for (from its own texts).
     const auto text = (info.intendedSource + " " + info.intendedResult + " " + info.description + " " + info.name).toLowerCase();

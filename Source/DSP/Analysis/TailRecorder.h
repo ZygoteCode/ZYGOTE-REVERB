@@ -79,6 +79,13 @@ public:
             finish();
     }
 
+    /** Audio thread, when the engine starts to rest: the tail has died away, a recording is complete. */
+    void endOfTail() noexcept
+    {
+        if (state.load (std::memory_order_acquire) == State::Recording)
+            finish();
+    }
+
     /** Any other thread (one reader): copies a finished recording and lets the next one start. */
     bool take (std::vector<std::vector<float>>& channels, double& sampleRate)
     {

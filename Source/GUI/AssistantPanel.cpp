@@ -43,7 +43,9 @@ AssistantPanel::~AssistantPanel()
 
 void AssistantPanel::timerCallback()
 {
-    if (! listening)
+    if (! isShowing())
+        stopTimer(); // the editor has gone: so may have the analyser feed
+    if (! listening || ! isShowing())
         return;
     tap.appendSince (reverb::SpectrumTap::Input, readPosition, recording);
     const double fs = sampleRate ? sampleRate() : 48000.0;
@@ -56,8 +58,13 @@ void AssistantPanel::finish()
 {
     stopTimer();
     listening = false;
+    analyse (recording);
+}
+
+void AssistantPanel::analyse (const std::vector<float>& mono)
+{
     const double fs = sampleRate ? sampleRate() : 48000.0;
-    profile = reverb::analyseSource (recording, fs);
+    profile = reverb::analyseSource (mono, fs);
     if (! profile.valid)
     {
         status = "Not enough signal (at least 1 s above -60 dBFS). Play the source and try again.";

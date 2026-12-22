@@ -9,11 +9,11 @@ namespace
 #if defined(ZYGOTE_SIMD_X64)
     constexpr VectorKernels kBaseline { &kernel::svfCascade<simd::Vec4Sse>, &kernel::complexMultiplyAdd<simd::FloatSse>,
                                          &kernel::butterflies<simd::FloatSse>, &kernel::fftFirstPass<simd::FloatSse>, &kernel::fftPass<simd::FloatSse>, &kernel::realSplit<simd::FloatSse>, &kernel::realMerge<simd::FloatSse>,
-                                         &kernel::addScaled<simd::Vec4Sse>, &kernel::dotProduct<simd::Vec4Sse>, "SSE2" };
+                                         &kernel::addScaled<simd::Vec4Sse>, &kernel::dotProduct<simd::Vec4Sse>, &kernel::tapPair<simd::FloatSse>, "SSE2" };
 #else
     constexpr VectorKernels kBaseline { &kernel::svfCascade<simd::Vec4Scalar>, &kernel::complexMultiplyAdd<simd::FloatScalar>,
                                          &kernel::butterflies<simd::FloatScalar>, &kernel::fftFirstPass<simd::FloatScalar>, &kernel::fftPass<simd::FloatScalar>, &kernel::realSplit<simd::FloatScalar>, &kernel::realMerge<simd::FloatScalar>,
-                                         &kernel::addScaled<simd::Vec4Scalar>, &kernel::dotProduct<simd::Vec4Scalar>, "scalar" };
+                                         &kernel::addScaled<simd::Vec4Scalar>, &kernel::dotProduct<simd::Vec4Scalar>, &kernel::tapPair<simd::FloatScalar>, "scalar" };
 #endif
 } // namespace
 

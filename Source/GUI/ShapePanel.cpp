@@ -53,6 +53,36 @@ reverb::DecaySlopes DecayShapeCanvas::readSlopes() const
     return d;
 }
 
+DecayShapeCanvas::GateView DecayShapeCanvas::readGate() const
+{
+    auto value = [this] (const char* id) {
+        const auto* v = state.getRawParameterValue (id);
+        return v != nullptr ? (double) v->load() : 0.0;
+    };
+    GateView g;
+    g.on = value ("gateOn") >= 0.5;
+    if (! g.on)
+        return {};
+    g.closesAt = 1.0e-3 * value ("gateHold");
+    g.release = std::max (1.0e-3, 1.0e-3 * value ("gateRelease"));
+    if (value ("gateKey") >= 0.5)
+    {
+        const double threshold = value ("gateThreshold");
+        double t = 0.0;
+        while (slopes.at (t) > threshold && t < 200.0)
+            t = 1.02 * t + 0.002;
+        g.closesAt += t;
+    }
+    return g;
+}
+
+double DecayShapeCanvas::GateView::db (double t) const noexcept
+{
+    if (! on || t <= closesAt)
+        return 0.0;
+    return 20.0 * std::log10 (1.0e-4 + (1.0 - 1.0e-4) * std::exp (-(t - closesAt) / release)); // (ReverbGate: down to -80 dB)
+}
+
 void DecayShapeCanvas::timerCallback()
 {
     const auto now = readSlopes();
@@ -62,6 +92,11 @@ void DecayShapeCanvas::timerCallback()
     if (! same)
     {
         slopes = now;
+        repaint();
+    }
+    if (const auto g = readGate(); ! (g == gate))
+    {
+        gate = g;
         repaint();
     }
     if (dragged < 0 && drawing.empty()) // the axis stays put under the mouse
@@ -315,16 +350,35 @@ void DecayShapeCanvas::paint (juce::Graphics& g)
             pixels.push_back ({ xFor (q.x), yFor (q.y) });
         stroke (pixels, colours::textMuted);
     }
-    juce::Path curve;
-    for (int i = 0; i <= 200; ++i)
+    auto curveOf = [&] (bool gated) {
+        juce::Path curve;
+        const int points = gated ? 800 : 200; // (the closing gate is steep)
+        for (int i = 0; i <= points; ++i)
+        {
+            const double t = axisS * i / points, db = slopes.at (t) + (gated ? gate.db (t) : 0.0);
+            i == 0 ? curve.startNewSubPath (xFor (t), yFor (db)) : curve.lineTo (xFor (t), yFor (db));
+            if (db < -kRangeDb)
+                break;
+        }
+        return curve;
+    };
+    if (gate.on)
     {
-        const double t = axisS * i / 200.0, db = slopes.at (t);
-        if (db < -kRangeDb)
-            break;
-        i == 0 ? curve.startNewSubPath (xFor (t), yFor (db)) : curve.lineTo (xFor (t), yFor (db));
+        g.setColour (colours::decayCurve.withAlpha (0.35f));
+        g.strokePath (curveOf (false), juce::PathStrokeType (1.4f));
+        if (gate.closesAt < axisS)
+        {
+            const float x = xFor (gate.closesAt);
+            const float dashes[] = { 3.0f, 3.0f };
+            g.setColour (colours::delay.withAlpha (0.7f));
+            g.drawDashedLine (juce::Line<float> (x, plot.getY(), x, plot.getBottom()), dashes, 2, 1.0f);
+            const bool fits = x + 90.0f < plot.getRight();
+            g.drawText ("GATE CLOSES", juce::Rectangle<float> (fits ? x + 4.0f : x - 94.0f, plot.getY() + 2.0f, 90.0f, 12.0f),
+                        fits ? juce::Justification::centredLeft : juce::Justification::centredRight);
+        }
     }
     g.setColour (colours::decayCurve);
-    g.strokePath (curve, juce::PathStrokeType (2.2f));
+    g.strokePath (curveOf (gate.on), juce::PathStrokeType (2.2f));
     const auto list = handles();
     for (int i = 0; i < (int) list.size(); ++i)
     {
@@ -353,11 +407,16 @@ ShapePanel::ShapePanel (juce::AudioProcessorValueTreeState& s)
       gateKey (s, "gateKey", "Key", parameterTooltip ("gateKey", "Gate Key")),
       gateThreshold (s, "gateThreshold", "Threshold", colours::delay, parameterTooltip ("gateThreshold", "Gate Threshold")),
       gateHold (s, "gateHold", "Hold", colours::delay, parameterTooltip ("gateHold", "Gate Hold")),
-      gateRelease (s, "gateRelease", "Release", colours::delay, parameterTooltip ("gateRelease", "Gate Release"))
+      gateRelease (s, "gateRelease", "Release", colours::delay, parameterTooltip ("gateRelease", "Gate Release")),
+      vintageOn (s, "vinOn", "VINTAGE", parameterTooltip ("vinOn", "Vintage Digital")),
+      vintageRate (s, "vinRate", "Clock", colours::early, parameterTooltip ("vinRate", "Converter Clock")),
+      vintageBits (s, "vinBits", "Bits", colours::early, parameterTooltip ("vinBits", "Converter Bits")),
+      vintageAlias (s, "vinAlias", "Aliasing", colours::early, parameterTooltip ("vinAlias", "Aliasing"))
 {
     for (auto* c : std::initializer_list<juce::Component*> { &canvas, &slopes, &decay, &slope2Time, &slope2Level, &slope3Time, &slope3Level,
                                                              &shimmer, &shimmerPitch, &shimmerTone, &gateOn, &gateKey, &gateThreshold,
-                                                             &gateHold, &gateRelease })
+                                                             &gateHold, &gateRelease, &vintageOn, &vintageRate, &vintageBits,
+                                                             &vintageAlias })
         addAndMakeVisible (c);
 }
 
@@ -373,7 +432,10 @@ void ShapePanel::paint (juce::Graphics& g)
     g.drawText ("SHIMMER", shimmerArea.withHeight (16), juce::Justification::centredLeft);
     g.setColour (colours::delay);
     g.drawText ("GATE", gateArea.withHeight (16), juce::Justification::centredLeft);
+    g.setColour (colours::early);
+    g.drawText ("VINTAGE DIGITAL", vintageArea.withHeight (16), juce::Justification::centredLeft);
     g.setColour (colours::panelEdge);
+    g.drawVerticalLine (vintageArea.getX() - 10, (float) vintageArea.getY(), (float) vintageArea.getBottom());
     g.drawVerticalLine (shimmerArea.getX() - 10, (float) shimmerArea.getY(), (float) shimmerArea.getBottom());
     g.drawVerticalLine (gateArea.getX() - 10, (float) gateArea.getY(), (float) gateArea.getBottom());
 }
@@ -381,11 +443,13 @@ void ShapePanel::paint (juce::Graphics& g)
 void ShapePanel::resized()
 {
     auto r = getLocalBounds().reduced (10, 8);
+    vintageArea = r.removeFromRight (160);
+    r.removeFromRight (20);
     gateArea = r.removeFromRight (190);
     r.removeFromRight (20);
-    shimmerArea = r.removeFromRight (150);
+    shimmerArea = r.removeFromRight (140);
     r.removeFromRight (20);
-    slopesArea = r.removeFromRight (330);
+    slopesArea = r.removeFromRight (300);
     r.removeFromRight (10);
     canvas.setBounds (r);
 
@@ -412,6 +476,13 @@ void ShapePanel::resized()
     place (gateThreshold, gArea.removeFromLeft (gw));
     place (gateHold, gArea.removeFromLeft (gw));
     place (gateRelease, gArea);
+
+    auto v = vintageArea.withTrimmedTop (18);
+    auto vTop = v.removeFromTop (v.getHeight() / 2);
+    vintageOn.setBounds (vTop.removeFromLeft (vTop.getWidth() / 2).withSizeKeepingCentre (80, 26));
+    place (vintageRate, vTop);
+    place (vintageBits, v.removeFromLeft (v.getWidth() / 2));
+    place (vintageAlias, v);
 }
 
 } // namespace zygote::ui

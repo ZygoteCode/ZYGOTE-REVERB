@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Character/VintageConverter.h"
 #include "DSP/Convolution/ConvolutionNode.h"
 #include "DSP/Delay/DelayEngine.h"
 #include "DSP/Filters/FadingBiquad.h"
@@ -96,6 +97,7 @@ struct EngineSettings
     SmartSettings smart;
     GateSettings gate;            // v0.5 gate on the wet bus (gated reverb)
     double bassMonoHz = 0.0;      // v0.5: the wet's side signal is cut below this (0: off)
+    VintageSettings vintage;      // v0.5: converters around the late tail and after the early reflections
 
     double preDelayS = 0.020;   // reverb pre-delay (early reflections and late tail)
     double lateOffsetS = 0.010; // the late tail starts this much after the early reflections
@@ -251,6 +253,7 @@ private:
     double bassMonoMix = 0.0;     // 0 .. 1, glides in 20 ms when switched
     SpectrumTap* spectrumTap = nullptr; // v0.5 live analyser feed (owned by the plug-in)
     double tapWet[2][kChunk] {};
+    VintageConverter vintageEarly, vintageIn, vintageOut; // v0.5: after the early reflections, around the late network
     GraphicEq toneEq;             // v0.5 tonal correction of the late network (LateSettings::toneCorrection)
     bool toneActive = false;
     void updateToneCorrection (bool wanted) noexcept;

@@ -44,5 +44,11 @@ int main()
     }
     std::printf ("\n%d parameters (%d fixed, %d routing sends, %d parametric EQ, %d graphic EQ).\n", numParameters(), (int) kNumFixed,
                  sends, eqs, geqs);
+    // The values of "Mod 1 Target" .. "Mod 6 Target": positions in this list (it only grows at its end).
+    const auto& targets = modulationTargets();
+    std::printf ("\n## Modulation targets\n\n%d targets, numbered from 0:\n\n", (int) targets.size());
+    for (std::size_t i = 0; i < targets.size(); ++i)
+        std::printf ("%s%d `%s`", i == 0 ? "" : (i % 8 == 0 ? ",\n" : ", "), (int) i, specs()[(std::size_t) targets[i]].id.c_str());
+    std::printf (".\n");
     return 0;
 }

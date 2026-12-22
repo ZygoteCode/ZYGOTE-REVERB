@@ -260,7 +260,7 @@ void ZygoteReverbEditor::showAssistant()
                     p->endChangeGesture();
                 }
         });
-    juce::CallOutBox::launchAsynchronously (std::move (panel), assistButton.getScreenBounds(), nullptr);
+    ui::showCallOut (std::move (panel), assistButton);
 }
 
 bool ZygoteReverbEditor::keyPressed (const juce::KeyPress& key)

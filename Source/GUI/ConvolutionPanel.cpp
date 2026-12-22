@@ -55,7 +55,11 @@ ConvolutionPanel::ConvolutionPanel (juce::AudioProcessorValueTreeState& s, Convo
     for (const char* id : kRoomKnobIds)
         addChildComponent (roomKnobs.add (new Knob (s, id, specName (id).replace ("Room ", ""), colours::diffusion, parameterTooltip (id, specName (id)))));
     for (const char* id : kRoomChoiceIds)
-        addChildComponent (roomChoices.add (new ChoiceBox (s, id, specName (id), parameterTooltip (id, specName (id)))));
+    {
+        auto* box = roomChoices.add (new ChoiceBox (s, id, specName (id).replace ("Room ", ""), parameterTooltip (id, specName (id))));
+        box->setLabelWidth (58);
+        addChildComponent (box);
+    }
 
     loadButton.setTooltip ("Loads a WAV / AIFF / FLAC impulse response (1 channel: mono, 2: stereo, 4: true stereo; up to 10 s). "
                            "Switches the convolution node on and, if it has no routes, connects input > CONV > output.");
@@ -186,7 +190,7 @@ void ConvolutionPanel::showBrowser()
             }
         },
         folder.getFullPathName());
-    juce::CallOutBox::launchAsynchronously (std::move (browser), browseButton.getScreenBounds(), nullptr);
+    showCallOut (std::move (browser), browseButton);
 }
 
 void ConvolutionPanel::chooseFile()
@@ -250,21 +254,17 @@ void ConvolutionPanel::resized()
     {
         // The controls of the generated source in use (spring, plate or room) under the IR display.
         auto row = r.removeFromBottom (juce::jmin (96, r.getHeight() / 2));
-        juce::Array<juce::Component*> items;
-        for (auto* k : generatedShown == 1 ? springKnobs : (generatedShown == 2 ? plateKnobs : roomKnobs))
-            items.add (k);
         if (generatedShown == 3)
-            for (auto* c : roomChoices)
-                items.add (c);
-        const int w = row.getWidth() / juce::jmax (1, items.size());
-        for (auto* c : items)
         {
-            auto cell = row.removeFromLeft (w);
-            if (dynamic_cast<ChoiceBox*> (c) != nullptr)
-                c->setBounds (cell.withSizeKeepingCentre (w - 6, 48));
-            else
-                c->setBounds (cell.withSizeKeepingCentre (juce::jmin (w - 6, 92), row.getHeight()));
+            auto materials = row.removeFromRight (190).withSizeKeepingCentre (190, juce::jmin (row.getHeight(), 90));
+            const int h = materials.getHeight() / juce::jmax (1, roomChoices.size());
+            for (auto* c : roomChoices)
+                c->setBounds (materials.removeFromTop (h).reduced (0, 2));
         }
+        const auto& items = generatedShown == 1 ? springKnobs : (generatedShown == 2 ? plateKnobs : roomKnobs);
+        const int w = row.getWidth() / juce::jmax (1, items.size());
+        for (auto* k : items)
+            k->setBounds (row.removeFromLeft (w).withSizeKeepingCentre (juce::jmin (w - 4, 92), row.getHeight()));
     }
     display.setBounds (r);
 }

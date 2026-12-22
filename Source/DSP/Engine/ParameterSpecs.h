@@ -293,7 +293,12 @@ struct Spec
     X (rdWalls,        "rdWalls",        "Walls",            Choice,   0.0f,   9.0f,    2.0f,   0.0f, "",    "Convolution") \
     X (rdFloor,        "rdFloor",        "Floor",            Choice,   0.0f,   9.0f,    3.0f,   0.0f, "",    "Convolution") \
     X (rdCeiling,      "rdCeiling",      "Ceiling",          Choice,   0.0f,   9.0f,    2.0f,   0.0f, "",    "Convolution") \
-    X (rdDistance,     "rdDistance",     "Room Distance",    Float,    0.0f, 100.0f,   40.0f,   0.0f, "%",   "Convolution")
+    X (rdDistance,     "rdDistance",     "Room Distance",    Float,    0.0f, 100.0f,   40.0f,   0.0f, "%",   "Convolution") \
+    /* v0.5: vintage digital character - the converters of an early digital reverb around the reverb nodes */ \
+    X (vinOn,          "vinOn",          "Vintage Digital",  Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Shape") \
+    X (vinRate,        "vinRate",        "Converter Clock",  Float, 4000.0f, 40000.0f, 24000.0f, 16000.0f, "Hz", "Shape") \
+    X (vinBits,        "vinBits",        "Converter Bits",   Int,      6.0f,  16.0f,   12.0f,   0.0f, "bit", "Shape") \
+    X (vinAlias,       "vinAlias",       "Aliasing",         Float,    0.0f, 100.0f,   25.0f,   0.0f, "%",   "Shape")
 // clang-format on
 
 enum Index : int

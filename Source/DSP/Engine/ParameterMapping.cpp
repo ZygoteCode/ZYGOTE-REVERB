@@ -148,6 +148,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.gate.releaseS = v[gateRelease] * 1.0e-3;
     e.gate.keyFromWet = choice (v, gateKey) == 1;
     e.bassMonoHz = on (v, bassMono) ? (double) v[bassMonoFreq] : 0.0;
+    e.vintage = { on (v, vinOn), v[vinRate], (int) std::lround (v[vinBits]), pct (v, vinAlias) };
 
     // Delay.
     auto& d = e.delay;

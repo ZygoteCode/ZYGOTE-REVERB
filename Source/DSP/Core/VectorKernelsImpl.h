@@ -310,4 +310,32 @@ double dotProduct (const float* h, const float* x, int n) noexcept
     (a + b).store (s);
     return (s[0] + s[1]) + (s[2] + s[3]);
 }
+
+template <class F>
+void tapPair (const float* a, const float* b, float t, const float* x, const float* y, int n, float* out) noexcept
+{
+    // Always eight running sums, in as many registers as the version needs: the same samples everywhere.
+    constexpr int kLanes = 2 * F::kComplex, kGroups = 8 / kLanes;
+    const F share = F::set (t);
+    F sx[kGroups], sy[kGroups];
+    for (int g = 0; g < kGroups; ++g)
+        sx[g] = sy[g] = F::set (0.0f);
+    for (int k = 0; k < n; k += 8)
+        for (int g = 0; g < kGroups; ++g)
+        {
+            const int i = k + g * kLanes;
+            const F u = F::load (a + i);
+            const F w = u + (F::load (b + i) - u).scaled (share);
+            sx[g] = sx[g] + F::load (x + i).scaled (w);
+            sy[g] = sy[g] + F::load (y + i).scaled (w);
+        }
+    float p[8], q[8];
+    for (int g = 0; g < kGroups; ++g)
+    {
+        sx[g].store (p + g * kLanes);
+        sy[g].store (q + g * kLanes);
+    }
+    out[0] = ((p[0] + p[4]) + (p[1] + p[5])) + ((p[2] + p[6]) + (p[3] + p[7]));
+    out[1] = ((q[0] + q[4]) + (q[1] + q[5])) + ((q[2] + q[6]) + (q[3] + q[7]));
+}
 } // namespace zygote::reverb::kernel

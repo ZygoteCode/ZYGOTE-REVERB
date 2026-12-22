@@ -214,8 +214,44 @@ TEST_CASE ("Factory library: valid, uniquely named presets in every category", "
             REQUIRE (info.intendedResult.isNotEmpty());
             REQUIRE (info.limitations.isNotEmpty());
         }
-    REQUIRE (factory >= 280);
-    REQUIRE (categories.size() == 16);
+    REQUIRE (factory >= 330);
+    REQUIRE (categories.size() == 17);
+}
+
+TEST_CASE ("v0.5 preset tags follow what a preset uses; the search needs every word and every tag", "[presets]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    TempPresetRoot root;
+    ZygoteReverbProcessor p;
+    auto& manager = p.getPresetManager();
+    const auto& presets = manager.getPresets();
+    auto tagsOf = [&presets] (const char* name) { // (none: every check on them fails)
+        const auto it = std::find_if (presets.begin(), presets.end(), [name] (const auto& i) { return i.name == name; });
+        return it != presets.end() ? it->tags : juce::StringArray();
+    };
+    for (const auto& i : presets)
+    {
+        INFO (i.name);
+        CHECK (i.tags.size() > 0);
+    }
+    const auto springs = tagsOf ("Spring Tank Classic"), steel = tagsOf ("Studio Steel Plate"), early = tagsOf ("Early Digital Hall");
+    const auto reverse = tagsOf ("Reverse Eighths"), pulse = tagsOf ("Eighth-Note Pulse"), gated = tagsOf ("Gated Arena Snare");
+    CHECK ((springs.contains ("spring") && springs.contains ("convolution") && springs.contains ("guitar") && ! springs.contains ("hall")));
+    CHECK ((steel.contains ("plate") && steel.contains ("convolution") && steel.contains ("medium")));
+    CHECK ((early.contains ("hall") && early.contains ("vintage")));
+    CHECK ((reverse.contains ("delay") && reverse.contains ("reverse") && ! reverse.contains ("hall") && ! reverse.contains ("medium")));
+    CHECK (pulse.contains ("modulated"));
+    CHECK ((gated.contains ("gated") && gated.contains ("drums")));
+    // Every word of the query (name, category, texts or tags) and every tag asked for.
+    const auto found = manager.search ("steel PLATE", {});
+    REQUIRE (found.size() >= 5);
+    REQUIRE (found.size() < presets.size() / 4);
+    for (int i : manager.search ("vocal", { "vintage" }))
+        CHECK (presets[(std::size_t) i].tags.contains ("vintage"));
+    CHECK_FALSE (manager.search ("vocal", { "vintage" }).empty());
+    CHECK (manager.search ("xyzzy", {}).empty());
+    CHECK (manager.search ("", {}).size() == presets.size());
+    CHECK (manager.allTags().contains ("vintage"));
 }
 
 TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing", "[presets][regression]")
@@ -246,7 +282,7 @@ TEST_CASE ("Every factory preset renders finite, bounded audio with a stable rou
         REQUIRE (peak < 3.99f); // the output protection ceiling is never reached
         const int status = p.getMeters().stabilityStatus.load();
         if (declaredUnstable.count (name) == 0)
-            REQUIRE (status != 2); // acyclic or guaranteed stable by the small-gain bound
+            CHECK (status != 2); // acyclic or guaranteed stable by the small-gain bound (CHECK: names every one that is not)
         ++checked;
     }
     REQUIRE (checked >= 200);
@@ -720,6 +756,137 @@ TEST_CASE ("v0.5 the engine rests on silence once the tail has died away and wak
     REQUIRE (p.getMeters().paused.load() == 0);
 }
 
+TEST_CASE ("v0.5 rest with untouched controls; MIDI and new settings count while the engine rests", "[plugin][silence][midi]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    setPlain (p, "decay", 0.5f);
+    setPlain (p, "midiFreeze", 1.0f); // hold
+    p.prepareToPlay (48000.0, 480);   // nothing is touched from here on
+    bool finite = true;
+    (void) renderBurst (p, 0.5, finite);
+    juce::AudioBuffer<float> buffer (2, 480);
+    auto silence = [&] (int blocks, const juce::MidiBuffer& events) {
+        for (int b = 0; b < blocks; ++b)
+        {
+            buffer.clear();
+            auto midi = b == 0 ? events : juce::MidiBuffer();
+            p.processBlock (buffer, midi);
+        }
+        return p.getMeters().paused.load() != 0;
+    };
+    REQUIRE (silence (500, {}));
+    // A changed control wakes the engine until it has settled; then it rests again.
+    setPlain (p, "width", 60.0f);
+    REQUIRE_FALSE (silence (1, {}));
+    REQUIRE (silence (30, {}));
+    // Notes that arrive while it rests count: one that is held freezes (no rest), its end releases.
+    juce::MidiBuffer on, off;
+    on.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+    off.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+    REQUIRE_FALSE (silence (300, on));
+    REQUIRE (p.isMidiFreezing());
+    REQUIRE (silence (500, off));
+    REQUIRE_FALSE (p.isMidiFreezing());
+    // The same while bypassed.
+    (void) silence (1, on);
+    setPlain (p, "bypass", 1.0f);
+    (void) silence (20, {});
+    (void) silence (1, off);
+    REQUIRE_FALSE (p.isMidiFreezing());
+    setPlain (p, "bypass", 0.0f);
+    REQUIRE (silence (500, {}));
+}
+
+TEST_CASE ("v0.5 a block longer than the host announced is processed in pieces", "[plugin][realtime]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor a, b;
+    a.prepareToPlay (48000.0, 480);
+    b.prepareToPlay (48000.0, 100);
+    juce::Random rng (3);
+    juce::MidiBuffer midi;
+    for (int k = 0; k < 40; ++k)
+    {
+        juce::AudioBuffer<float> x (2, 480);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 480; ++i)
+                x.setSample (c, i, k < 10 ? 0.4f * (rng.nextFloat() - 0.5f) : 0.0f);
+        juce::AudioBuffer<float> y (x);
+        a.processBlock (x, midi);
+        b.processBlock (y, midi);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 480; ++i)
+                if (x.getSample (c, i) != y.getSample (c, i))
+                    FAIL ("block " << k << " channel " << c << " sample " << i);
+    }
+}
+
+TEST_CASE ("v0.5 surround: sidechain, tail recorder, bypass and rest work as in stereo", "[plugin][multichannel][silence]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    juce::AudioProcessor::BusesLayout layout;
+    layout.inputBuses.add (juce::AudioChannelSet::create5point1());
+    layout.inputBuses.add (juce::AudioChannelSet::stereo());
+    layout.outputBuses.add (juce::AudioChannelSet::create5point1());
+    REQUIRE (p.setBusesLayout (layout));
+    setPlain (p, "decay", 0.6f);
+    setPlain (p, "dry", -60.0f); // the wet alone
+    setPlain (p, "duckRange", 24.0f);
+    setPlain (p, "duckThresh", -40.0f);
+    setPlain (p, "duckSource", 1.0f); // sidechain
+    setPlain (p, "duckTarget", 0.0f); // whole wet bus
+    p.getTailRecorder().setEnabled (true);
+    p.prepareToPlay (48000.0, 480);
+    const int channels = std::max (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels());
+    REQUIRE (channels == 8);
+    juce::AudioBuffer<float> buffer (channels, 480);
+    juce::MidiBuffer midi;
+    juce::Random rng (8);
+    auto run = [&] (int blocks, float input, float key) {
+        double energy = 0.0;
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int c = 0; c < channels; ++c)
+                for (int i = 0; i < 480; ++i)
+                    buffer.setSample (c, i, (c < 6 ? input : key) * (rng.nextFloat() - 0.5f));
+            p.processBlock (buffer, midi);
+            for (int c = 0; c < 6; ++c)
+                energy += std::pow ((double) buffer.getRMSLevel (c, 0, 480), 2.0);
+        }
+        return 10.0 * std::log10 (energy / blocks + 1.0e-30);
+    };
+    (void) run (60, 0.2f, 0.0f);
+    const double open = run (60, 0.2f, 0.0f);
+    (void) run (60, 0.2f, 0.8f);
+    const double ducked = run (60, 0.2f, 0.8f);
+    INFO ("wet " << open << " dB, with the key " << ducked << " dB");
+    REQUIRE (p.getMeters().sidechainConnected.load() == 1);
+    REQUIRE (ducked < open - 10.0);
+    // A key that sounds keeps the engine running; without it the engine rests, every speaker silent.
+    (void) run (400, 0.0f, 0.8f);
+    REQUIRE (p.getMeters().paused.load() == 0);
+    (void) run (400, 0.0f, 0.0f);
+    REQUIRE (p.getMeters().paused.load() == 1);
+    for (int c = 0; c < 6; ++c)
+        REQUIRE (buffer.getMagnitude (c, 0, 480) == 0.0f);
+    // The tail that rings out is recorded, and complete when the rest begins.
+    (void) run (60, 0.5f, 0.0f);
+    (void) run (400, 0.0f, 0.0f);
+    REQUIRE (p.getMeters().paused.load() == 1);
+    std::vector<std::vector<float>> recorded;
+    double rate = 0.0;
+    REQUIRE (p.getTailRecorder().take (recorded, rate));
+    REQUIRE (recorded[0].size() > 28000);
+    // Bypassed while a tail rings: afterwards nothing of it is left.
+    (void) run (20, 0.5f, 0.0f);
+    setPlain (p, "bypass", 1.0f);
+    (void) run (30, 0.0f, 0.0f);
+    setPlain (p, "bypass", 0.0f);
+    REQUIRE (run (20, 0.0f, 0.0f) < -200.0);
+}
+
 TEST_CASE ("v0.5 modulation matrix: a slot moves its target in the engine, the control stays", "[plugin][modulation]")
 {
     juce::ScopedJuceInitialiser_GUI juce;
@@ -751,6 +918,48 @@ TEST_CASE ("v0.5 modulation matrix: a slot moves its target in the engine, the c
     REQUIRE (hi > 0.3f);  // the LFO swings the slot through most of +-50 %
     REQUIRE (lo < -0.3f);
     REQUIRE (std::abs (getPlain (p, "wet") - (-6.0f)) < 0.01f); // the control itself is untouched
+}
+
+TEST_CASE ("v0.5 modulation matrix: an LFO drives the A/B morph", "[plugin][modulation][undo]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    const auto& targets = zygote::reverb::params::modulationTargets();
+    const int morph = (int) (std::find (targets.begin(), targets.end(), (int) zygote::reverb::params::abMorph) - targets.begin());
+    REQUIRE (morph < (int) targets.size());
+    setPlain (p, "dry", -60.0f);
+    setPlain (p, "wet", 0.0f);
+    setPlain (p, "lfo1Shape", 4.0f); // square: half the time all the way to B
+    setPlain (p, "lfo1Rate", 1.0f);
+    setPlain (p, "mod1Src", 1.0f);
+    setPlain (p, "mod1Dst", (float) morph);
+    setPlain (p, "mod1Amt", 100.0f);
+    auto& history = p.getEditHistory();
+    history.copyToOtherSlot();
+    history.selectSlot (1);
+    setPlain (p, "wet", -60.0f); // B is silent
+    history.selectSlot (0);
+    p.refreshMorphTarget();
+    p.prepareToPlay (48000.0, 480);
+    juce::AudioBuffer<float> buffer (2, 480);
+    juce::MidiBuffer midi;
+    juce::Random rng (4);
+    float loudest = 0.0f, softest = 1.0f;
+    for (int b = 0; b < 400; ++b)
+    {
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 480; ++i)
+                buffer.setSample (c, i, 0.4f * (rng.nextFloat() - 0.5f));
+        p.processBlock (buffer, midi);
+        if (b >= 100)
+        {
+            loudest = std::max (loudest, buffer.getRMSLevel (0, 0, 480));
+            softest = std::min (softest, buffer.getRMSLevel (0, 0, 480));
+        }
+    }
+    INFO ("loudest " << loudest << ", softest " << softest);
+    REQUIRE (loudest > 0.01f);
+    REQUIRE (softest < 0.001f * loudest);
 }
 
 TEST_CASE ("v0.5 immersive layout 7.1.4: dry stays per speaker, the tail reaches every speaker decorrelated", "[plugin][multichannel]")

@@ -66,6 +66,13 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "gateOn", "Gate on the reverb (the gated-reverb sound): the wet stays open while the key is above the threshold and "
                     "for the hold time after, then closes in the release time." },
         { "gateThreshold", "Key level that opens the gate." },
+        { "vinOn", "The converters of an early digital reverb around the early reflections and the tail: a slow clock, few bits, fold-over. Off: the reverb is untouched." },
+        { "vinRate", "Clock of the converters: the reverb's bandwidth is a little under half of it. Modulate it for a drifting clock." },
+        { "vinBits", "Resolution of the gain-ranging converters: fewer bits, more grain, always in proportion to the level of the tail." },
+        { "vinAlias", "0 %: the filters stop before half the clock. Up: they let more through, which folds over on the way in and leaves images on the way out." },
+        { "bassMono", "Folds the wet signal to mono below the frequency on the right (24 dB/oct, phase-coherent split): a solid low end on "
+                      "vinyl, club systems and mono playback. The dry signal is untouched." },
+        { "bassMonoFreq", "Below this frequency the wet signal is mono." },
         { "gateHold", "How long the gate stays open after the key falls below the threshold." },
         { "gateRelease", "How fast the gate closes after the hold." },
         { "gateKey", "What opens the gate: the input (each hit opens it, the classic sound) or the wet signal itself." },
@@ -144,7 +151,8 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "protection", "Output protection above +6 dBFS (clipping prevention). Idle in normal use." },
         { "width", "Mid/Side width of the wet signal (0 % mono, 200 % extra wide)." },
         { "convSource", "Impulse response of the convolution node: your file, one of the built-in synthetic IRs (velvet noise, generated here; no "
-                        "third-party recordings) or the Spring Tank (computed from the physics of a helical wire)." },
+                        "third-party recordings), or one computed from physics: Spring Tank (a helical wire), Physical Plate (a steel plate, mode by "
+                        "mode), Room Designer (a room from its shape and materials)." },
         { "convOrder", "Channel order of 4-channel (true-stereo) files: source left to mic left/right, then source right; or per microphone." },
         { "convReverse", "Plays the impulse response backwards (reverse-reverb swell). Rebuilds the IR." },
         { "convLevel", "Output level of the convolution node. IRs are normalised to unit energy, so 0 dB keeps a noise-like input at about the same loudness." },

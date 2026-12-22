@@ -121,10 +121,13 @@ private:
     juce::AudioProcessorEditor* createEditor() override;
     void publishMeters() noexcept;
     void handleMidi (const juce::MidiBuffer& midi) noexcept;
-    bool restOnSilence (juce::AudioBuffer<float>& buffer, float loudestInput) noexcept;
+    void mapSettings (double tempo) noexcept;
+    void updateRestTime() noexcept;
+    bool restOnSilence (juce::AudioBuffer<float>& buffer, int channels, bool sounding, bool changed) noexcept;
+    void raisePeaks (std::atomic<float>* meter, const juce::AudioBuffer<float>& buffer, int channels) noexcept;
     // v0.5 surround and immersive layouts (up to 9.1.6)
     void configureChannels();
-    void processMultichannel (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) noexcept;
+    void renderSurround (juce::AudioBuffer<float>& buffer, const float* sidechainL, const float* sidechainR, float loudestInput) noexcept;
     void applyMorph (std::array<float, kMaxParameters>& values) noexcept;
     void applyModulation (std::array<float, kMaxParameters>& values, int samples, float inputPeak) noexcept;
 
@@ -145,7 +148,8 @@ private:
     TailAnalyzer tailAnalyzer;                       // worker joined on destruction
 
     // Soft bypass (20 ms crossfade) with a pre-allocated dry copy.
-    juce::AudioBuffer<float> dryCopy;
+    int maxBlock = 1; // longest block the buffers hold
+    juce::AudioBuffer<float> dryCopy;       // every channel of the main bus
     juce::AudioBuffer<float> sidechainCopy; // read before the mono-input copy can overwrite it
     double bypassMix = 0.0, bypassStep = 0.0;
     bool engineIdle = false;
@@ -175,16 +179,19 @@ private:
     };
     std::vector<ChannelRole> roles;
     std::vector<std::unique_ptr<AllpassDiffuser>> decorrelators;
-    juce::AudioBuffer<float> downmix, dryMulti;
+    int cleanDecorrelators = 0; // how many are clear since the bypass (one per block)
+    juce::AudioBuffer<float> downmix;
     juce::SmoothedValue<float> multiDry, wetLevel[3]; // dry x output gain; centre / surround / height wet
     // v0.5 modulation matrix
     ModSources modSources;
     double hostPpq = -1.0; // beat position while the host plays (-1: unknown or stopped)
     std::array<std::atomic<float>, params::kModSlots> modShown {};
     std::array<std::atomic<float>, 3> sourceShown {};
-    // v0.5 pause on silence: samples of silent input and of silent output so far, and the tail time
-    // after which the engine may rest (from the settings mapped last).
-    double silentInput = 0.0, silentOutput = 0.0, restAfterS = 1.0e9;
+    // v0.5 pause on silence: samples of silent input and of silent output so far, the time after
+    // which the engine may rest, the same for the settings mapped last, and the controls (before
+    // modulation) of the last block.
+    double silentInput = 0.0, silentOutput = 0.0, restAfterS = 1.0e9, tailNowS = 1.0e9;
+    std::array<float, kMaxParameters> settledValues {};
     std::atomic<float> midiMorph { -1.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteReverbProcessor)

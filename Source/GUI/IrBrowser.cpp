@@ -53,13 +53,15 @@ std::vector<IrEntry> collectImpulseResponses (const juce::File& folder)
             if (r.trueStereo)
                 e.tags.add ("true stereo");
         }
-        else // the Spring Tank (made from its physics, length set by its own controls)
+        else // computed from physics (spring, plate, room): the length follows their own controls
         {
-            e.lengthS = 3.0;
-            e.tags.addArray ({ "built-in", "spring", "vintage" });
+            e.tags.addArray ({ "built-in", "modelled" });
+            if (i == reverb::springSource() || i == reverb::plateSource())
+                e.tags.add ("vintage");
         }
         addNameWords (e.tags, e.name);
-        e.tags.addIfNotAlreadyThere (lengthClass (e.lengthS));
+        if (e.lengthS > 0.0)
+            e.tags.addIfNotAlreadyThere (lengthClass (e.lengthS));
         out.push_back (std::move (e));
     }
     if (folder.isDirectory())
@@ -198,7 +200,7 @@ void IrBrowser::paintListBoxItem (int row, juce::Graphics& g, int width, int hei
     g.setFont (font (13.0f, true));
     g.drawText (e.name, 8, 2, width - 16, 15, juce::Justification::centredLeft);
     juce::String info;
-    info << juce::String (e.lengthS, 2) << " s";
+    info << (e.lengthS > 0.0 ? juce::String (e.lengthS, 2) + " s" : juce::String ("length set by its controls"));
     if (e.decayS > 0.0)
         info << "  -  T60 " << juce::String (e.decayS, 2) << " s";
     info << "  -  " << (e.channels >= 4 ? juce::String ("true stereo") : juce::String (e.channels) + " ch") << "  -  " << e.tags.joinIntoString (", ");

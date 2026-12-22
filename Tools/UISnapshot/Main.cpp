@@ -8,20 +8,60 @@
 // e.g. eqOutOn=1 eqOutB3On=1 eqOutB3Gain=6. Positional arguments may be given as -1 to skip.
 // eqPage=N (not a parameter) opens page N of the EQ panel (0..10, EqPanel::PageIndex); analyse=1
 // runs the tail analysis of the setting first (EQ panel, TAIL page); uiScale=S sizes the editor
-// (0.7 .. 2, relative to 1200 x 800).
+// (0.7 .. 2, relative to 1200 x 800); callOut=N opens a call-out: 1 preset search, 2 IR browser
+// (CONVOLUTION panel), 3 assistant with what it says about a synthetic drum loop.
 
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PluginProcessor.h"
-#include "GUI/PresetBrowser.h"
-#include "GUI/IrBrowser.h"
+#include "GUI/AssistantPanel.h"
 
 #include "DSP/Routing/InteractionMatrix.h"
 
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <type_traits>
 #include <utility>
 #include <vector>
+
+namespace
+{
+    /** The first component of a kind (and, for buttons, with a text) under a component. */
+    template <typename T>
+    T* findChild (juce::Component& parent, const juce::String& text = {})
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (auto* found = dynamic_cast<T*> (child))
+            {
+                if constexpr (std::is_same_v<T, juce::TextButton>)
+                {
+                    if (found->getButtonText() == text)
+                        return found;
+                }
+                else
+                    return found;
+            }
+            if (auto* found = findChild<T> (*child, text))
+                return found;
+        }
+        return nullptr;
+    }
+
+    std::vector<float> drumLoop (double fs)
+    {
+        std::vector<float> out ((std::size_t) (8.0 * fs));
+        juce::Random rng (3);
+        for (std::size_t i = 0; i < out.size(); ++i)
+        {
+            const double t = std::fmod ((double) i / fs, 0.25);
+            const bool snare = (int) ((double) i / fs / 0.25) % 2 == 1;
+            const double env = std::exp (-t * (snare ? 28.0 : 18.0));
+            out[i] = (float) (env * (snare ? 0.35 * (rng.nextFloat() * 2.0f - 1.0f) : 0.6 * std::sin (2.0 * juce::MathConstants<double>::pi * 62.0 * t)));
+        }
+        return out;
+    }
+} // namespace
 
 int main (int argc, char** argv)
 {
@@ -74,7 +114,7 @@ int main (int argc, char** argv)
         set ("convSource", (float) convSource);
     int eqPage = -1;
     bool analyse = false;
-    int browserTags = -1, irSort = -1;
+    int callOut = 0;
     for (const auto& [id, value] : overrides)
     {
         if (id == "eqPage")
@@ -92,14 +132,9 @@ int main (int argc, char** argv)
             processor.setUiScale (value);
             continue;
         }
-        if (id == "browser") // v0.5: renders the preset search instead of the editor (value: tag buttons pressed)
+        if (id == "callOut")
         {
-            browserTags = (int) value;
-            continue;
-        }
-        if (id == "irBrowser") // v0.5: renders the IR browser (value: sort 1 name, 2 length, 3 decay)
-        {
-            irSort = (int) value;
+            callOut = (int) value;
             continue;
         }
         if (state.getParameter (id) == nullptr)
@@ -116,41 +151,6 @@ int main (int argc, char** argv)
     processor.prepareToPlay (fs, block);
     processor.getConvolutionManager().waitUntilIdle (30000); // IR built before the first block
 
-    if (irSort >= 1)
-    {
-        const auto folder = zygote::presets::PresetManager::getRootDirectory().getChildFile ("IRs");
-        zygote::ui::IrBrowser browser (zygote::ui::collectImpulseResponses (folder), {}, folder.getFullPathName());
-        for (auto* child : browser.getChildren())
-            if (auto* box = dynamic_cast<juce::ComboBox*> (child))
-                box->setSelectedId (irSort);
-        const auto image = browser.createComponentSnapshot (browser.getLocalBounds(), true, 1.0f);
-        juce::FileOutputStream stream (out);
-        stream.setPosition (0);
-        stream.truncate();
-        juce::PNGImageFormat png;
-        png.writeImageToStream (image, stream);
-        std::printf ("wrote %s (IR browser)\n", out.getFullPathName().toRawUTF8());
-        return 0;
-    }
-    if (browserTags >= 0)
-    {
-        zygote::ui::PresetBrowser browser (processor.getPresetManager(), [] (int) {});
-        int pressed = 0;
-        for (auto* child : browser.getChildren())
-            if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && pressed < browserTags)
-            {
-                b->triggerClick();
-                ++pressed;
-            }
-        const auto image = browser.createComponentSnapshot (browser.getLocalBounds(), true, 1.0f);
-        juce::FileOutputStream stream (out);
-        stream.setPosition (0);
-        stream.truncate();
-        juce::PNGImageFormat png;
-        png.writeImageToStream (image, stream);
-        std::printf ("wrote %s (preset search)\n", out.getFullPathName().toRawUTF8());
-        return 0;
-    }
     std::unique_ptr<juce::AudioProcessorEditor> base (processor.createEditorAndMakeActive());
     auto* editor = dynamic_cast<zygote::reverb::plugin::ZygoteReverbEditor*> (base.get());
     if (editor == nullptr)
@@ -193,6 +193,16 @@ int main (int argc, char** argv)
                          r.t60s, r.neighbourT60s, r.persistence, r.confidence);
     }
     editor->refreshNow();
+    if (callOut > 0)
+    {
+        const char* const buttons[] = { "FIND", "BROWSE", "ASSIST" };
+        auto* button = findChild<juce::TextButton> (*editor, buttons[juce::jlimit (1, 3, callOut) - 1]);
+        if (button == nullptr || ! button->onClick)
+            return 1;
+        button->onClick();
+        if (auto* assistant = findChild<zygote::ui::AssistantPanel> (*editor))
+            assistant->analyse (drumLoop (fs));
+    }
 
     const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
     out.deleteFile();

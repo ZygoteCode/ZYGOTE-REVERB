@@ -102,11 +102,41 @@ ChoiceBox::ChoiceBox (juce::AudioProcessorValueTreeState& state, const char* par
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, parameterId, box);
 }
 
+void ChoiceBox::setLabelWidth (int width)
+{
+    labelWidth = width;
+    label.setJustificationType (width > 0 ? juce::Justification::centredRight : juce::Justification::centred);
+    resized();
+}
+
 void ChoiceBox::resized()
 {
     auto r = getLocalBounds();
+    if (labelWidth > 0)
+    {
+        label.setBounds (r.removeFromLeft (labelWidth));
+        box.setBounds (r.withSizeKeepingCentre (r.getWidth(), juce::jmin (r.getHeight(), 26)));
+        return;
+    }
     label.setBounds (r.removeFromTop (juce::jlimit (14, 20, r.getHeight() / 3)));
     box.setBounds (r.withSizeKeepingCentre (r.getWidth(), juce::jmin (r.getHeight(), 26)));
+}
+
+//==================================================================================================
+void showCallOut (std::unique_ptr<juce::Component> content, juce::Component& anchor)
+{
+    auto* editor = anchor.findParentComponentOfClass<juce::AudioProcessorEditor>();
+    if (editor == nullptr)
+        return;
+    auto* child = &anchor;
+    while (child->getParentComponent() != editor)
+        child = child->getParentComponent();
+    // The editor's children are laid out at its base size and scaled by one transform; so is the call-out.
+    const auto scaling = child->getTransform();
+    const auto area = child->getLocalArea (&anchor, anchor.getLocalBounds()) + child->getPosition();
+    auto& box = juce::CallOutBox::launchAsynchronously (std::move (content), area, editor);
+    box.setTransform (scaling);
+    box.updatePosition (area, editor->getLocalBounds().toFloat().transformedBy (scaling.inverted()).toNearestInt());
 }
 
 } // namespace zygote::ui

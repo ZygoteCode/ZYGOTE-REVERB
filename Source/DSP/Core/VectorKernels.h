@@ -42,6 +42,9 @@ struct VectorKernels
     void (*addScaled) (double* y, const double* x, double gain, int n) noexcept;
     /** sum_k h[k] x[k], accumulated in double precision (n a multiple of 8). */
     double (*dotProduct) (const float* h, const float* x, int n) noexcept;
+    /** Two signals through one set of taps w = a + t (b - a): out[0] = sum_k w[k] x[k], out[1] =
+        sum_k w[k] y[k] (n a multiple of 8, single precision). */
+    void (*tapPair) (const float* a, const float* b, float t, const float* x, const float* y, int n, float* out) noexcept;
     const char* name;
 };
 

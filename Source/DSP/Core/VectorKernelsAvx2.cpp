@@ -7,7 +7,7 @@ const VectorKernels* vectorKernelsAvx2Unit() noexcept
 {
     static constexpr VectorKernels k { &kernel::svfCascade<simd::Vec4Avx>, &kernel::complexMultiplyAdd<simd::FloatAvx>,
                                          &kernel::butterflies<simd::FloatAvx>, &kernel::fftFirstPass<simd::FloatAvx>, &kernel::fftPass<simd::FloatAvx>, &kernel::realSplit<simd::FloatAvx>, &kernel::realMerge<simd::FloatAvx>,
-                                         &kernel::addScaled<simd::Vec4Avx>, &kernel::dotProduct<simd::Vec4Avx>, "AVX2" };
+                                         &kernel::addScaled<simd::Vec4Avx>, &kernel::dotProduct<simd::Vec4Avx>, &kernel::tapPair<simd::FloatAvx>, "AVX2" };
     return &k;
 }
 } // namespace zygote::reverb::detail

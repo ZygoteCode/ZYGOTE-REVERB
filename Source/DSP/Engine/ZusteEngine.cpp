@@ -44,6 +44,9 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     geqInput.prepare (fs);
     toneEq.prepare (fs);
     gate.prepare (fs);
+    vintageEarly.prepare (fs, VintageConverter::Place::Output);
+    vintageIn.prepare (fs, VintageConverter::Place::Input);
+    vintageOut.prepare (fs, VintageConverter::Place::Output);
     geqOutput.prepare (fs);
     smart.prepare (fs);
 
@@ -73,12 +76,15 @@ void ZusteEngine::resetNode (int node, bool clearMemory) noexcept
     {
         case Node::EarlyReflections:
             early.reset();
+            vintageEarly.reset();
             eqEarly.reset();
             for (auto& d : preEarly)
                 d.reset (clearMemory);
             break;
         case Node::LateTail:
             fdn.reset (clearMemory);
+            vintageIn.reset();
+            vintageOut.reset();
             eqLate.reset();
             for (int c = 0; c < 2; ++c)
             {
@@ -301,13 +307,13 @@ void ZusteEngine::updateGainBounds() noexcept
 {
     auto& g = telemetry.nodeGainBounds;
     const auto& s = current;
-    g[(std::size_t) Node::EarlyReflections] = earlyPatternGain * dbToAmplitude (s.earlyLevelDb) * eqEarly.maxGain();
+    g[(std::size_t) Node::EarlyReflections] = earlyPatternGain * dbToAmplitude (s.earlyLevelDb) * eqEarly.maxGain() * vintageEarly.gainBound();
     // ||D(z) A|| <= max_i |H_i| for an orthogonal A: the bound is set by the line that loses least
     // per pass, i.e. the shortest line at the longest band decay (conservative, never optimistic).
     const bool held = s.late.freeze && s.late.freezeMode != FreezeMode::KillInput;
     const double loop = held ? 1.0 - 1.0 / kFrozenGainBound : fdn.maxLoopGain();
     g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) * fdn.outputNorm() / std::max (1.0 - loop, 1.0 / kFrozenGainBound) * eqLate.maxGain()
-                                      * (toneActive ? toneEq.maxGain() : 1.0);
+                                      * (toneActive ? toneEq.maxGain() : 1.0) * vintageIn.gainBound() * vintageOut.gainBound();
 
     double taps = 0.0;
     if (s.delay.mode == DelayMode::MultiTap)
@@ -388,6 +394,8 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     geqOutput.setSettings (s.geqOutput);
     smart.setSettings (s.smart);
     gate.setSettings (s.gate);
+    for (VintageConverter* v : { &vintageEarly, &vintageIn, &vintageOut })
+        v->setSettings (s.vintage);
     if (s.bassMonoHz > 0.0 && s.bassMonoHz != bassMonoNow)
     {
         // Linkwitz-Riley 4th order: two Butterworth sections at the same frequency.
@@ -419,8 +427,10 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     widthSmoothed.setTarget (std::clamp (s.width, 0.0, 2.0));
     earlyLevel.setTarget (dbToAmplitude (s.earlyLevelDb));
     lateLevel.setTarget (dbToAmplitude (s.lateLevelDb));
-    preEarlySamples.setTarget (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) * fs);
-    preLateSamples.setTarget ((std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) + std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS)) * fs);
+    // (the delay of the vintage converters is taken off the pre-delay, as far as there is one)
+    preEarlySamples.setTarget (std::max (0.0, std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) * fs - vintageEarly.latencySamples()));
+    preLateSamples.setTarget (std::max (0.0, (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) + std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS)) * fs
+                                                 - vintageIn.latencySamples() - vintageOut.latencySamples()));
 
     const bool routingChanged = force || ! (s.routing == current.routing);
     const auto previousBounds = telemetry.nodeGainBounds;
@@ -447,6 +457,8 @@ void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, doubl
                 r[i] = preEarly[1].readLinear (c.preEarly[first + i]);
             }
             early.process (l, r, l, r, n);
+            if (vintageEarly.active())
+                vintageEarly.process (l, r, n);
             for (int i = 0; i < n; ++i)
             {
                 l[i] *= c.earlyLevel[first + i];
@@ -462,9 +474,13 @@ void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, doubl
                 l[i] = preLate[0].readLinear (c.preLate[first + i]);
                 r[i] = preLate[1].readLinear (c.preLate[first + i]);
             }
+            if (vintageIn.active())
+                vintageIn.process (l, r, n);
             lateDiffuser[0].process (l, n);
             lateDiffuser[1].process (r, n);
             fdn.process (l, r, l, r, n);
+            if (vintageOut.active())
+                vintageOut.process (l, r, n);
             for (int i = 0; i < n; ++i)
             {
                 l[i] *= c.lateLevel[first + i];

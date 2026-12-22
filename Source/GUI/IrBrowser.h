@@ -14,7 +14,7 @@ struct IrEntry
     juce::String name;
     int source = 0;          // IR Source index (0: a user file)
     juce::File file;         // user files
-    double lengthS = 0.0;
+    double lengthS = 0.0;    // 0: set by the controls of the source (spring, plate, room)
     double decayS = 0.0;     // mid-band T60 when known (built-in recipes), else 0
     int channels = 2;
     juce::StringArray tags;

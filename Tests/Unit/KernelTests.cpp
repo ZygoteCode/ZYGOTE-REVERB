@@ -133,6 +133,26 @@ TEST_CASE ("Complex, scaling and dot-product kernels agree on every instruction 
     }
     REQUIRE (base.dotProduct (h.data(), x.data(), 64) == avx2->dotProduct (h.data(), x.data(), 64));
     REQUIRE (std::abs (base.dotProduct (h.data(), x.data(), 64) - want) < 1.0e-12);
+    {
+        // tapPair: x and h through the taps a + t (b - a).
+        std::vector<float> a (64), b (64);
+        double wantX = 0.0, wantH = 0.0;
+        for (std::size_t i = 0; i < 64; ++i)
+        {
+            a[i] = (float) rng.nextBipolar();
+            b[i] = (float) rng.nextBipolar();
+            const double w = a[i] + 0.3 * ((double) b[i] - a[i]);
+            wantX += w * x[i];
+            wantH += w * h[i];
+        }
+        float one[2] {}, two[2] {};
+        base.tapPair (a.data(), b.data(), 0.3f, x.data(), h.data(), 64, one);
+        avx2->tapPair (a.data(), b.data(), 0.3f, x.data(), h.data(), 64, two);
+        REQUIRE (one[0] == two[0]);
+        REQUIRE (one[1] == two[1]);
+        REQUIRE (std::abs (one[0] - wantX) < 1.0e-5);
+        REQUIRE (std::abs (one[1] - wantH) < 1.0e-5);
+    }
 }
 
 TEST_CASE ("Fast logarithm and exponential are accurate to 1e-9 dB", "[simd][math]")

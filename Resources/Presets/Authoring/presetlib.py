@@ -39,7 +39,16 @@ def _load_specs() -> dict:
     return specs
 
 
+def _load_targets() -> list[str]:
+    """Parameter IDs a modulation slot can move, in the order of its target number."""
+    text = (ROOT / "docs" / "PARAMETERS.md").read_text(encoding="utf-8").split("## Modulation targets", 1)[1]
+    found = re.findall(r"(\d+) `([^`]+)`", text)
+    assert [int(n) for n, _ in found] == list(range(len(found)))
+    return [pid for _, pid in found]
+
+
 SPECS = _load_specs()
+TARGETS = _load_targets()
 
 
 def defaults() -> dict:
@@ -261,3 +270,67 @@ def slopes(second: tuple, third: tuple | None = None) -> dict:
 
 def frozen(mode: str) -> dict:
     return {"freeze": True, "freezeMode": mode}
+
+
+# --- v0.5: vintage converters, physical IR sources, gate, tail motion, room microphones, tempo pre-delay,
+# decay rates, adaptive decay, modulation matrix (docs/CHARACTER.md, docs/CONVOLUTION_ENGINE.md,
+# docs/FDN_THEORY.md, docs/MODULATION.md) -----------------------------------------------------------
+def vintage(clock: float = 24000.0, bits: int = 12, alias: float = 25.0) -> dict:
+    return {"vinOn": True, "vinRate": clock, "vinBits": bits, "vinAlias": alias}
+
+
+def steel(size: float = 50.0, decay: float = 3.5, damping: float = 4000.0, pickups: float = 70.0, **node) -> dict:
+    """A steel plate computed mode by mode (IR source "Physical Plate")."""
+    return {**conv("Physical Plate", **node), "plSize": size, "plDecay": decay, "plDamping": damping, "plWidth": pickups}
+
+
+def designed(width: float, length: float, height: float, walls: str, floor: str, ceiling: str, distance: float = 40.0, **node) -> dict:
+    """A room computed from its shape in metres and its materials (IR source "Room Designer")."""
+    return {**conv("Room Designer", **node), "rdWidth": width, "rdLength": length, "rdHeight": height, "rdWalls": walls,
+            "rdFloor": floor, "rdCeiling": ceiling, "rdDistance": distance}
+
+
+def gate(hold: float, release: float, threshold: float = -40.0, key: str = "Input") -> dict:
+    return {"gateOn": True, "gateHold": hold, "gateRelease": release, "gateThreshold": threshold, "gateKey": key}
+
+
+def motion(amount: float, rate: float | None = None) -> dict:
+    """Tail movement without detuning (the rate is Mod Rate); it replaces the delay modulation."""
+    return {"motion": amount, "modulation": 0.0, **({} if rate is None else {"modRate": rate})}
+
+
+def mics(pattern: str, angle: float = 45.0, scatter: float = 0.0) -> dict:
+    return {"erMicPattern": pattern, "erMicAngle": angle, "erScatter": scatter}
+
+
+def pre_note(note: str) -> dict:
+    return {"preDelaySync": True, "preDelayDiv": note}
+
+
+def decay_rates(b1: tuple, b2: tuple | None = None) -> dict:
+    """Parametric decay bands as (freq, q, change of the decay rate in dB/s)."""
+    p = {"decBandUnit": "Decay Rate"}
+    for i, b in enumerate((b1, b2)):
+        if b is not None:
+            p.update({f"decB{i + 1}On": True, f"decB{i + 1}Freq": float(b[0]), f"decB{i + 1}Q": float(b[1]), f"decB{i + 1}Rate": float(b[2])})
+    return p
+
+
+def adaptive_decay(depth: float, freq: float, q: float = 0.8, sensitivity: float = 60.0, attack: float = 30.0, release: float = 500.0) -> dict:
+    return {**damping(depth, freq, q, sensitivity, attack, release), "adMode": "Decay"}
+
+
+def lfo(n: int, shape: str = "Sine", rate: float = 0.2, note: str | None = None) -> dict:
+    p = {f"lfo{n}Shape": shape, f"lfo{n}Rate": rate}
+    if note is not None:
+        p.update({f"lfo{n}Sync": True, f"lfo{n}Div": note})
+    return p
+
+
+def envelope(attack: float = 10.0, release: float = 300.0) -> dict:
+    return {"envAttack": attack, "envRelease": release}
+
+
+def mod(slot: int, source: str, target: str, amount: float) -> dict:
+    """Slot 1 .. 6: source "LFO 1" / "LFO 2" / "Envelope" moves `target` (a parameter ID) by `amount` % of its range."""
+    return {f"mod{slot}Src": source, f"mod{slot}Dst": TARGETS.index(target), f"mod{slot}Amt": float(amount)}

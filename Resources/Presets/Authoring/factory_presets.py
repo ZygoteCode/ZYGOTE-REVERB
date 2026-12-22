@@ -21,6 +21,11 @@ tank, shimmer, reverse delay, delay-time modes, decay slopes, freeze modes, IR m
 presets were balanced with the classic engine: level_trims.json holds the measured difference in wet
 level (measure_levels.py) and is added here, so they keep their balance (library version 1.2.0).
 
+v0.5 adds presets for the vintage converters, the steel plate and the room designer, the gate, the tail
+motion, the room microphones, the tempo pre-delay, decay rates and adaptive decay, the modulation matrix.
+Again the earlier presets are trimmed to the level they had with the engine they were balanced with
+(Classic 0.3 up to v0.3, Classic 0.4 for those of v0.4; library version 1.3.0).
+
 Run:  .venv\\Scripts\\python.exe Resources\\Presets\\Authoring\\factory_presets.py
 """
 from __future__ import annotations
@@ -30,12 +35,12 @@ import re
 import shutil
 from pathlib import Path
 
-from presetlib import (CONV_ONLY, EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, band, chorus, clarity, conv, damping, decay_eq, defaults,
-                       delay, diffuser, duck, eq, flanger, frozen, geq, guard, modeq, morph, out, pingpong, routes, shimmer, slopes,
-                       space, spring, validate)
+from presetlib import (CONV_ONLY, EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, adaptive_decay, band, chorus, clarity, conv, damping, decay_eq,
+                       decay_rates, defaults, delay, designed, diffuser, duck, envelope, eq, flanger, frozen, gate, geq, guard, lfo, mics,
+                       mod, modeq, morph, motion, out, pingpong, pre_note, routes, shimmer, slopes, space, spring, steel, validate, vintage)
 
 OUT = ROOT / "Resources" / "Presets" / "Factory"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 LIBRARY: list[dict] = []
 
 
@@ -415,7 +420,7 @@ P("Spatial Chorus", HY, "Chorus on the early reflections only.", "Guitars, keys.
 P("Flanged Reflections", HY, "Early reflections through a flanger into the tail (scenario E).", "Drums, guitars.", "Metallic, moving reflections.", "Comb filtering on reflections.",
   space("room", 55, 1.6, pre=8, early=2), flanger(manual=2.5, depth=80, rate=0.2, feedback=35), routes(("in", "er", 100), ("er", "fla", 100), ("fla", "late", 70), ("fla", "out", 70), ("late", "out", 80)), out(wet=-10))
 P("Ambient Feedback", HY, "Ping-pong and hall in a guaranteed-stable feedback loop.", "Ambient textures.", "Self-reinforcing ambience that still decays.", "Small loop sends by design (stability margin shown in the graph view).",
-  space("hall", 70, 3.5, pre=20), pingpong("1/4", feedback=45, lowcut=250, highcut=5000), routes(("in", "late", 80), ("in", "pp", 60), ("pp", "late", 30), ("late", "pp", 5), ("pp", "out", 40), ("late", "out", 100)), out(wet=-11))
+  space("hall", 70, 3.5, pre=20), pingpong("1/4", feedback=45, lowcut=250, highcut=5000), routes(("in", "late", 80), ("in", "pp", 60), ("pp", "late", 27), ("late", "pp", 5), ("pp", "out", 40), ("late", "out", 100)), out(wet=-11))
 P("Rhythmic Space", HY, "Multi-tap delay into ping-pong into a room (scenario C).", "Drums, percussion.", "Rhythmic, spatial pattern.", "Taps follow the delay time.",
   space("room", 60, 1.4, pre=5), delay("1/4", feedback=15, mode="Multi-Tap", taps=(50, 40, 40, 30)), pingpong("1/8", feedback=35),
   routes(("in", "dly", 100), ("dly", "pp", 70), ("pp", "late", 50), ("dly", "out", 40), ("pp", "out", 50), ("late", "out", 70)), out(wet=-10))
@@ -763,7 +768,7 @@ P("Resonant Decay Bell", X, "Hall with a parametric decay band at 700 Hz that ri
   "A tail that sings one note as it fades (the tail analysis finds it).", "Deliberately resonant: not for natural spaces.",
   space("hall", 70, 2.5), REVERB, decay_eq(b1=(700, 6, 3.0)), out(wet=-10))
 
-FIRST_NEW = len(LIBRARY)  # the presets above were balanced with the classic engine
+FIRST_V04 = len(LIBRARY)  # the presets above were balanced with the engine of v0.3
 # --- v0.4 -------------------------------------------------------------------------------------------
 SP = "Spring"
 P("Spring Tank Classic", SP, "Three medium springs side by side, as in a guitar amplifier's tank.", "Electric guitar, organ, vocals.",
@@ -869,19 +874,180 @@ P("Room to Gate Morph", HY, "Room and gated hall blended in level and shape.", "
 P("Grain to Bloom Morph", HY, "From sparse grains to a slow bloom.", "Sound design, ambient textures.",
   "Grainy onset that swells into a smooth space.", "Late onset: not for rhythmic parts.",
   conv("Sparse Grain"), morph("Bloom Space", 60), CONV_ONLY, out(wet=-9))
+
+FIRST_V05 = len(LIBRARY)  # the presets from FIRST_V04 up to here were balanced with the engine of v0.4
+# --- v0.5 -------------------------------------------------------------------------------------------
+VD = "Vintage Digital"
+P("Early Digital Hall", VD, "Large hall through the converters of an early digital reverb: 24 kHz clock, twelve bits.", "Vocals, snare, synths, anything that should sound like 1980.",
+  "Dark, grainy depth that sits behind the source by itself.", "Nothing above about 11 kHz by design.",
+  space("hall", 65, 2.8, low=1.3, high=0.5, pre=24, diffusion=80, modulation=40, rate=0.7), REVERB, vintage(24000, 12, 20), out(wet=-12, lowcut=100))
+P("Grainy Dark Hall", VD, "Slow clock and ten bits: the noise of the converters rides on the tail.", "Pads, vocals, drums in dark productions.",
+  "A tail with a texture you can almost touch.", "Grain follows the level of the tail: it is part of the sound.",
+  space("hall", 75, 3.4, low=1.3, high=0.6, pre=30, modulation=45, rate=0.6), REVERB, vintage(15000, 10, 15), out(wet=-11, lowcut=90))
+P("Twelve-Bit Plate", VD, "Bright plate algorithm behind a 32 kHz clock.", "Vocals, snare, electric piano.",
+  "The smooth, slightly hard plate of early rack units.", "Clean enough for daily use; raise Aliasing for more edge.",
+  space("plate", 50, 1.9, low=1.0, high=0.75, pre=18, diffusion=85, highCross=6000), TAIL_ONLY, vintage(32000, 12, 30), out(wet=-13, lowcut=180))
+P("Dusty Vocal Chamber", VD, "Small chamber with a 20 kHz clock and eleven bits.", "Vocals, spoken samples, horns.",
+  "Close, dusty space with a soft top.", "Narrow band: leave the air to the dry signal.",
+  space("chamber", 40, 1.2, low=1.05, high=0.55, pre=18), REVERB, vintage(20000, 11, 20), out(wet=-12, width=85, lowcut=180))
+P("Eight-Bit Room", VD, "Tiny room with eight bits and an 11 kHz clock.", "Drum machines, chiptune leads, lo-fi loops.",
+  "Crunchy ambience like a cheap sampler.", "Coarse on purpose.",
+  space("room", 35, 0.6, low=1.0, high=0.8, pre=4), REVERB, vintage(11000, 8, 60), out(wet=-10, lowcut=150))
+P("Folded Ambience", VD, "Short ambience with wide open converter filters: the treble folds back.", "Hi-hats, percussion, noise, sound design.",
+  "Metallic glitter that is not in the source.", "Inharmonic by design; dull sources give little to fold.",
+  space("ambience", 45, 0.5, pre=3, damping=16000), REVERB, vintage(14000, 12, 100), out(wet=-11, lowcut=300))
+P("Rack Gate Snare", VD, "Vintage plate cut off by a gate, as on many snares of the eighties.", "Snare, toms, claps.",
+  "A block of sound that stops dead.", "Set the gate threshold to the level of the snare.",
+  space("plate", 60, 2.4, low=1.0, high=0.8, pre=0, diffusion=90), REVERB, vintage(28000, 12, 25), gate(220, 25, -34), out(wet=-7, lowcut=200))
+P("Drifting Clock", VD, "The converter clock wanders at random: the tail floats around its pitch.", "Synth pads, tape-like loops, guitar.",
+  "Seasick, faded, slowly moving space.", "Pitch drift is the effect: not for exact tuning.",
+  space("hall", 60, 3.0, pre=20, high=0.6), REVERB, vintage(19000, 11, 20), lfo(1, "Smooth Random", 0.35), mod(1, "LFO 1", "vinRate", 9), out(wet=-10, lowcut=120))
+P("Broken Sampler", VD, "Stepped clock and seven bits: the space changes its bandwidth on every beat.", "Loops, glitch, transitions.",
+  "A reverb falling apart in tempo.", "Extreme: use it on a send.",
+  space("room", 60, 1.4, high=0.9), REVERB, vintage(13000, 7, 70), lfo(1, "Sample & Hold", note="1/8"), mod(1, "LFO 1", "vinRate", 32), out(wet=-10, lowcut=120))
+
+P("Studio Steel Plate", PL, "A steel plate of about three square metres, computed mode by mode.", "Vocals, snare, strings, piano.",
+  "Real plate behaviour: treble arrives first, then the density builds.", "Computed from physics, not a model of a specific unit.",
+  steel(55, 2.6, 4200, 75, pre=10), CONV_ONLY, out(wet=-13, lowcut=150))
+P("Damped Steel Plate", PL, "The same steel with the damper close to the sheet.", "Drums, rhythm guitar, busy vocals.",
+  "Short, dense, metallic but soft.", "Little sustain by design.",
+  steel(45, 1.1, 5000, 70), CONV_ONLY, out(wet=-12, lowcut=180))
+P("Small Bright Steel", PL, "Small, lightly damped sheet: fewer modes at the bottom, a clear ring on top.", "Percussion, acoustic guitar, claps.",
+  "Bright, slightly tuned splash.", "Single modes are audible at the lowest frequencies.",
+  steel(5, 1.7, 8500, 80), CONV_ONLY, out(wet=-13, lowcut=250))
+P("Thunder Sheet", PL, "The largest plate with almost no damping.", "Impacts, booms, sound design.",
+  "A long, dark roar.", "Fills the low end: keep it alone.",
+  steel(100, 8.0, 1800, 90), CONV_ONLY, out(wet=-11, lowcut=40))
+P("Mono Steel Send", PL, "One pickup, narrow band: a plate as it was returned to a mono desk.", "Vintage vocals, horns, dub sirens.",
+  "Focused plate that stays in the middle.", "No width on purpose.",
+  steel(50, 2.2, 3500, 0, width=0, lowcut=180, highcut=7000), CONV_ONLY, out(wet=-12))
+P("Steel with a Hall Behind", HY, "The attack of the steel plate, then an endless-density hall tail.", "Lead vocals, snare in ballads.",
+  "Plate character that opens into a hall.", "The tail follows the plate's decay times 1.6.",
+  steel(55, 2.4, 4200, 75, mode="Hybrid", split=180, tail_decay=1.6), CONV_ONLY, out(wet=-13, lowcut=150))
+
+P("Concrete Stairwell", R, "Three by five metres, fourteen metres high, concrete everywhere.", "Vocals, claps, foley, trumpet.",
+  "The long, hard ring of a stairwell.", "Low, narrow modes ring: high-pass bass sources.",
+  designed(3, 5, 14, "Concrete", "Concrete", "Concrete", 45), CONV_ONLY, out(wet=-15, lowcut=180))
+P("Marble Bathroom", R, "Tiled bathroom, 2.2 by 3 metres.", "Vocals, foley, dialogue scenes.",
+  "Small, bright, unmistakable.", "Strongly coloured.",
+  designed(2.2, 3, 2.6, "Marble", "Marble", "Plaster", 35), CONV_ONLY, out(wet=-14, lowcut=200))
+P("Living Room", R, "Five by seven metres with plaster and a carpet.", "Dialogue, acoustic guitar, home recordings.",
+  "The room next door, not a studio.", "Hardly noticed until it is switched off.",
+  designed(5, 7, 2.7, "Plaster", "Carpet", "Plaster", 35), CONV_ONLY, out(wet=-13, lowcut=120))
+P("Curtained Booth", R, "Vocal booth with heavy curtains, carpet and acoustic tiles.", "Dialogue replacement, voice-over.",
+  "The last bit of air a dead recording lacks.", "Almost inaudible alone.",
+  designed(2.2, 2.6, 2.4, "Heavy Curtains", "Carpet", "Acoustic Tiles", 30), CONV_ONLY, out(wet=-10, lowcut=150))
+P("Wooden Recital Room", R, "Chamber-music room, 11 by 17 metres, panelled in wood.", "String quartet, piano, classical guitar.",
+  "Warm but light in the bass, as wood panels are.", "Panels absorb low frequencies: little rumble.",
+  designed(11, 17, 7, "Wood Panels", "Wood Panels", "Plaster", 45), CONV_ONLY, out(wet=-13, lowcut=60))
+P("Brick Cellar", R, "Low vaulted cellar in brick and concrete.", "Double bass, sax, drums, jazz vocals.",
+  "Close walls with a tail that stays low.", "The low ceiling colours the early sound.",
+  designed(8, 12, 2.8, "Brick", "Concrete", "Brick", 40), CONV_ONLY, out(wet=-15, lowcut=90))
+P("Full Concert Hall", H, "Shoebox hall of 24 by 44 by 17 metres with its audience.", "Orchestra, choir, solo piano.",
+  "A believable seat in the stalls.", "The audience absorbs: rather clear than lush.",
+  designed(24, 44, 17, "Plaster", "Audience", "Plaster", 45), CONV_ONLY, out(wet=-12, lowcut=40))
+P("Marble Church, Full Pews", H, "Marble walls and a plaster vault over a full congregation.", "Choir, organ, brass.",
+  "Long, bright reverberation that people keep under control.", "Empty the pews (Floor: Marble) for a much longer tail.",
+  designed(18, 45, 16, "Marble", "Audience", "Plaster", 55), CONV_ONLY, out(wet=-13, lowcut=60))
+P("Designed Room, Endless Tail", HY, "The first reflections of a wooden room, a tail three times as long.", "Piano, guitar, ambient strings.",
+  "A small place with an impossible afterglow.", "The tail no longer belongs to the room.",
+  designed(9, 13, 5, "Wood Panels", "Wood Panels", "Plaster", 40, mode="Hybrid", split=90, tail_decay=3.0), CONV_ONLY, out(wet=-13, lowcut=120))
+P("Steel to Stone Morph", HY, "Half steel plate, half marble church.", "Vocals, pads, trailers.",
+  "A dense space that is neither metal nor stone.", "Move IR Morph to travel between the two.",
+  {**steel(60, 3.0, 4000, 80), **{k: v for k, v in designed(18, 45, 16, "Marble", "Audience", "Plaster", 55).items() if k.startswith("rd")}},
+  morph("Room Designer", 50), CONV_ONLY, out(wet=-13, lowcut=100))
+
+P("Gated Arena Snare", I, "Large hall opened for a quarter of a second by every hit.", "Snare, toms.",
+  "Arena size without the arena's tail.", "Needs a clean, separate drum track as input.",
+  space("hall", 85, 3.5, low=1.1, high=0.7, pre=0, diffusion=90, early=2), REVERB, gate(260, 30, -34), out(wet=-6, lowcut=120))
+P("Tom Tom Gate", I, "Plate with full lows and a slower gate.", "Toms, floor tom, concert bass drum.",
+  "Big tails that clear the way for the next hit.", "Tune Hold to the tempo.",
+  space("plate", 70, 2.8, low=1.4, high=0.6, pre=0, diffusion=90), REVERB, gate(380, 80, -36), out(wet=-7, lowcut=60))
+P("Gated Vocal Plate", V, "Plate that closes softly after each word.", "Eighties pop vocals, chants, ad-libs.",
+  "Size on the word, silence in the gap.", "The gate follows the level of the voice: set the threshold.",
+  space("plate", 60, 2.6, high=0.7, pre=20, diffusion=85), TAIL_ONLY, gate(160, 140, -38), out(wet=-9, lowcut=220))
+P("Hall without the Whisper", H, "Hall whose last, faintest part is cut by a gate that listens to the reverb itself.", "Dense mixes, live sound, dialogue.",
+  "A full hall that never leaves a haze behind.", "Quiet passages get less reverb: lower the threshold for them.",
+  space("hall", 65, 2.6, pre=25), REVERB, gate(60, 260, -46, "Wet"), out(wet=-11, lowcut=100, highcut=10000))
+
+P("Living Hall", H, "Hall whose tail keeps moving but never detunes a note.", "Piano, mallets, organ, acoustic guitar.",
+  "The life of a modulated reverb with the pitch of a still one.", "Motion turns the network, not the delay lines: no chorus shimmer.",
+  space("hall", 70, 2.8, pre=22, diffusion=85), REVERB, motion(55, 0.4), out(wet=-11, lowcut=90, highcut=11000))
+P("Silk Motion Plate", PL, "Smooth plate with strong pitch-free movement.", "Vocals, strings, electric piano.",
+  "Silky, breathing tail without beating.", "Slow tremble on very long notes.",
+  space("plate", 60, 2.4, high=0.65, pre=18, diffusion=90), TAIL_ONLY, motion(80, 0.3), out(wet=-13, lowcut=180, highcut=12000))
+P("Turning Cathedral", A, "Vast space that turns slowly on itself.", "Pads, choirs, drones.",
+  "Endless variation in a constant pitch.", "Long: one chord at a time.",
+  space("cathedral", 90, 8.5, high=0.5, pre=40, lines=32), TAIL_ONLY, motion(100, 0.12), out(wet=-12, width=130, lowcut=100, highcut=9000))
+
+P("Cardioid Pair Room", R, "Medium room recorded with two cardioids at ninety degrees; the walls diffuse.", "Drums, acoustic guitar, percussion.",
+  "Direct, stable stereo picture with little sound from behind.", "Early reflections only change with the microphones, the tail does not.",
+  space("room", 55, 0.9, pre=4, early=2, spread=40), REVERB, mics("Cardioid", 45, 40), out(wet=-11, lowcut=100, highcut=13000))
+P("Crossed Figure-8 Room", R, "Two crossed figure-8 microphones in a wooden-sounding room.", "Solo instruments, vocal groups, foley.",
+  "Room tone from the sides and the back, focused and wide.", "Reflections from the exact sides cancel.",
+  space("room", 60, 1.0, pre=5, early=3, damping=7500, spread=30), REVERB, mics("Figure-8", 45, 25), out(wet=-12, lowcut=110, highcut=11000))
+P("Diffusing Stage", H, "Stage with fully diffusing walls: early energy without single echoes.", "Orchestra sections, brass, choir.",
+  "Presence and body, no slap from any wall.", "Softens the sense of distance a little.",
+  space("hall", 60, 1.9, pre=12, early=3, distance=55), REVERB, mics("Wide Cardioid", 50, 100), out(wet=-11, lowcut=80, highcut=11000))
+
+P("In-Time Vocal Hall", V, "Hall that waits a thirty-second note before it answers.", "Lead vocals at any tempo.",
+  "The word first, the space in time after it.", "Follows the host tempo.",
+  space("hall", 60, 2.2, pre=60, diffusion=85), TAIL_ONLY, pre_note("1/32"), out(wet=-10, lowcut=200, highcut=10000))
+P("Eighth Answer Plate", V, "Plate that starts an eighth note late: half reverb, half echo.", "Vocal throws, snare, guitar stabs.",
+  "The room replies on the off-beat.", "Audible as an echo on short sounds.",
+  space("plate", 55, 1.8, pre=250, diffusion=90), TAIL_ONLY, pre_note("1/8"), out(wet=-12, lowcut=220, highcut=11000))
+
+P("Self-Taming Hall", H, "Hall that shortens its own upper mids when they build up.", "Bright vocals, cymbals, distorted guitars.",
+  "Air on soft parts, no glare on loud ones.", "The decay itself changes, not the level: the start of the tail keeps its tone.",
+  space("hall", 70, 3.0, high=0.85, pre=25), REVERB, adaptive_decay(12, 3000), out(wet=-12, lowcut=120, highcut=13000))
+P("Boom-Proof Church", H, "Cathedral that lets go of the low mids as soon as they pile up.", "Choir, organ, male voices.",
+  "Weight without mud.", "Works on what plays: silent on light material.",
+  space("cathedral", 75, 5.0, low=1.3, high=0.5, pre=35), REVERB, adaptive_decay(14, 220, q=0.6, release=800), out(wet=-13, lowcut=60, highcut=9000))
+P("Fast Bottom Hall", H, "Long hall whose bass decays thirty decibels per second faster.", "Full mixes, bass-heavy productions.",
+  "Size above, order below.", "Set in dB per second: it keeps its strength when Decay changes.",
+  space("hall", 75, 3.8, low=1.1, high=0.55, pre=25), REVERB, decay_rates((110, 0.6, 30)), out(wet=-12, highcut=10000))
+P("Even-Energy Hall", H, "Dark, heavy hall with the tone correction that keeps its energy even over frequency.", "Strings, piano, choir.",
+  "Bass that lasts without being louder.", "Sounds brighter at the start than the same hall without correction.",
+  space("hall", 70, 2.8, low=1.6, high=0.4, pre=22, highCross=3500), REVERB, out(wet=-12, lowcut=50), toneCorrection=True)
+
+P("Breathing Hall", A, "The level of the tail rises and falls once every ten seconds.", "Drones, pads, ambient guitar.",
+  "A space that breathes by itself.", "Slow: static on short sounds.",
+  space("hall", 80, 5.5, pre=30, modulation=35), REVERB, lfo(1, "Sine", 0.1), mod(1, "LFO 1", "lateLevel", 16), mod(2, "LFO 1", "highDecay", 10), out(wet=-11, width=130, lowcut=100, highcut=9000))
+P("Soft Notes Bloom", H, "The louder the input, the shorter the decay.", "Piano, solo strings, expressive synths.",
+  "Quiet notes float, loud ones stay clear.", "Depends on the input level: aim for peaks around -10 dBFS.",
+  space("hall", 70, 4.5, pre=25), REVERB, envelope(8, 700), mod(1, "Envelope", "decay", -45), out(wet=-12, lowcut=100, highcut=10000))
+P("Loud Notes Shimmer", A, "Shimmer that only opens when you play hard.", "Piano, guitar, synth leads.",
+  "Clean space at rest, glow on accents.", "Set your input level first.",
+  space("hall", 80, 5.0, pre=30, early=-4), REVERB, shimmer(5, 12, 6500), envelope(15, 900), mod(1, "Envelope", "shimAmount", 70), out(wet=-13, width=130, lowcut=180))
+P("Wandering Band", X, "A resonant band travels at random through the tail.", "Noise, pads, sound design.",
+  "Vowels that nobody spoke.", "Clearly audible filtering.",
+  space("hall", 75, 5.0, pre=15), TAIL_ONLY, eq("out", band(4, "Bell", 900, 14, 3.5)), lfo(1, "Smooth Random", 0.4), mod(1, "LFO 1", "eqOutB4Freq", 28), out(wet=-13, width=130, lowcut=120))
+P("Eighth-Note Pulse", X, "Plate that pulses in eighths with the song.", "Pads, vocals, long chords.",
+  "A rhythmic space made from a sustained sound.", "Follows the host tempo.",
+  space("plate", 65, 3.5, pre=5, diffusion=90), TAIL_ONLY, lfo(1, "Saw Down", note="1/8"), mod(1, "LFO 1", "lateLevel", 30), out(wet=-11, lowcut=150))
+P("Random Width", X, "Room whose width never stands still.", "Percussion loops, foley, textures.",
+  "Space that opens and closes unpredictably.", "Goes down to mono at times.",
+  space("room", 70, 1.6, pre=5, spread=80), REVERB, lfo(1, "Smooth Random", 0.6), mod(1, "LFO 1", "width", 45), out(wet=-10, lowcut=120))
+
+P("Club-Safe Hall", M, "Discreet hall that is mono below 150 Hz.", "Mix bus of club and vinyl masters.",
+  "Width above, a solid centre below.", "Very low mix level by design.",
+  space("hall", 55, 1.4, low=0.8, high=0.6, pre=18, early=-2), REVERB, out(wet=-23, lowcut=60, highcut=11000), bassMono=True, bassMonoFreq=150.0)
+P("Exact Modulated Echo", D, "Tape-like wow with the third-order Lagrange reading: flat response at every delay.", "Clean guitar, electric piano, vocals.",
+  "Movement without the dulling of the usual interpolation.", "Differences are small on dark sources.",
+  delay("1/8D", feedback=42, lowcut=90, highcut=14000, wow=30, flutter=12), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10), dlyInterp="Lagrange")
 # fmt: on
 
 TRIMS = Path(__file__).with_name("level_trims.json")
 
 
 def build(trims: dict | None = None) -> list[dict]:
-    """The library with the wet-level trims of the presets that were balanced with the classic engine."""
+    """The library with the wet-level trims of the presets that were balanced with an earlier engine."""
     if trims is None:
         trims = json.loads(TRIMS.read_text(encoding="utf-8")) if TRIMS.exists() else {}
     out_list = []
     for i, p in enumerate(LIBRARY):
         q = {**p, "parameters": dict(p["parameters"])}
-        if i < FIRST_NEW:
+        if i < FIRST_V05:
             q["parameters"]["wet"] = max(-60.0, min(6.0, q["parameters"]["wet"] + trims.get(f"{p['category']}/{p['name']}", 0.0)))
         out_list.append(q)
     return out_list

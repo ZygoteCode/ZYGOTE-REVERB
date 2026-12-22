@@ -21,6 +21,9 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /** What LISTEN does once it has heard enough: the profile and the suggestion for this recording. */
+    void analyse (const std::vector<float>& mono);
+
 private:
     void timerCallback() override;
     void finish();

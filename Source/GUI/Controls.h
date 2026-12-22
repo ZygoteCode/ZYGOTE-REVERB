@@ -64,11 +64,19 @@ public:
                const juce::String& tooltip);
     void resized() override;
 
+    /** The label on the left, this many pixels wide, instead of above the box (0). */
+    void setLabelWidth (int width);
+
     juce::ComboBox box;
 
 private:
     juce::Label label;
+    int labelWidth = 0;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
 };
+
+/** Shows `content` in a call-out pointing at `anchor`, inside the editor: it takes the editor's look and
+    scale and goes away with it (as a window of its own it could outlive the editor its callbacks use). */
+void showCallOut (std::unique_ptr<juce::Component> content, juce::Component& anchor);
 
 } // namespace zygote::ui

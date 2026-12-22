@@ -15,6 +15,8 @@ namespace
     constexpr const char* kStateVersionProperty = "stateVersion";
     constexpr const char* kIrFileProperty = "convIrFile";
     constexpr float kSilence = 1.0e-6f; // -120 dBFS (v0.5 pause on silence)
+    constexpr double kNeverS = 1.0e9;   // rest time of a tail that does not end (freeze)
+    constexpr int kSurroundChunk = 512; // samples of a surround block rendered at a time
 } // namespace
 
 ZygoteReverbProcessor::ZygoteReverbProcessor()
@@ -77,27 +79,28 @@ bool ZygoteReverbProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
     currentSampleRate.store (sampleRate, std::memory_order_relaxed);
+    maxBlock = std::max (maximumExpectedSamplesPerBlock, 1);
     engine->prepare (sampleRate, maximumExpectedSamplesPerBlock); // drops IR data built for another rate
     convolution->setSampleRate (sampleRate);                    // ... and the builder makes new data
     reader.read (snapshot);
-    mappedValues = snapshot;
-    mappedTempo = lastTempo.load();
-    mappedSettings = params::mapToEngine (snapshot.data(), mappedTempo, sampleRate);
+    settledValues = snapshot;
+    silentInput = silentOutput = 0.0;
+    mapSettings (lastTempo.load());
     engine->setSettings (mappedSettings);
     // Rendering offline can wait for the IR of this rate; playing starts without it if need be.
     if (isNonRealtime())
         convolution->waitUntilIdle (kOfflineIrWaitMs);
     convolution->installLatest (sampleRate, [this] (const PreparedConvolution* p) { engine->setConvolution (p); });
+    updateRestTime();
     engine->reset();
-    dryCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
-    sidechainCopy.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
     bypassStep = 1.0 / (kBypassFadeS * sampleRate);
     bypassMix = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
     engineIdle = bypassMix >= 1.0;
     tailRecorder.prepare (sampleRate);
     modSources.prepare (sampleRate);
-    downmix.setSize (2, std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
-    dryMulti.setSize (std::max (2, getMainBusNumOutputChannels()), std::max (maximumExpectedSamplesPerBlock, 1), false, true, false);
+    dryCopy.setSize (std::max (2, getMainBusNumOutputChannels()), maxBlock, false, true, false);
+    sidechainCopy.setSize (2, maxBlock, false, true, false);
+    downmix.setSize (2, kSurroundChunk, false, true, false);
     for (auto* s : { &multiDry, &wetLevel[0], &wetLevel[1], &wetLevel[2] })
         s->reset (sampleRate, 0.020);
     configureChannels();
@@ -161,7 +164,18 @@ void ZygoteReverbProcessor::applyMorph (std::array<float, kMaxParameters>& value
             morphTargetValid = morphTargetValidShared;
         }
     }
-    const float m = std::clamp (values[(std::size_t) params::abMorph] * 0.01f, 0.0f, 1.0f);
+    // Slots of the modulation matrix that move the morph itself act here, with the sources as they
+    // were at the end of the last block (the others follow the morphed settings).
+    float m = values[(std::size_t) params::abMorph] * 0.01f;
+    const auto& targets = params::modulationTargets();
+    for (int s = 0; s < params::kModSlots; ++s)
+    {
+        const auto target = (std::size_t) std::max (0L, std::lround (values[(std::size_t) params::modTargetIndex (s)]));
+        const int src = juce::jlimit (0, 3, (int) std::lround (values[(std::size_t) params::modSourceIndex (s)]));
+        if (src > 0 && target < targets.size() && targets[target] == params::abMorph)
+            m += 0.01f * values[(std::size_t) params::modAmountIndex (s)] * sourceShown[(std::size_t) (src - 1)].load (std::memory_order_relaxed);
+    }
+    m = std::clamp (m, 0.0f, 1.0f);
     if (m <= 0.0f || ! morphTargetValid)
         return;
     // Continuous parameters move along their own (skewed) range; choices, switches and integers
@@ -236,30 +250,56 @@ void ZygoteReverbProcessor::refreshMorphTarget()
     morphTargetValidShared = valid;
 }
 
-bool ZygoteReverbProcessor::restOnSilence (juce::AudioBuffer<float>& buffer, float loudestInput) noexcept
+void ZygoteReverbProcessor::mapSettings (double tempo) noexcept
+{
+    mappedSettings = params::mapToEngine (snapshot.data(), tempo, currentSampleRate.load (std::memory_order_relaxed));
+    mappedValues = snapshot;
+    mappedTempo = tempo;
+    updateRestTime();
+}
+
+void ZygoteReverbProcessor::updateRestTime() noexcept
+{
+    // The output must have fallen below -120 dBFS, i.e. about 1.85 times the -60 dB tail estimate
+    // (infinite while frozen), plus a margin. While the input is silent the longest estimate so far
+    // counts: a decay or a feedback that is being modulated may just be at its shortest.
+    const double tail = estimateTailSeconds (mappedValues.data(), mappedTempo,
+                                             engine->convolutionTailSeconds (mappedValues[(std::size_t) params::convTailDecay]));
+    tailNowS = std::isfinite (tail) ? 1.85 * tail + 0.25 : kNeverS;
+    if (tailNowS < kNeverS && restAfterS >= kNeverS)
+        silentInput = 0.0; // a freeze has ended: what it held starts to decay now
+    restAfterS = silentInput > 0.0 ? std::max (restAfterS, tailNowS) : tailNowS;
+}
+
+bool ZygoteReverbProcessor::restOnSilence (juce::AudioBuffer<float>& buffer, int channels, bool sounding, bool changed) noexcept
 {
     // The engine rests (0 % CPU) once the input has been silent for longer than the whole tail can
     // last and the output has stayed below -120 dBFS for 100 ms; the first input sample above
-    // -120 dBFS wakes it in the same block, so nothing is late or lost. A held freeze never rests.
+    // -120 dBFS wakes it in the same block, so nothing is late or lost. A held freeze never rests,
+    // and after a change of a control the engine runs on until the control has settled.
     const int n = buffer.getNumSamples();
-    const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    if (loudestInput > kSilence)
+    const double fs = currentSampleRate.load (std::memory_order_relaxed);
+    bool rests = false;
+    if (sounding)
     {
         silentInput = 0.0;
-        meters.paused.store (0, std::memory_order_relaxed);
-        return false;
+        restAfterS = tailNowS;
     }
-    silentInput += n;
-    if (silentInput < restAfterS * fs || silentOutput < 0.1 * fs)
+    else
     {
-        meters.paused.store (0, std::memory_order_relaxed);
-        return false;
+        silentInput += n;
+        if (changed)
+            silentOutput = 0.0;
+        rests = silentInput >= restAfterS * fs && silentOutput >= 0.1 * fs;
     }
-    buffer.clear();
-    meters.paused.store (1, std::memory_order_relaxed);
-    for (int c = 0; c < 2; ++c)
-        MeterState::raise (meters.outputPeak[c], 0.0f);
-    return true;
+    meters.paused.store (rests ? 1 : 0, std::memory_order_relaxed);
+    if (rests)
+    {
+        tailRecorder.endOfTail();
+        for (int c = 0; c < channels; ++c)
+            buffer.clear (c, 0, n);
+    }
+    return rests;
 }
 
 void ZygoteReverbProcessor::configureChannels()
@@ -269,7 +309,7 @@ void ZygoteReverbProcessor::configureChannels()
     const auto set = getChannelLayoutOfBus (false, 0);
     roles.assign ((std::size_t) set.size(), {});
     decorrelators.clear();
-    const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const double fs = currentSampleRate.load (std::memory_order_relaxed);
     juce::Random rng (0x5EC7u);
     for (int c = 0; c < set.size(); ++c)
     {
@@ -323,69 +363,44 @@ void ZygoteReverbProcessor::configureChannels()
         d->configure (delays, 6, 0.5);
         decorrelators.push_back (std::move (d));
     }
+    cleanDecorrelators = (int) decorrelators.size();
 }
 
-void ZygoteReverbProcessor::processMultichannel (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) noexcept
+void ZygoteReverbProcessor::renderSurround (juce::AudioBuffer<float>& buffer, const float* sidechainL, const float* sidechainR, float loudestInput) noexcept
 {
     // The engine runs on a stereo downmix with no dry; the dry stays in every channel, the wet goes
     // to front left / right as it is and to every other speaker through its own decorrelator.
-    const int n = buffer.getNumSamples(), channels = std::min (buffer.getNumChannels(), (int) roles.size());
-    if (n > downmix.getNumSamples() || channels <= 2)
-        return;
-    downmix.clear (0, n);
-    float loudestInput = 0.0f;
-    for (int c = 0; c < channels; ++c)
-    {
-        const auto& r = roles[(std::size_t) c];
-        loudestInput = std::max (loudestInput, buffer.getMagnitude (c, 0, n));
-        if (r.inWeight <= 0.0f)
-            continue;
-        if (r.side <= 0)
-            downmix.addFrom (0, 0, buffer, c, 0, n, r.inWeight);
-        if (r.side >= 0)
-            downmix.addFrom (1, 0, buffer, c, 0, n, r.inWeight);
-    }
-    MeterState::raise (meters.inputPeak[0], loudestInput);
-    MeterState::raise (meters.inputPeak[1], loudestInput);
-
-    if (auto* head = getPlayHead())
-        if (auto pos = head->getPosition())
-            if (auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
-                lastTempo.store (*bpm, std::memory_order_relaxed);
-    reader.read (snapshot);
-    handleMidi (midi);
-    applyMorph (snapshot);
-    applyModulation (snapshot, n, loudestInput);
-    if (const double tempo = lastTempo.load (std::memory_order_relaxed); tempo != mappedTempo || snapshot != mappedValues)
-    {
-        mappedSettings = params::mapToEngine (snapshot.data(), tempo, getSampleRate());
-        mappedValues = snapshot;
-        mappedTempo = tempo;
-    }
     auto settings = mappedSettings;
     const double dryDb = settings.dryDb, outDb = settings.outputGainDb;
-    settings.dryDb = -120.0; // the dry stays in the channels
+    settings.dryDb = -120.0;
     engine->setSettings (settings);
-    if (! engine->isConvolutionCrossfading())
-        if (const auto* prepared = convolution->takePending())
-        {
-            engine->setConvolution (prepared);
-            convolution->acknowledge (prepared);
-        }
-    float* wl = downmix.getWritePointer (0);
-    float* wr = downmix.getWritePointer (1);
-    engine->process (wl, wr, n, nullptr, nullptr);
-
     multiDry.setTargetValue (dryDb <= -96.0 ? 0.0f : (float) juce::Decibels::decibelsToGain (dryDb + outDb));
     const float levels[3] = { snapshot[(std::size_t) params::centerWet], snapshot[(std::size_t) params::surroundWet],
                               snapshot[(std::size_t) params::heightWet] };
     for (int k = 0; k < 3; ++k)
         wetLevel[k].setTargetValue (levels[k] <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (levels[k]));
-    float dry[512];
-    for (int start = 0; start < n; start += 512)
+    for (; cleanDecorrelators < (int) decorrelators.size(); ++cleanDecorrelators) // (a bypass that ended early)
+        decorrelators[(std::size_t) cleanDecorrelators]->reset();
+
+    const int channels = (int) roles.size(), n = buffer.getNumSamples();
+    float dry[kSurroundChunk], wetGain[3][kSurroundChunk];
+    for (int start = 0; start < n; start += kSurroundChunk)
     {
-        const int m = std::min (512, n - start);
-        float wetGain[3][512];
+        const int m = std::min (kSurroundChunk, n - start);
+        downmix.clear (0, m);
+        for (int c = 0; c < channels; ++c)
+        {
+            const auto& r = roles[(std::size_t) c];
+            if (r.inWeight > 0.0f && r.side <= 0)
+                downmix.addFrom (0, 0, buffer, c, start, m, r.inWeight);
+            if (r.inWeight > 0.0f && r.side >= 0)
+                downmix.addFrom (1, 0, buffer, c, start, m, r.inWeight);
+        }
+        float* wl = downmix.getWritePointer (0);
+        float* wr = downmix.getWritePointer (1);
+        engine->process (wl, wr, m, sidechainL != nullptr ? sidechainL + start : nullptr, sidechainR != nullptr ? sidechainR + start : nullptr);
+        tailRecorder.process (loudestInput, wl, wr, m);
+
         for (int i = 0; i < m; ++i)
         {
             dry[i] = multiDry.getNextValue();
@@ -399,66 +414,63 @@ void ZygoteReverbProcessor::processMultichannel (juce::AudioBuffer<float>& buffe
             auto* d = decorrelators[(std::size_t) c].get();
             for (int i = 0; i < m; ++i)
             {
-                const float l = wl[start + i], rr = wr[start + i];
                 float wet = 0.0f;
                 if (r.kind == 0)
-                    wet = r.side < 0 ? l : rr;
+                    wet = r.side < 0 ? wl[i] : wr[i];
                 else if (r.kind != 2)
                 {
-                    const float src = r.side < 0 ? l : (r.side > 0 ? rr : 0.7071f * (l + rr));
+                    const float src = r.side < 0 ? wl[i] : (r.side > 0 ? wr[i] : 0.7071f * (wl[i] + wr[i]));
                     wet = (float) d->process ((double) src) * wetGain[r.kind == 1 ? 0 : (r.kind == 3 ? 1 : 2)][i];
                 }
                 out[i] = dry[i] * out[i] + wet;
             }
         }
     }
-    publishMeters();
-    for (int c = 0; c < 2; ++c)
-        MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
+}
+
+void ZygoteReverbProcessor::raisePeaks (std::atomic<float>* meter, const juce::AudioBuffer<float>& buffer, int channels) noexcept
+{
+    // Left and right meters; in surround each shows the loudest speaker of its side (the centre counts for both).
+    float peak[2] = { 0.0f, 0.0f };
+    for (int c = 0; c < channels; ++c)
+    {
+        const int side = channels == 2 ? 2 * c - 1 : roles[(std::size_t) c].side;
+        const float p = buffer.getMagnitude (c, 0, buffer.getNumSamples());
+        for (int k = 0; k < 2; ++k)
+            if (side == 0 || side == 2 * k - 1)
+                peak[k] = std::max (peak[k], p);
+    }
+    for (int k = 0; k < 2; ++k)
+        MeterState::raise (meter[k], peak[k]);
 }
 
 void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    if (getMainBusNumOutputChannels() > 2) // v0.5 surround and immersive layouts
-    {
-        // Soft bypass as in stereo: 20 ms between the processed and the untouched signal.
-        const int n = buffer.getNumSamples(), channels = std::min (buffer.getNumChannels(), dryMulti.getNumChannels());
-        const double target = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
-        if (target >= 1.0 && bypassMix >= 1.0)
-            return;
-        const bool fadingMulti = (target > 0.0 || bypassMix > 0.0) && n <= dryMulti.getNumSamples();
-        if (fadingMulti)
-            for (int c = 0; c < channels; ++c)
-                dryMulti.copyFrom (c, 0, buffer, c, 0, n);
-        processMultichannel (buffer, midi);
-        if (fadingMulti)
-        {
-            double mix = bypassMix;
-            for (int i = 0; i < n; ++i)
-            {
-                mix = mix < target ? std::min (target, mix + bypassStep) : std::max (target, mix - bypassStep);
-                for (int c = 0; c < channels; ++c)
-                {
-                    float* o = buffer.getWritePointer (c);
-                    o[i] += (float) mix * (dryMulti.getSample (c, i) - o[i]);
-                }
-            }
-            bypassMix = mix;
-        }
-        return;
-    }
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     const int inChannels = getMainBusNumInputChannels();
+    const bool surround = getMainBusNumOutputChannels() > 2; // v0.5 surround and immersive layouts
+    const int channels = surround ? (int) roles.size() : 2;
     meters.numInputChannels.store (inChannels, std::memory_order_relaxed);
-    if (n <= 0 || buffer.getNumChannels() < 2)
+    if (n <= 0 || channels < 2 || buffer.getNumChannels() < channels)
         return;
+    if (n > maxBlock) // a longer block than the host announced: in pieces
+    {
+        juce::MidiBuffer none;
+        for (int start = 0; start < n; start += maxBlock)
+        {
+            juce::AudioBuffer<float> piece (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, std::min (maxBlock, n - start));
+            processBlock (piece, start == 0 ? midi : none);
+        }
+        return;
+    }
 
     // Sidechain first: with a mono main input its first channel shares a buffer slot with the
     // right output, which the mono copy below overwrites.
     const float* sidechainL = nullptr;
     const float* sidechainR = nullptr;
-    if (auto* bus = getBus (true, 1); bus != nullptr && bus->isEnabled() && n <= sidechainCopy.getNumSamples())
+    float loudestSidechain = 0.0f;
+    if (auto* bus = getBus (true, 1); bus != nullptr && bus->isEnabled())
     {
         const auto sidechain = getBusBuffer (buffer, true, 1);
         if (const int sc = sidechain.getNumChannels(); sc > 0)
@@ -467,7 +479,8 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             sidechainCopy.copyFrom (1, 0, sidechain, std::min (1, sc - 1), 0, n);
             sidechainL = sidechainCopy.getReadPointer (0);
             sidechainR = sidechainCopy.getReadPointer (1);
-            MeterState::raise (meters.sidechainPeak, std::max (sidechainCopy.getMagnitude (0, 0, n), sidechainCopy.getMagnitude (1, 0, n)));
+            loudestSidechain = std::max (sidechainCopy.getMagnitude (0, 0, n), sidechainCopy.getMagnitude (1, 0, n));
+            MeterState::raise (meters.sidechainPeak, loudestSidechain);
         }
     }
     meters.sidechainConnected.store (sidechainL != nullptr ? 1 : 0, std::memory_order_relaxed);
@@ -485,12 +498,13 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
 
     float loudestInput = 0.0f;
-    for (int c = 0; c < 2; ++c)
-    {
-        const float peak = buffer.getMagnitude (c, 0, n);
-        MeterState::raise (meters.inputPeak[c], peak);
-        loudestInput = std::max (loudestInput, peak);
-    }
+    for (int c = 0; c < channels; ++c)
+        loudestInput = std::max (loudestInput, buffer.getMagnitude (c, 0, n));
+    raisePeaks (meters.inputPeak, buffer, channels);
+
+    // The controls, also while bypassed or resting: a note that ends then must not hold the freeze.
+    reader.read (snapshot);
+    handleMidi (midi); // v0.5: MIDI freeze and morph override the values read
 
     const double bypassTarget = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
     if (bypassTarget >= 1.0 && bypassMix >= 1.0)
@@ -498,67 +512,74 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         if (! engineIdle)
         {
             engine->beginReset(); // a later un-bypass starts from silence, not from a stale tail
+            cleanDecorrelators = 0;
             engineIdle = true;
         }
         engine->continueReset (n);
-        for (int c = 0; c < 2; ++c)
-            MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
+        if (cleanDecorrelators < (int) decorrelators.size())
+            decorrelators[(std::size_t) cleanDecorrelators++]->reset();
+        meters.paused.store (0, std::memory_order_relaxed);
+        raisePeaks (meters.outputPeak, buffer, channels);
         return;
     }
     engineIdle = false;
 
-    const bool fading = bypassTarget > 0.0 || bypassMix > 0.0;
-    if (! fading && restOnSilence (buffer, loudestInput))
-        return; // v0.5: the tail has died away and no input came: nothing to compute
-    if (fading && n <= dryCopy.getNumSamples())
-        for (int c = 0; c < 2; ++c)
-            dryCopy.copyFrom (c, 0, buffer, c, 0, n);
-
+    bool changed = snapshot != settledValues; // (as set, before the morph and the modulation move them)
+    if (changed)
+        settledValues = snapshot;
+    applyMorph (snapshot);                       // v0.5: A/B Morph towards the other compare slot
+    applyModulation (snapshot, n, loudestInput); // v0.5 modulation matrix
     if (! engine->isConvolutionCrossfading())
         if (const auto* prepared = convolution->takePending())
         {
             engine->setConvolution (prepared); // lock-free hand-off; the builder frees old data later
             convolution->acknowledge (prepared);
+            updateRestTime(); // (another IR, another tail)
+            changed = true;
         }
-    reader.read (snapshot);
-    handleMidi (midi);    // v0.5: MIDI freeze and morph override the values read
-    applyMorph (snapshot); // v0.5: A/B Morph towards the other compare slot
-    applyModulation (snapshot, n, loudestInput); // v0.5 modulation matrix
-    if (const double tempo = lastTempo.load (std::memory_order_relaxed); tempo != mappedTempo || snapshot != mappedValues)
-    {
-        mappedSettings = params::mapToEngine (snapshot.data(), tempo, getSampleRate());
-        mappedValues = snapshot;
-        mappedTempo = tempo;
-        // v0.5 pause on silence: the output must have fallen below -120 dBFS, i.e. about 1.85 times
-        // the -60 dB tail estimate (infinite while frozen), plus a margin.
-        const double tail = estimateTailSeconds (snapshot.data(), tempo, engine->convolutionTailSeconds (snapshot[(std::size_t) params::convTailDecay]));
-        restAfterS = std::isfinite (tail) ? 1.85 * tail + 0.25 : 1.0e9;
-    }
-    engine->setSettings (mappedSettings);
-    engine->process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, sidechainL, sidechainR);
 
-    if (fading && n <= dryCopy.getNumSamples())
+    const bool fading = bypassTarget > 0.0 || bypassMix > 0.0;
+    const bool keyed = mappedSettings.smart.duckFromSidechain && loudestSidechain > kSilence; // (the ducking follows the key)
+    if (! fading && restOnSilence (buffer, channels, loudestInput > kSilence || keyed, changed))
+        return; // v0.5: the tail has died away and no input came: nothing to compute
+    if (fading)
+        for (int c = 0; c < channels; ++c)
+            dryCopy.copyFrom (c, 0, buffer, c, 0, n);
+
+    if (const double tempo = lastTempo.load (std::memory_order_relaxed); tempo != mappedTempo || snapshot != mappedValues)
+        mapSettings (tempo);
+    if (surround)
+        renderSurround (buffer, sidechainL, sidechainR, loudestInput);
+    else
     {
-        float* l = buffer.getWritePointer (0);
-        float* r = buffer.getWritePointer (1);
-        const float* dl = dryCopy.getReadPointer (0);
-        const float* dr = dryCopy.getReadPointer (1);
-        for (int i = 0; i < n; ++i)
+        engine->setSettings (mappedSettings);
+        engine->process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, sidechainL, sidechainR);
+    }
+
+    if (fading)
+    {
+        const double from = bypassMix;
+        for (int c = 0; c < channels; ++c)
         {
-            bypassMix = (bypassMix < bypassTarget) ? std::min (bypassTarget, bypassMix + bypassStep)
-                                                   : std::max (bypassTarget, bypassMix - bypassStep);
-            l[i] += (float) bypassMix * (dl[i] - l[i]);
-            r[i] += (float) bypassMix * (dr[i] - r[i]);
+            float* out = buffer.getWritePointer (c);
+            const float* dry = dryCopy.getReadPointer (c);
+            bypassMix = from;
+            for (int i = 0; i < n; ++i)
+            {
+                bypassMix = (bypassMix < bypassTarget) ? std::min (bypassTarget, bypassMix + bypassStep)
+                                                       : std::max (bypassTarget, bypassMix - bypassStep);
+                out[i] += (float) bypassMix * (dry[i] - out[i]);
+            }
         }
     }
     publishMeters();
-    {
-        const float outPeak = std::max (buffer.getMagnitude (0, 0, n), buffer.getMagnitude (1, 0, n));
-        silentOutput = outPeak < kSilence ? silentOutput + n : 0.0;
-    }
-    tailRecorder.process (loudestInput, buffer.getReadPointer (0), buffer.getReadPointer (1), n);
-    for (int c = 0; c < 2; ++c)
-        MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
+    float loudestOutput = 0.0f;
+    for (int c = 0; c < channels; ++c)
+        loudestOutput = std::max (loudestOutput, buffer.getMagnitude (c, 0, n));
+    silentOutput = loudestOutput < kSilence ? silentOutput + n : 0.0;
+    if (! surround)
+        tailRecorder.process (loudestInput, buffer.getReadPointer (0), buffer.getReadPointer (1), n);
+    raisePeaks (meters.outputPeak, buffer, channels);
 }
 
 void ZygoteReverbProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)

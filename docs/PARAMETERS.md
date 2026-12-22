@@ -25,6 +25,18 @@ e `convSource` una (Spring Tank): i valori salvati in preset e sessioni restano 
 dell'host scritta su questi due parametri a scelta va invece riscritta, perché l'host la memorizza come
 frazione dell'intervallo.
 
+Aggiunti nella v0.5: `engine` ha una terza scelta (*Classic 0.4*, con cui si caricano le sessioni della v0.4);
+nel gruppo *Reverb* `motion`, `toneCorrection`, `preDelaySync`/`preDelayDiv`; nel gruppo *Early* i microfoni e
+la diffusione delle pareti (`erMicPattern`, `erMicAngle`, `erScatter`); nel gruppo *Shape* il gate (`gate…`) e
+i convertitori vintage (`vin…`, vedi [CHARACTER.md](CHARACTER.md)); nel gruppo *DecayEq* le bande in dB/s
+(`decBandUnit`, `decB1Rate`, `decB2Rate`); `adMode` in *Smart* (Adaptive Decay); `dlyInterp`; `bassMono…`,
+`abMorph`, il controllo MIDI e i livelli di centro, surround e altezza in *Output*; la matrice di modulazione
+(`lfo…`, `env…`, `mod1…6Src/Dst/Amt`, vedi [MODULATION.md](MODULATION.md)) in *Modulation*; le due sorgenti
+fisiche di IR (`pl…`, `rd…`, vedi [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md)) in *Convolution*. Tutti hanno
+valori predefiniti neutri. `abMorph` e i parametri MIDI appartengono alla sessione, non ai preset. In fondo alla
+tabella c'è l'elenco dei bersagli della matrice di modulazione, con il numero che `mod1Dst` … `mod6Dst` salvano:
+cresce solo in fondo, quindi i numeri salvati restano validi.
+
 | ID | Name | Type | Range | Default | Unit | Group |
 |---|---|---|---|---|---|---|
 | `inputGain` | Input | float | -24 .. 24 | 0 | dB | Output |
@@ -113,7 +125,7 @@ frazione dell'intervallo.
 | `difStages` | Diffuser Stages | int | 2 .. 8 | 6 |  | Diffusion |
 | `difSize` | Diffuser Size | float | 2 .. 60 (skewed) | 18 | ms | Diffusion |
 | `convMode` | Conv Mode | choice | Convolution / Hybrid | Convolution |  | Convolution |
-| `convSource` | IR Source | choice | User IR File / Velvet Room / Velvet Hall / Velvet Cathedral / Velvet Plate / Dark Velvet Chamber / Gated Room / Gated Hall / Reverse Swell / Reverse Long / Nonlinear Burst / Bloom Space / Sparse Grain / Spring Tank | Velvet Hall |  | Convolution |
+| `convSource` | IR Source | choice | User IR File / Velvet Room / Velvet Hall / Velvet Cathedral / Velvet Plate / Dark Velvet Chamber / Gated Room / Gated Hall / Reverse Swell / Reverse Long / Nonlinear Burst / Bloom Space / Sparse Grain / Spring Tank / Physical Plate / Room Designer | Velvet Hall |  | Convolution |
 | `convOrder` | 4-Channel Order | choice | LL LR RL RR / LL RL LR RR | LL LR RL RR |  | Convolution |
 | `convLevel` | Conv Level | float | -24 .. 12 | 0 | dB | Convolution |
 | `convPreDelay` | Conv Pre-Delay | float | 0 .. 500 (skewed) | 0 | ms | Convolution |
@@ -175,7 +187,7 @@ frazione dell'intervallo.
 | `adAttack` | Damping Attack | float | 1 .. 200 (skewed) | 20 | ms | Smart |
 | `adRelease` | Damping Release | float | 20 .. 2000 (skewed) | 300 | ms | Smart |
 | `freezeMod` | Freeze Modulation | bool | off / on | off |  | Reverb |
-| `engine` | Sound Engine | choice | Current / Classic 0.3 | Current |  | Reverb |
+| `engine` | Sound Engine | choice | Current / Classic 0.3 / Classic 0.4 | Current |  | Reverb |
 | `freezeMode` | Freeze Mode | choice | Freeze / Infinite / Near-Infinite / Kill Input | Freeze |  | Reverb |
 | `slopes` | Decay Slopes | choice | Single / Double / Triple | Single |  | Shape |
 | `slope2Time` | Slope 2 Time | float | 0.05 .. 10 (skewed) | 2.5 | x | Shape |
@@ -186,13 +198,81 @@ frazione dell'intervallo.
 | `shimPitch` | Shimmer Pitch | int | -24 .. 24 | 12 | st | Shape |
 | `shimTone` | Shimmer Tone | float | 1000 .. 16000 (skewed) | 7000 | Hz | Shape |
 | `dlyReverse` | Reverse | bool | off / on | off |  | Delay |
-| `convSourceB` | IR Source B | choice | User IR File / Velvet Room / Velvet Hall / Velvet Cathedral / Velvet Plate / Dark Velvet Chamber / Gated Room / Gated Hall / Reverse Swell / Reverse Long / Nonlinear Burst / Bloom Space / Sparse Grain / Spring Tank | Velvet Plate |  | Convolution |
+| `convSourceB` | IR Source B | choice | User IR File / Velvet Room / Velvet Hall / Velvet Cathedral / Velvet Plate / Dark Velvet Chamber / Gated Room / Gated Hall / Reverse Swell / Reverse Long / Nonlinear Burst / Bloom Space / Sparse Grain / Spring Tank / Physical Plate / Room Designer | Velvet Plate |  | Convolution |
 | `convMorph` | IR Morph | float | 0 .. 100 | 0 | % | Convolution |
 | `sprDecay` | Spring Decay | float | 0.3 .. 6 (skewed) | 2.2 | s | Convolution |
 | `sprEcho` | Spring Echo Time | float | 15 .. 90 | 42 | ms | Convolution |
 | `sprTone` | Spring Transition | float | 1500 .. 6000 (skewed) | 4200 | Hz | Convolution |
 | `sprCount` | Springs | int | 1 .. 3 | 3 |  | Convolution |
 | `sprWash` | Spring Wash | float | 0 .. 100 | 50 | % | Convolution |
+| `erMicPattern` | Mic Pattern | choice | Omni / Wide Cardioid / Cardioid / Supercardioid / Hypercardioid / Figure-8 | Omni |  | Early |
+| `erMicAngle` | Mic Angle | float | 0 .. 90 | 45 | deg | Early |
+| `erScatter` | Wall Diffusion | float | 0 .. 100 | 0 | % | Early |
+| `motion` | Motion | float | 0 .. 100 | 0 | % | Reverb |
+| `dlyInterp` | Delay Interpolation | choice | Hermite / Lagrange | Hermite |  | Delay |
+| `toneCorrection` | Tone Correction | bool | off / on | off |  | Reverb |
+| `decBandUnit` | Decay Band Unit | choice | Multiplier / Decay Rate | Multiplier |  | DecayEq |
+| `decB1Rate` | Decay Band 1 Rate | float | -60 .. 240 | 0 | dB/s | DecayEq |
+| `decB2Rate` | Decay Band 2 Rate | float | -60 .. 240 | 0 | dB/s | DecayEq |
+| `adMode` | Damping Mode | choice | Wet EQ / Decay | Wet EQ |  | Smart |
+| `abMorph` | A/B Morph | float | 0 .. 100 | 0 | % | Output |
+| `midiFreeze` | MIDI Freeze | choice | Off / Hold (any note) / Toggle (any note) | Off |  | Output |
+| `midiMorphCc` | MIDI Morph CC | choice | Off / CC1 Mod Wheel / CC2 Breath / CC4 Foot / CC11 Expression / CC64 Sustain | Off |  | Output |
+| `preDelaySync` | Pre-Delay Sync | bool | off / on | off |  | Reverb |
+| `preDelayDiv` | Pre-Delay Note | choice | 1/64 / 1/32T / 1/32 / 1/16T / 1/32D / 1/16 / 1/8T / 1/16D / 1/8 / 1/4T / 1/8D / 1/4 / 1/2T / 1/4D / 1/2 / 1/1T / 1/2D / 1/1 / 2/1 | 1/16 |  | Reverb |
+| `gateOn` | Gate | bool | off / on | off |  | Shape |
+| `gateThreshold` | Gate Threshold | float | -80 .. 0 | -40 | dB | Shape |
+| `gateHold` | Gate Hold | float | 0 .. 2000 (skewed) | 300 | ms | Shape |
+| `gateRelease` | Gate Release | float | 1 .. 1000 (skewed) | 40 | ms | Shape |
+| `gateKey` | Gate Key | choice | Input / Wet | Input |  | Shape |
+| `bassMono` | Wet Bass Mono | bool | off / on | off |  | Output |
+| `bassMonoFreq` | Bass Mono Below | float | 40 .. 400 (skewed) | 120 | Hz | Output |
+| `lfo1Shape` | LFO 1 Shape | choice | Sine / Triangle / Saw Up / Saw Down / Square / Smooth Random / Sample & Hold | Sine |  | Modulation |
+| `lfo1Rate` | LFO 1 Rate | float | 0.01 .. 20 (skewed) | 0.5 | Hz | Modulation |
+| `lfo1Sync` | LFO 1 Sync | bool | off / on | off |  | Modulation |
+| `lfo1Div` | LFO 1 Note | choice | 1/64 / 1/32T / 1/32 / 1/16T / 1/32D / 1/16 / 1/8T / 1/16D / 1/8 / 1/4T / 1/8D / 1/4 / 1/2T / 1/4D / 1/2 / 1/1T / 1/2D / 1/1 / 2/1 | 1/2 |  | Modulation |
+| `lfo2Shape` | LFO 2 Shape | choice | Sine / Triangle / Saw Up / Saw Down / Square / Smooth Random / Sample & Hold | Sine |  | Modulation |
+| `lfo2Rate` | LFO 2 Rate | float | 0.01 .. 20 (skewed) | 0.13 | Hz | Modulation |
+| `lfo2Sync` | LFO 2 Sync | bool | off / on | off |  | Modulation |
+| `lfo2Div` | LFO 2 Note | choice | 1/64 / 1/32T / 1/32 / 1/16T / 1/32D / 1/16 / 1/8T / 1/16D / 1/8 / 1/4T / 1/8D / 1/4 / 1/2T / 1/4D / 1/2 / 1/1T / 1/2D / 1/1 / 2/1 | 1/1 |  | Modulation |
+| `envAttack` | Envelope Attack | float | 1 .. 500 (skewed) | 10 | ms | Modulation |
+| `envRelease` | Envelope Release | float | 10 .. 5000 (skewed) | 300 | ms | Modulation |
+| `mod1Src` | Mod 1 Source | choice | Off / LFO 1 / LFO 2 / Envelope | Off |  | Modulation |
+| `mod1Dst` | Mod 1 Target | int | 0 .. 1023 | 0 |  | Modulation |
+| `mod1Amt` | Mod 1 Amount | float | -100 .. 100 | 0 | % | Modulation |
+| `mod2Src` | Mod 2 Source | choice | Off / LFO 1 / LFO 2 / Envelope | Off |  | Modulation |
+| `mod2Dst` | Mod 2 Target | int | 0 .. 1023 | 0 |  | Modulation |
+| `mod2Amt` | Mod 2 Amount | float | -100 .. 100 | 0 | % | Modulation |
+| `mod3Src` | Mod 3 Source | choice | Off / LFO 1 / LFO 2 / Envelope | Off |  | Modulation |
+| `mod3Dst` | Mod 3 Target | int | 0 .. 1023 | 0 |  | Modulation |
+| `mod3Amt` | Mod 3 Amount | float | -100 .. 100 | 0 | % | Modulation |
+| `mod4Src` | Mod 4 Source | choice | Off / LFO 1 / LFO 2 / Envelope | Off |  | Modulation |
+| `mod4Dst` | Mod 4 Target | int | 0 .. 1023 | 0 |  | Modulation |
+| `mod4Amt` | Mod 4 Amount | float | -100 .. 100 | 0 | % | Modulation |
+| `mod5Src` | Mod 5 Source | choice | Off / LFO 1 / LFO 2 / Envelope | Off |  | Modulation |
+| `mod5Dst` | Mod 5 Target | int | 0 .. 1023 | 0 |  | Modulation |
+| `mod5Amt` | Mod 5 Amount | float | -100 .. 100 | 0 | % | Modulation |
+| `mod6Src` | Mod 6 Source | choice | Off / LFO 1 / LFO 2 / Envelope | Off |  | Modulation |
+| `mod6Dst` | Mod 6 Target | int | 0 .. 1023 | 0 |  | Modulation |
+| `mod6Amt` | Mod 6 Amount | float | -100 .. 100 | 0 | % | Modulation |
+| `centerWet` | Centre Wet | float | -60 .. 6 | -6 | dB | Output |
+| `surroundWet` | Surround Wet | float | -60 .. 6 | 0 | dB | Output |
+| `heightWet` | Height Wet | float | -60 .. 6 | -3 | dB | Output |
+| `plSize` | Plate Size | float | 0 .. 100 | 50 | % | Convolution |
+| `plDecay` | Plate Decay | float | 0.5 .. 10 (skewed) | 3.5 | s | Convolution |
+| `plDamping` | Plate Damping | float | 1000 .. 12000 (skewed) | 4000 | Hz | Convolution |
+| `plWidth` | Plate Pickups | float | 0 .. 100 | 70 | % | Convolution |
+| `rdWidth` | Room Width | float | 2 .. 50 (skewed) | 12 | m | Convolution |
+| `rdLength` | Room Length | float | 2 .. 80 (skewed) | 20 | m | Convolution |
+| `rdHeight` | Room Height | float | 2 .. 30 (skewed) | 8 | m | Convolution |
+| `rdWalls` | Walls | choice | Concrete / Brick / Plaster / Wood Panels / Glass / Carpet / Heavy Curtains / Acoustic Tiles / Audience / Marble | Plaster |  | Convolution |
+| `rdFloor` | Floor | choice | Concrete / Brick / Plaster / Wood Panels / Glass / Carpet / Heavy Curtains / Acoustic Tiles / Audience / Marble | Wood Panels |  | Convolution |
+| `rdCeiling` | Ceiling | choice | Concrete / Brick / Plaster / Wood Panels / Glass / Carpet / Heavy Curtains / Acoustic Tiles / Audience / Marble | Plaster |  | Convolution |
+| `rdDistance` | Room Distance | float | 0 .. 100 | 40 | % | Convolution |
+| `vinOn` | Vintage Digital | bool | off / on | off |  | Shape |
+| `vinRate` | Converter Clock | float | 4000 .. 40000 (skewed) | 24000 | Hz | Shape |
+| `vinBits` | Converter Bits | int | 6 .. 16 | 12 | bit | Shape |
+| `vinAlias` | Aliasing | float | 0 .. 100 | 25 | % | Shape |
 | `snd_er_late` | Send Early Reflections > Late Tail | float | 0 .. 100 | 30 | % | Routing |
 | `snd_er_dly` | Send Early Reflections > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_pp` | Send Early Reflections > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
@@ -598,4 +678,52 @@ frazione dell'intervallo.
 | `geqOutS30` | Output GEQ 16 kHz | float | -100 .. 100 | 0 | % | GEQ |
 | `geqOutS31` | Output GEQ 20 kHz | float | -100 .. 100 | 0 | % | GEQ |
 
-570 parameters (166 fixed, 72 routing sends, 264 parametric EQ, 68 graphic EQ).
+638 parameters (234 fixed, 72 routing sends, 264 parametric EQ, 68 graphic EQ).
+
+## Modulation targets
+
+340 targets, numbered from 0:
+
+0 `eqInB1Freq`, 1 `eqInB1Gain`, 2 `eqInB1Q`, 3 `eqInB2Freq`, 4 `eqInB2Gain`, 5 `eqInB2Q`, 6 `eqInB3Freq`, 7 `eqInB3Gain`,
+8 `eqInB3Q`, 9 `eqInB4Freq`, 10 `eqInB4Gain`, 11 `eqInB4Q`, 12 `eqInB5Freq`, 13 `eqInB5Gain`, 14 `eqInB5Q`, 15 `eqInB6Freq`,
+16 `eqInB6Gain`, 17 `eqInB6Q`, 18 `eqInB7Freq`, 19 `eqInB7Gain`, 20 `eqInB7Q`, 21 `eqInB8Freq`, 22 `eqInB8Gain`, 23 `eqInB8Q`,
+24 `eqErB1Freq`, 25 `eqErB1Gain`, 26 `eqErB1Q`, 27 `eqErB2Freq`, 28 `eqErB2Gain`, 29 `eqErB2Q`, 30 `eqErB3Freq`, 31 `eqErB3Gain`,
+32 `eqErB3Q`, 33 `eqErB4Freq`, 34 `eqErB4Gain`, 35 `eqErB4Q`, 36 `eqErB5Freq`, 37 `eqErB5Gain`, 38 `eqErB5Q`, 39 `eqErB6Freq`,
+40 `eqErB6Gain`, 41 `eqErB6Q`, 42 `eqErB7Freq`, 43 `eqErB7Gain`, 44 `eqErB7Q`, 45 `eqErB8Freq`, 46 `eqErB8Gain`, 47 `eqErB8Q`,
+48 `eqLateB1Freq`, 49 `eqLateB1Gain`, 50 `eqLateB1Q`, 51 `eqLateB2Freq`, 52 `eqLateB2Gain`, 53 `eqLateB2Q`, 54 `eqLateB3Freq`, 55 `eqLateB3Gain`,
+56 `eqLateB3Q`, 57 `eqLateB4Freq`, 58 `eqLateB4Gain`, 59 `eqLateB4Q`, 60 `eqLateB5Freq`, 61 `eqLateB5Gain`, 62 `eqLateB5Q`, 63 `eqLateB6Freq`,
+64 `eqLateB6Gain`, 65 `eqLateB6Q`, 66 `eqLateB7Freq`, 67 `eqLateB7Gain`, 68 `eqLateB7Q`, 69 `eqLateB8Freq`, 70 `eqLateB8Gain`, 71 `eqLateB8Q`,
+72 `eqDlyB1Freq`, 73 `eqDlyB1Gain`, 74 `eqDlyB1Q`, 75 `eqDlyB2Freq`, 76 `eqDlyB2Gain`, 77 `eqDlyB2Q`, 78 `eqDlyB3Freq`, 79 `eqDlyB3Gain`,
+80 `eqDlyB3Q`, 81 `eqDlyB4Freq`, 82 `eqDlyB4Gain`, 83 `eqDlyB4Q`, 84 `eqDlyB5Freq`, 85 `eqDlyB5Gain`, 86 `eqDlyB5Q`, 87 `eqDlyB6Freq`,
+88 `eqDlyB6Gain`, 89 `eqDlyB6Q`, 90 `eqDlyB7Freq`, 91 `eqDlyB7Gain`, 92 `eqDlyB7Q`, 93 `eqDlyB8Freq`, 94 `eqDlyB8Gain`, 95 `eqDlyB8Q`,
+96 `eqOutB1Freq`, 97 `eqOutB1Gain`, 98 `eqOutB1Q`, 99 `eqOutB2Freq`, 100 `eqOutB2Gain`, 101 `eqOutB2Q`, 102 `eqOutB3Freq`, 103 `eqOutB3Gain`,
+104 `eqOutB3Q`, 105 `eqOutB4Freq`, 106 `eqOutB4Gain`, 107 `eqOutB4Q`, 108 `eqOutB5Freq`, 109 `eqOutB5Gain`, 110 `eqOutB5Q`, 111 `eqOutB6Freq`,
+112 `eqOutB6Gain`, 113 `eqOutB6Q`, 114 `eqOutB7Freq`, 115 `eqOutB7Gain`, 116 `eqOutB7Q`, 117 `eqOutB8Freq`, 118 `eqOutB8Gain`, 119 `eqOutB8Q`,
+120 `eqFbB1Freq`, 121 `eqFbB1Gain`, 122 `eqFbB1Q`, 123 `eqFbB2Freq`, 124 `eqFbB2Gain`, 125 `eqFbB2Q`, 126 `eqFbB3Freq`, 127 `eqFbB3Gain`,
+128 `eqFbB3Q`, 129 `geqInS01`, 130 `geqInS02`, 131 `geqInS03`, 132 `geqInS04`, 133 `geqInS05`, 134 `geqInS06`, 135 `geqInS07`,
+136 `geqInS08`, 137 `geqInS09`, 138 `geqInS10`, 139 `geqInS11`, 140 `geqInS12`, 141 `geqInS13`, 142 `geqInS14`, 143 `geqInS15`,
+144 `geqInS16`, 145 `geqInS17`, 146 `geqInS18`, 147 `geqInS19`, 148 `geqInS20`, 149 `geqInS21`, 150 `geqInS22`, 151 `geqInS23`,
+152 `geqInS24`, 153 `geqInS25`, 154 `geqInS26`, 155 `geqInS27`, 156 `geqInS28`, 157 `geqInS29`, 158 `geqInS30`, 159 `geqInS31`,
+160 `geqOutS01`, 161 `geqOutS02`, 162 `geqOutS03`, 163 `geqOutS04`, 164 `geqOutS05`, 165 `geqOutS06`, 166 `geqOutS07`, 167 `geqOutS08`,
+168 `geqOutS09`, 169 `geqOutS10`, 170 `geqOutS11`, 171 `geqOutS12`, 172 `geqOutS13`, 173 `geqOutS14`, 174 `geqOutS15`, 175 `geqOutS16`,
+176 `geqOutS17`, 177 `geqOutS18`, 178 `geqOutS19`, 179 `geqOutS20`, 180 `geqOutS21`, 181 `geqOutS22`, 182 `geqOutS23`, 183 `geqOutS24`,
+184 `geqOutS25`, 185 `geqOutS26`, 186 `geqOutS27`, 187 `geqOutS28`, 188 `geqOutS29`, 189 `geqOutS30`, 190 `geqOutS31`, 191 `inputGain`,
+192 `dry`, 193 `wet`, 194 `outputGain`, 195 `width`, 196 `wetLowCut`, 197 `wetHighCut`, 198 `size`, 199 `decay`,
+200 `lowDecay`, 201 `highDecay`, 202 `lowCross`, 203 `highCross`, 204 `preDelay`, 205 `diffusion`, 206 `modulation`, 207 `modRate`,
+208 `lateLevel`, 209 `earlyLevel`, 210 `earlyShape`, 211 `earlyDistance`, 212 `earlySpread`, 213 `earlyDamping`, 214 `dlyTimeL`, 215 `dlyTimeR`,
+216 `dlyFeedback`, 217 `dlyCross`, 218 `dlyLowCut`, 219 `dlyHighCut`, 220 `dlyDrive`, 221 `dlyDiffusion`, 222 `dlyWow`, 223 `dlyFlutter`,
+224 `dlyDuck`, 225 `dlyDuckThresh`, 226 `dlyTap1`, 227 `dlyTap2`, 228 `dlyTap3`, 229 `dlyTap4`, 230 `ppStages`, 231 `ppTime`,
+232 `ppAsym`, 233 `ppFeedback`, 234 `ppWidth`, 235 `ppMono`, 236 `ppLowCut`, 237 `ppHighCut`, 238 `ppDiffusion`, 239 `ppMod`,
+240 `choVoices`, 241 `choDelay`, 242 `choSpread`, 243 `choDepth`, 244 `choRate`, 245 `choRandom`, 246 `choStereo`, 247 `choFeedback`,
+248 `flaManual`, 249 `flaDepth`, 250 `flaRate`, 251 `flaFeedback`, 252 `flaMix`, 253 `flaPhase`, 254 `difAmount`, 255 `difStages`,
+256 `difSize`, 257 `convLevel`, 258 `convPreDelay`, 259 `convStart`, 260 `convLength`, 261 `convLowCut`, 262 `convHighCut`, 263 `convWidth`,
+264 `convSplit`, 265 `convTailDecay`, 266 `convTailLevel`, 267 `decEq01`, 268 `decEq02`, 269 `decEq03`, 270 `decEq04`, 271 `decEq05`,
+272 `decEq06`, 273 `decEq07`, 274 `decEq08`, 275 `decEq09`, 276 `decEq10`, 277 `decB1Freq`, 278 `decB1Q`, 279 `decB1Scale`,
+280 `decB2Freq`, 281 `decB2Q`, 282 `decB2Scale`, 283 `modXover`, 284 `modLowDepth`, 285 `duckRange`, 286 `duckThresh`, 287 `duckAttack`,
+288 `duckHold`, 289 `duckRelease`, 290 `tgAmount`, 291 `tgSensitivity`, 292 `tgRecovery`, 293 `clrDeEss`, 294 `clrDeEssFreq`, 295 `clrMud`,
+296 `clrMudFreq`, 297 `adDepth`, 298 `adFreq`, 299 `adQ`, 300 `adSensitivity`, 301 `adAttack`, 302 `adRelease`, 303 `slope2Time`,
+304 `slope2Level`, 305 `slope3Time`, 306 `slope3Level`, 307 `shimAmount`, 308 `shimPitch`, 309 `shimTone`, 310 `convMorph`, 311 `sprDecay`,
+312 `sprEcho`, 313 `sprTone`, 314 `sprCount`, 315 `sprWash`, 316 `erMicAngle`, 317 `erScatter`, 318 `motion`, 319 `decB1Rate`,
+320 `decB2Rate`, 321 `abMorph`, 322 `gateThreshold`, 323 `gateHold`, 324 `gateRelease`, 325 `bassMonoFreq`, 326 `centerWet`, 327 `surroundWet`,
+328 `heightWet`, 329 `plSize`, 330 `plDecay`, 331 `plDamping`, 332 `plWidth`, 333 `rdWidth`, 334 `rdLength`, 335 `rdHeight`,
+336 `rdDistance`, 337 `vinRate`, 338 `vinBits`, 339 `vinAlias`.
