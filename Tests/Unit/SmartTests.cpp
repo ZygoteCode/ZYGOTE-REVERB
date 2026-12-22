@@ -7,6 +7,8 @@
 #include "DSP/Modulation/ChorusEngine.h"
 #include "Support/AllocationCounter.h"
 
+#include <memory>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -136,14 +138,17 @@ TEST_CASE ("External sidechain keys the ducking; without it the input is used", 
     Random rng (5u);
     for (std::size_t i = (std::size_t) (1.5 * kFs); i < key.l.size(); ++i)
         key.l[i] = key.r[i] = (float) (0.5 * rng.nextBipolar());
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& e = *eOwner;
     const auto out = render (s, in, &key, &e);
     REQUIRE_FALSE (e.getTelemetry().sidechainMissing);
     const double before = energy (out.l, 0.8, 1.4), after = energy (out.l, 2.2, 2.9);
     INFO ("wet before key " << before << ", while key plays " << after);
     REQUIRE (after < 0.2 * before);
 
-    ZusteEngine f;
+    auto fOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+
+    auto& f = *fOwner;
     (void) render (s, in, nullptr, &f);
     REQUIRE (f.getTelemetry().sidechainMissing); // reported, input used instead
 }
@@ -301,7 +306,8 @@ TEST_CASE ("Engine with every intelligent control and EQ active does not allocat
     s.eqOutput.bands[2] = { true, EqBandType::Bell, 2000.0, -3.0, 1.0, EqStereoMode::Mid };
     s.geqInput.bands = 31;
     s.geqInput.sliders[10] = 0.5;
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& e = *eOwner;
     e.setSettings (s);
     e.prepare (kFs, 512);
     std::vector<float> l (512), r (512), sc (512);

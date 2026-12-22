@@ -244,6 +244,7 @@ private:
         int stages = 0;          // decay-EQ stages of the newest design ...
         int stagesRunning = 0;   // ... and those still processed while they fade out
         double filterFade = 1.0; // 0 .. 1 from the previous filters to the newest design
+        double fadeStep = 0.0;   // its step per sample (0: the standard 20 ms)
     };
     struct Filters // attenuation filters of all lines as designed (the filter states are unused)
     {

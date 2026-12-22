@@ -65,12 +65,15 @@ private:
     double splitFade = 1.0, splitStep = 0.0; // what enters its delay lines fades in when it starts
     ControlRateLfo lfo[2];
     double fbState[2] {};
-    OnePoleSmoother manual, depth, feedback, mix, throughZero, lowDepth;
+    CriticalSmoother manual; // v0.5: the delay leaves and reaches a new value without a jump in speed
+    OnePoleSmoother depth, feedback, mix, throughZero, lowDepth;
     // A new shape or stereo phase moves the sweep: each channel keeps its place and the distance to
     // the new one dies out.
     FlangerSettings requested;
     bool configured = false, running = false, rejoin = false;
-    double sweep[2] {}, lag[2] {}, aLag = 0.0;
+    double sweep[2] {}, lag[2] {}, lagSpeed[2] {}, lagW = 0.0, lagDecay = 0.0; // lag: critically damped (v0.5)
+    double sweepBefore[2] {}, oldVelocity[2] {}, rejoinLfo[2] {};
+    bool settleSpeed[2] {};
 };
 
 } // namespace zygote::reverb

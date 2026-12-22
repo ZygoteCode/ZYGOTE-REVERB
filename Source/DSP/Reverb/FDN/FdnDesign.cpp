@@ -330,6 +330,35 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
     l.maxGain = gain * worst;
     if (running && ! isSilent (l))
     {
+        // The coefficients move once per block of the network: a large change of the loop gain (a
+        // decay cut from 30 s to 0.1 s) moves in proportionally smaller steps, over up to 200 ms
+        // instead of 20 (v0.5: those steps were heard as a click).
+        // The change: largest difference of the per-pass gain, running against designed, over the ten
+        // octave centres (gain, shelves and decay EQ together).
+        auto powerOf = [&] (const auto& source, int stages, double t) {
+            const double p1 = t * t / (1.0 + t * t), p0 = 1.0 - p1, p2 = 4.0 * p0 * p1;
+            auto shelfAt = [&] (const FdnBlock::Shelf& s) { return SquaredResponse ({ s.b0[i], s.b1[i], s.b2[i], s.a1[i], s.a2[i] }).at (p0, p1, p2); };
+            double power = source.gain[i] * source.gain[i] * shelfAt (source.low) * shelfAt (source.high);
+            for (int e = 0; e < stages; ++e)
+            {
+                const auto& s = source.stage[e];
+                SvfCoefficients c;
+                c.g = s.a2[i] / s.a1[i];
+                c.k = c.g > 0.0 ? (1.0 / s.a1[i] - 1.0) / c.g - c.g : 1.0;
+                c.m0 = s.m0[i];
+                c.m1 = s.m1[i];
+                c.m2 = s.m2[i];
+                power *= std::norm (c.responseAtTan (t));
+            }
+            return std::max (power, 1.0e-30);
+        };
+        double changeDb = 0.0;
+        for (const double f : DecaySpec::kGraphicCentres) // the ten octave centres of the decay EQ
+        {
+            const double t = std::tan (kPi * std::min (f, 0.45 * fs) / fs);
+            changeDb = std::max (changeDb, std::abs (toDb (powerOf (designed, l.stages, t)) - toDb (powerOf (block, l.stagesRunning, t))));
+        }
+        l.fadeStep = lengthFadeStep / std::clamp (1.0 + changeDb / 5.0, 1.0, 10.0); // up to 200 ms
         l.filterFade = fadeRestart (l.filterFade);
         filtersFading = true;
     }
@@ -402,7 +431,8 @@ void FeedbackDelayNetwork::fadeFilters() noexcept
     for (int i = 0; i < activeLines; ++i)
     {
         auto& t = lines[(std::size_t) i].filterFade;
-        const double after = std::min (1.0, t + kBlock * lengthFadeStep);
+        const double step = lines[(std::size_t) i].fadeStep > 0.0 ? lines[(std::size_t) i].fadeStep : lengthFadeStep;
+        const double after = std::min (1.0, t + kBlock * step);
         keep[i] = 1.0 - fadeShare (t, after);
         ended = ended || (t < 1.0 && after >= 1.0);
         more = more || after < 1.0;

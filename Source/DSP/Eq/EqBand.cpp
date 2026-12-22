@@ -385,7 +385,15 @@ namespace
         const bool gains = shape == Shape::Bell || shape == Shape::LowShelf || shape == Shape::HighShelf;
         const double f = std::clamp (freqHz, 10.0, 0.45 * fs);
         if (gains && gainDb == 0.0)
-            return {}; // exactly transparent
+        {
+            // Exactly transparent (m1 = m2 = 0), but with the band's own tuning: its state stays that
+            // of the band, so a gain that starts to move from 0 dB starts without a transient (v0.5;
+            // the output is the input either way).
+            auto c = base (warp (f, fs), 1.0 / clampQ (q));
+            c.m0 = trim;
+            c.m1 = c.m2 = 0.0;
+            return c;
+        }
         const auto s = matchedSection (shape, f, clampQ (q), gains ? std::pow (10.0, std::abs (gainDb) / 20.0) : 1.0, fs);
         if (! s.usable)
         {

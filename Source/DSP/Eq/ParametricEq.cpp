@@ -11,6 +11,7 @@ namespace
 {
     constexpr int kControlInterval = 16;
     constexpr double kSmoothS = 0.020;
+    constexpr double kMaxGainDbPerSecond = 400.0;
 
     using C = std::complex<double>;
 
@@ -134,6 +135,8 @@ void ParametricEq::prepare (double sampleRate) noexcept
     fs = sampleRate;
     maxGainStale = true;
     aControl = 1.0 - std::exp (-(double) kControlInterval / (kSmoothS * fs));
+    gainW = kControlInterval / (0.5 * kSmoothS * fs); // critically damped, as quick as the 20 ms exponential
+    gainDecay = std::exp (-gainW);
     mixStep = 1.0 / (kSmoothS * fs);
     for (auto& b : bands)
     {
@@ -160,6 +163,7 @@ void ParametricEq::reset() noexcept
         b.mixTarget = (settings.on && b.target.on) ? 1.0 : 0.0;
         b.mix = b.mixTarget;
         b.smoothing = false;
+        b.gainSpeed = 0.0;
         redesign (b);
     }
     for (int i = 0; i < kParametricBands; ++i)
@@ -256,17 +260,38 @@ void ParametricEq::updateControl() noexcept
             b.mixTarget = (settings.on && b.target.on) ? 1.0 : 0.0;
             b.smoothing = true;
         }
+        b.interpolating = false;
         if (b.smoothing)
         {
+            b.from = b.design; // the coefficients glide from here to the new design over this period
+            b.interpolating = b.mix > 0.0 || b.mixTarget > 0.0;
             const double tf = std::log (b.target.freqHz), tq = std::log (b.target.q), tg = b.target.gainDb;
             b.logF += aControl * (tf - b.logF);
             b.logQ += aControl * (tq - b.logQ);
-            b.gain += aControl * (tg - b.gain);
-            if (std::abs (tf - b.logF) < 1.0e-5 && std::abs (tq - b.logQ) < 1.0e-5 && std::abs (tg - b.gain) < 1.0e-4)
+            // v0.5: the gain glides as a critically damped system (it starts and lands without a jump in
+            // speed) and at most 400 dB per second, so a jump of tens of dB is a glide of about 120 ms
+            // instead of most of it in the first milliseconds.
+            {
+                const double e = b.gain - tg, v = b.gainSpeed;
+                double newE = (e + (v + gainW * e)) * gainDecay;
+                double speed = (v - gainW * (v + gainW * e)) * gainDecay;
+                const double maxStep = kMaxGainDbPerSecond * kControlInterval / fs;
+                if (std::abs (speed) > maxStep)
+                {
+                    speed = std::copysign (maxStep, speed);
+                    newE = e + speed;
+                    if ((e > 0.0 && newE < 0.0) || (e < 0.0 && newE > 0.0))
+                        newE = 0.0;
+                }
+                b.gain = tg + newE;
+                b.gainSpeed = speed;
+            }
+            if (std::abs (tf - b.logF) < 1.0e-5 && std::abs (tq - b.logQ) < 1.0e-5 && std::abs (tg - b.gain) < 1.0e-4 && std::abs (b.gainSpeed) < 1.0e-4)
             {
                 b.logF = tf;
                 b.logQ = tq;
                 b.gain = tg;
+                b.gainSpeed = 0.0;
                 b.smoothing = false;
             }
             redesign (b);
@@ -349,7 +374,39 @@ void ParametricEq::process (double* l, double* r, int numSamples) noexcept
             double dryL[kControlInterval], dryR[kControlInterval];
             std::copy (x, x + n, dryL);
             std::copy (y, y + n, dryR);
-            kernels.svfCascade (cascade, 2 * k, 2, x, y, n);
+            if (b.interpolating && b.from.stages == b.design.stages)
+            {
+                // Gliding: the coefficients move linearly from the previous design to the new one, sample
+                // by sample (a step every 16 samples was a click on large changes).
+                const bool on[2] = { b.stereo != EqStereoMode::Right && b.stereo != EqStereoMode::Side,
+                                     b.stereo != EqStereoMode::Left && b.stereo != EqStereoMode::Mid };
+                for (int i = 0; i < n; ++i)
+                {
+                    const double t = (double) (counter + i + 1) / kControlInterval;
+                    for (int st = 0; st < b.design.stages; ++st)
+                    {
+                        const auto& p = b.from.stage[(std::size_t) st];
+                        const auto& q = b.design.stage[(std::size_t) st];
+                        SvfCoefficients c;
+                        c.g = p.g + t * (q.g - p.g);
+                        c.k = p.k + t * (q.k - p.k);
+                        c.a1 = 1.0 / (1.0 + c.g * (c.g + c.k));
+                        c.a2 = c.g * c.a1;
+                        c.a3 = c.g * c.a2;
+                        c.m0 = p.m0 + t * (q.m0 - p.m0);
+                        c.m1 = p.m1 + t * (q.m1 - p.m1);
+                        c.m2 = p.m2 + t * (q.m2 - p.m2);
+                        for (int ch = 0; ch < 2; ++ch)
+                            setCascadeStage (cascade, 2 * k + st, ch, on[ch] ? c : SvfCoefficients {});
+                        x[i] = processCascadeStage (cascade, 2 * k + st, 0, x[i]);
+                        y[i] = processCascadeStage (cascade, 2 * k + st, 1, y[i]);
+                    }
+                }
+            }
+            else
+            {
+                kernels.svfCascade (cascade, 2 * k, 2, x, y, n);
+            }
             for (int i = 0; i < n; ++i)
             {
                 if (b.mix != b.mixTarget)

@@ -33,7 +33,7 @@ void SmartProcessor::prepare (double sampleRate) noexcept
     aDeEssAtt = coefficient (0.0005, fs);
     aDeEssRel = coefficient (0.040, fs);
     aDuckSmooth = coefficient (0.003, fs);
-    for (OnePoleSmoother* r : { &guardRange, &deEssRange, &duckRange })
+    for (OnePoleSmoother* r : { &guardRange, &deEssRange, &duckRange, &duckThreshold })
         r->setTimeConstant (0.020, fs);
     const auto s = settings;
     settings = SmartSettings {};
@@ -44,7 +44,7 @@ void SmartProcessor::prepare (double sampleRate) noexcept
 
 void SmartProcessor::reset() noexcept
 {
-    for (OnePoleSmoother* r : { &guardRange, &deEssRange, &duckRange })
+    for (OnePoleSmoother* r : { &guardRange, &deEssRange, &duckRange, &duckThreshold })
         r->snapToTarget();
     fastEnv = slowEnv = 0.0;
     guardGr = 0.0;
@@ -95,6 +95,7 @@ void SmartProcessor::setSettings (const SmartSettings& s) noexcept
     guardRange.setTarget (std::max (s.guardDb, 0.0));
     deEssRange.setTarget (std::max (s.deEssDb, 0.0));
     duckRange.setTarget (std::max (s.duckRangeDb, 0.0));
+    duckThreshold.setTarget (s.duckThresholdDb);
     if (deEssChanged)
         deEssHp = svfHighPass (std::clamp (s.deEssHz, 1000.0, 0.45 * fs), 0.70710678118654752440, fs);
     if (lowMidChanged || lowMid.aAttack == 0.0)
@@ -105,7 +106,7 @@ void SmartProcessor::setSettings (const SmartSettings& s) noexcept
     aDuckAtt = coefficient (s.duckAttackS, fs);
     aDuckRel = coefficient (s.duckReleaseS, fs);
     // Below these the reductions are zero: the detectors skip the logarithms.
-    duckFloor = 0.999 * dbToAmplitude (s.duckThresholdDb - 0.5 * kDuckKneeDb);
+    duckFloor = 0.999 * dbToAmplitude (std::min (s.duckThresholdDb, duckThreshold.value()) - 0.5 * kDuckKneeDb); // (while it glides)
     lowMid.minimumShare = 0.999 * dbToPower (lowMid.referenceDb + kLowMidThresholdDb);
     damp.minimumShare = 0.999 * dbToPower (damp.referenceDb + dampThresholdDb (s));
 }
@@ -175,7 +176,8 @@ double SmartProcessor::duckGain (double dL, double dR) noexcept
         duckHoldLeft -= 1.0;
     else
         duckEnv = x + aDuckRel * (duckEnv - x);
-    const double gr = duckEnv > duckFloor ? duckingGainReductionDb (levelDb (duckEnv), settings.duckThresholdDb, range, kDuckSpanDb, kDuckKneeDb) : 0.0;
+    const double threshold = duckThreshold.next();
+    const double gr = duckEnv > duckFloor ? duckingGainReductionDb (levelDb (duckEnv), threshold, range, kDuckSpanDb, kDuckKneeDb) : 0.0;
     duckGrSmoothed = gr + aDuckSmooth * (duckGrSmoothed - gr);
     if (duckGrSmoothed < 1.0e-3)
         duckGrSmoothed = 0.0; // released: exactly transparent again

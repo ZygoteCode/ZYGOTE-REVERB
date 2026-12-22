@@ -25,6 +25,8 @@ public:
         grain = grainSeconds * fs;
         line.prepare ((int) std::ceil (grain) + 64);
         lowpass.prepare (fs);
+        fadeStep = 1.0 / (0.030 * fs);
+        started = false;
         reset();
         setRatio (2.0);
         setCutoff (8000.0);
@@ -35,6 +37,7 @@ public:
         line.reset();
         lowpass.reset();
         age = kSettled;
+        fade = 1.0;
     }
 
     /** Starts from silence without clearing the memory: what was written before is never read. */
@@ -44,24 +47,37 @@ public:
         age = 0;
     }
 
-    void setPhase (double p) noexcept { phase = p - std::floor (p); }
+    void setPhase (double p) noexcept { now.phase = p - std::floor (p); }
 
+    /** A new ratio while the voice sounds crossfades from the old heads to the new ones (30 ms, v0.5):
+        both read the same line, and a convex mix of two passive shifters is passive. */
     void setRatio (double r) noexcept
     {
-        ratio = std::clamp (r, 0.25, 4.0);
-        heads = ratio >= 1.0 ? 2 : 4;
-        const double slope = std::abs (ratio - 1.0);
-        increment = slope / grain;
+        const double wanted = std::clamp (r, 0.25, 4.0);
+        if (wanted == now.ratio && started)
+            return;
+        Heads next;
+        next.ratio = wanted;
+        next.count = next.ratio >= 1.0 ? 2 : 4;
+        const double slope = std::abs (next.ratio - 1.0);
+        next.increment = slope / grain;
         double worst = 1.0;
-        const double spacing = 1.0 / (heads * ratio); // phase distance between two reads of the same input sample
+        const double spacing = 1.0 / (next.count * next.ratio); // phase distance between two reads of the same input sample
         for (int s = 0; s < 64; ++s)
         {
             double sum = 0.0;
             for (double p = spacing * s / 64.0; p < 1.0; p += spacing)
-                sum += window (p);
-            worst = std::max (worst, sum / ratio);
+                sum += window (p, next.count);
+            worst = std::max (worst, sum / next.ratio);
         }
-        scale = slope > 0.0 ? 1.0 / std::sqrt (worst) : 1.0;
+        next.scale = slope > 0.0 ? 1.0 / std::sqrt (worst) : 1.0;
+        next.phase = now.phase;
+        if (started && fade >= 1.0)
+        {
+            before = now;
+            fade = 0.0;
+        }
+        now = next;
         updateFilter();
     }
 
@@ -74,42 +90,63 @@ public:
     /** x <- (1 - amount) x + amount shifted(x): a convex combination, hence passive too. */
     void process (double* x, int count, double amount) noexcept
     {
+        started = true;
         for (int n = 0; n < count; ++n)
         {
             push (x[n]);
-            double sum = 0.0;
-            for (int k = 0; k < heads; ++k)
+            double shifted = read (now);
+            if (fade < 1.0)
             {
-                double p = phase + (double) k / heads;
-                if (p >= 1.0)
-                    p -= 1.0;
-                const double d = 1.0 + grain * (ratio >= 1.0 ? 1.0 - p : p);
-                if (d + 2.0 < age)
-                    sum += window (p) * line.readHermite (d);
+                fade = std::min (1.0, fade + fadeStep);
+                const double old = read (before);
+                shifted = old + smoothStep (fade) * (shifted - old);
             }
-            phase += increment;
-            if (phase >= 1.0)
-                phase -= 1.0;
-            x[n] += amount * (scale * sum - x[n]);
+            x[n] += amount * (shifted - x[n]);
         }
     }
 
     /** Fills the delay line without producing anything. */
     void listen (const double* x, int count) noexcept
     {
+        started = true;
         for (int n = 0; n < count; ++n)
             push (x[n]);
+        fade = 1.0; // not heard: a ratio change needs no crossfade
     }
 
     /** Mean extra delay of the shifted path, and its mean power gain for noise-like signals (dB). */
     [[nodiscard]] double meanDelay() const noexcept { return 0.5 * grain; }
-    [[nodiscard]] double meanLossDb() const noexcept { return 10.0 * std::log10 (scale * scale * 0.375 * 4.0 / heads); }
+    [[nodiscard]] double meanLossDb() const noexcept { return 10.0 * std::log10 (now.scale * now.scale * 0.375 * 4.0 / now.count); }
 
 private:
-    [[nodiscard]] double window (double p) const noexcept // Hann with unit sum over the heads
+    struct Heads
+    {
+        double ratio = 2.0, increment = 0.0, scale = 1.0, phase = 0.0;
+        int count = 2;
+    };
+
+    [[nodiscard]] static double window (double p, int heads) noexcept // Hann with unit sum over the heads
     {
         const double s = std::sin (kPi * p);
         return s * s * 2.0 / heads;
+    }
+    /** One output sample of a set of heads (advances its phase). */
+    double read (Heads& h) noexcept
+    {
+        double sum = 0.0;
+        for (int k = 0; k < h.count; ++k)
+        {
+            double p = h.phase + (double) k / h.count;
+            if (p >= 1.0)
+                p -= 1.0;
+            const double d = 1.0 + grain * (h.ratio >= 1.0 ? 1.0 - p : p);
+            if (d + 2.0 < age)
+                sum += window (p, h.count) * line.readHermite (d);
+        }
+        h.phase += h.increment;
+        if (h.phase >= 1.0)
+            h.phase -= 1.0;
+        return h.scale * sum;
     }
     void push (double x) noexcept
     {
@@ -124,14 +161,17 @@ private:
     }
     void updateFilter() noexcept
     {
-        const double limit = 0.42 * fs / std::max (1.0, ratio);
+        const double limit = 0.42 * fs / std::max (1.0, now.ratio);
         lowpass.set (designBiquad (FilterType::LowPass, std::clamp (cutoff, 200.0, limit), 0.70710678118654752440, 0.0, fs));
     }
 
     DelayLine<double> line;
     FadingBiquad lowpass;
-    double fs = 48000.0, grain = 3840.0, ratio = 2.0, increment = 0.0, phase = 0.0, scale = 1.0, cutoff = 8000.0;
+    double fs = 48000.0, grain = 3840.0, cutoff = 8000.0;
+    Heads now, before;                 // the heads in use and, during a crossfade, the previous ones
+    double fade = 1.0, fadeStep = 0.0; // 0 .. 1 from `before` to `now`
+    bool started = false;
     static constexpr int kSettled = 1 << 30;
-    int heads = 2, age = kSettled; // samples written since restart()
+    int age = kSettled; // samples written since restart()
 };
 } // namespace zygote::reverb

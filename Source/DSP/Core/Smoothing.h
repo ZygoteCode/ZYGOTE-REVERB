@@ -40,6 +40,55 @@ private:
     double a = 0.0, current = 0.0, target = 0.0;
 };
 
+/** Critically damped second-order smoother (v0.5): x'' = w^2 (target - x) - 2 w x', w = 1 / tau. It
+    leaves and reaches the target with zero speed and never overshoots, so a delay time moved this way
+    bends the pitch smoothly instead of jumping to a new speed (an exponential starts at full speed:
+    a click). The step response is (1 - (1 + t / tau) e^(-t / tau)): 90 % after about 3.9 tau. */
+class CriticalSmoother
+{
+public:
+    void setTimeConstant (double tauSeconds, double sampleRate) noexcept
+    {
+        w = (tauSeconds > 0.0 && sampleRate > 0.0) ? 1.0 / (tauSeconds * sampleRate) : 1.0;
+        decay = std::exp (-w);
+    }
+    void setTarget (double t) noexcept { target = t; }
+    void snap (double v) noexcept
+    {
+        current = target = v;
+        speed = 0.0;
+    }
+    void snapToTarget() noexcept
+    {
+        current = target;
+        speed = 0.0;
+    }
+
+    double next() noexcept
+    {
+        if (current == target && speed == 0.0)
+            return current;
+        // Exact update of the critically damped system over one sample (no Euler drift).
+        const double e = current - target;
+        const double newE = (e + (speed + w * e)) * decay;          // (e + (v + w e) t) e^(-w t), t = 1
+        speed = (speed - w * (speed + w * e)) * decay;              // derivative of the same
+        current = target + newE;
+        if (std::abs (newE) < 1.0e-9 && std::abs (speed) < 1.0e-12)
+        {
+            current = target;
+            speed = 0.0;
+        }
+        return current;
+    }
+
+    [[nodiscard]] double value() const noexcept { return current; }
+    [[nodiscard]] double getTarget() const noexcept { return target; }
+    [[nodiscard]] bool isSmoothing() const noexcept { return current != target || speed != 0.0; }
+
+private:
+    double w = 1.0, decay = 0.36787944117144233, current = 0.0, target = 0.0, speed = 0.0;
+};
+
 /** Linear ramp smoother: reaches the target exactly after `rampSamples` steps (no overshoot, no
     asymptotic tail). Used where a bounded transition time matters, e.g. delay-time crossfades and
     feedback-gain changes whose stability is checked at both end points (the ramp is a convex

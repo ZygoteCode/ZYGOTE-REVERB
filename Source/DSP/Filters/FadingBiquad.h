@@ -2,10 +2,13 @@
 
 #include "DSP/Filters/Biquad.h"
 
+#include <vector>
+
 namespace zygote::reverb
 {
 /** A biquad that can be retuned or switched off while it runs: the old and the new filter crossfade
-    over 20 ms ("off" is a plain wire, which costs nothing once reached). A change during a
+    over 20 ms ("off" is a plain wire, which costs nothing once reached). A filter far from the old
+    tuning warms up on the last ~10 ms of input before it fades in (v0.5). A change during a
     crossfade waits for its end, so a control that keeps moving is followed in 20 ms steps. Moving
     the coefficients instead would not do: for a cut at a low frequency nearly the whole change of
     the response sits in the last thousandth of the way. Before the first sample after reset() new
@@ -13,7 +16,15 @@ namespace zygote::reverb
 class FadingBiquad
 {
 public:
-    void prepare (double sampleRate) noexcept { increment = 1.0 / (0.020 * sampleRate); }
+    void prepare (double sampleRate)
+    {
+        increment = 1.0 / (0.020 * sampleRate);
+        int size = 1;
+        while (size < (int) (0.010 * sampleRate))
+            size *= 2;
+        history.assign ((std::size_t) size, 0.0); // the last ~10 ms of input, to warm a new filter up
+        historyPos = 0;
+    }
 
     void reset() noexcept
     {
@@ -41,6 +52,7 @@ public:
     double process (double x) noexcept
     {
         running = true;
+        remember (x);
         if (fade >= 1.0)
             return now.on ? filter.process (x) : x;
         fade = std::min (1.0, fade + increment);
@@ -58,7 +70,11 @@ public:
         for (int i = 0; i < n; ++i)
         {
             if (fade >= 1.0 && ! now.on)
+            {
+                for (int j = i; j < n; ++j)
+                    remember (x[j]); // a plain wire, but a later filter can warm up on it
                 return;
+            }
             x[i] = process (x[i]);
         }
     }
@@ -91,13 +107,30 @@ private:
         auto poleFrequency = [] (const BiquadCoefficients& c) { return 1.0 + c.a1 + c.a2; }; // squared, roughly
         const double ratio = before.on ? poleFrequency (now.coefficients) / poleFrequency (before.coefficients) : 0.0;
         if (! (ratio > 0.8 && ratio < 1.25))
+        {
+            // v0.5: rather than empty (its onset was a transient inside the crossfade), the new filter
+            // starts as if it had always been there: it runs once over the last ~10 ms of input.
             filter.reset();
+            const int size = (int) history.size();
+            for (int k = 0; k < size; ++k)
+                (void) filter.process (history[(std::size_t) ((historyPos + k) & (size - 1))]);
+        }
         fade = 0.0;
+    }
+
+    void remember (double x) noexcept
+    {
+        if (history.empty())
+            return;
+        history[(std::size_t) historyPos] = x;
+        historyPos = (historyPos + 1) & ((int) history.size() - 1);
     }
 
     Biquad filter, old;
     Setting now, before, next;
     double fade = 1.0, increment = 0.001;
     bool running = false;
+    std::vector<double> history; // power-of-two ring
+    int historyPos = 0;
 };
 } // namespace zygote::reverb

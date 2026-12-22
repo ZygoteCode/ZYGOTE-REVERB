@@ -320,14 +320,16 @@ TEST_CASE ("Freeze holds the tail also with shimmer, and shimmer brings no old s
 TEST_CASE ("Nodes switched off are cleared in slices and come back empty", "[engine][realtime]")
 {
     const auto on = allNodes();
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& e = *eOwner;
     e.setSettings (on);
     e.prepare (kFs, 256);
     playNoise (e, on, 200);
 
     auto off = on;
     off.routing.enabled.fill (false);
-    ZusteEngine reference;
+    auto referenceOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& reference = *referenceOwner;
     reference.setSettings (on);
     reference.prepare (kFs, 256);
     const auto fresh = run (reference, on, 24000, 0.5f);
@@ -369,7 +371,8 @@ TEST_CASE ("Coming back from bypass does not click at the first repeat", "[engin
     s.routing.enabled[(std::size_t) Node::PingPong] = true;
     s.delay.timeLeftS = s.delay.timeRightS = 0.12;
     s.pingPong.timeS = 0.17;
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& e = *eOwner;
     e.setSettings (s);
     e.prepare (kFs, 256);
     const double q[4] = { 0.5098, 0.6013, 0.9000, 2.5629 };

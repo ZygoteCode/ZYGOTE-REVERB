@@ -106,7 +106,9 @@ TEST_CASE ("No control clicks when it is changed while the engine sounds", "[eng
     if (group == "Smart")
         v[duckRange] = v[tgAmount] = v[clrDeEss] = v[clrMud] = v[adDepth] = 6.0f;
 
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+
+    auto& e = *eOwner;
     e.setSettings (mapToEngine (v.data(), 120.0, kFs));
     e.prepare (kFs, 256);
     if (group == "Convolution")

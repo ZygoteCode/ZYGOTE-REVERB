@@ -65,6 +65,7 @@ private:
         double leftTarget = 0.0, rightTarget = 0.0, shareTarget = 0.0;
         double tau = 0.0, tauLow = 0.0;                                // delays of the last sample
         double lag = 0.0, lagLow = 0.0;                                // distance to where they should be
+        double lagSpeed = 0.0, lagLowSpeed = 0.0;                      // its speed (critically damped, v0.5)
     };
 
     void settle() noexcept;
@@ -73,7 +74,7 @@ private:
     ChorusSettings settings, requested;
     bool configured = false, running = false, rejoin = false;
     int voicesRunning = 0, moving = 0; // samples until every fade has ended
-    double aLag = 0.0, aGain = 0.0;
+    double lagW = 0.0, lagDecay = 0.0, aGain = 0.0;
     DelayLine<double> lineL, lineR;       // band above the modulation crossover (all of it at low depth 100 %)
     DelayLine<double> lowL, lowR;         // band below the crossover
     SvfState splitLoL[2], splitLoR[2], splitHiL[2], splitHiR[2]; // Linkwitz-Riley 4th order (two stages each)

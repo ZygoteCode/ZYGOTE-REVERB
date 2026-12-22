@@ -109,7 +109,7 @@ private:
 
 /** Parametric EQ with 8 independent bands (type, frequency, gain, Q, stereo mode, enable).
     Frequency, gain and Q are smoothed (20 ms, coefficients recomputed every 16 samples on the TPT
-    SVF, which tolerates it); enabling, disabling and changing a band's type or stereo mode
+    SVF and, since v0.5, interpolated sample by sample in between: no steps); enabling, disabling and changing a band's type or stereo mode
     crossfade the band in and out (20 ms), so automation never clicks. Bands of mode Mid/Side work
     on M = (L+R)/2, S = (L-R)/2. No allocation. */
 class ParametricEq
@@ -152,10 +152,12 @@ private:
         EqBandSettings target;
         EqBandType type = EqBandType::Bell;
         EqStereoMode stereo = EqStereoMode::Stereo;
-        double logF = 0.0, gain = 0.0, logQ = 0.0;
+        double logF = 0.0, gain = 0.0, logQ = 0.0, gainSpeed = 0.0; // gainSpeed: dB per control period (v0.5)
         double mix = 0.0, mixTarget = 0.0;
         bool smoothing = false;
         EqBandDesign design;
+        EqBandDesign from;          // v0.5: design at the start of the control period while gliding ...
+        bool interpolating = false; // ... and the coefficients move to `design` sample by sample
     };
     struct Run // neighbouring bands processed together, in left/right or in mid/side
     {
@@ -174,7 +176,7 @@ private:
     double fs = 48000.0;
     ParametricEqSettings settings;
     std::array<Band, kParametricBands> bands {};
-    double aControl = 0.0, mixStep = 0.0;
+    double aControl = 0.0, mixStep = 0.0, gainW = 0.0, gainDecay = 0.0;
     SvfCascade cascade {}; // band i: stages 2 i and 2 i + 1; channels left/right or mid/side
     std::array<Run, kParametricBands> runs {};
     int numRuns = 0;

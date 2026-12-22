@@ -19,7 +19,8 @@ void ChorusEngine::prepare (double sampleRate)
     }
     depthSmoothed.setTimeConstant (0.050, fs);
     feedbackSmoothed.setTimeConstant (0.050, fs);
-    aLag = onePoleCoefficient (0.050, fs);
+    lagW = 1.0 / (0.025 * fs); // critically damped (v0.5): no jump in pitch when a delay moves
+    lagDecay = std::exp (-lagW);
     aGain = onePoleCoefficient (0.020, fs);
     configured = false;
     setSettings (requested);
@@ -36,7 +37,7 @@ void ChorusEngine::settle() noexcept
         v.left = v.leftTarget;
         v.right = v.rightTarget;
         v.share = v.shareTarget;
-        v.lag = v.lagLow = 0.0;
+        v.lag = v.lagLow = v.lagSpeed = v.lagLowSpeed = 0.0;
     }
 }
 
@@ -142,10 +143,19 @@ void ChorusEngine::process (double inL, double inR, double& outL, double& outR) 
                 voice.lag = voice.tau - tau;
                 voice.lagLow = voice.tauLow - tauLow;
             }
+            else if (rejoin)
+            {
+                voice.lag = voice.lagLow = voice.lagSpeed = voice.lagLowSpeed = 0.0;
+            }
             else
             {
-                voice.lag = rejoin ? 0.0 : aLag * voice.lag;
-                voice.lagLow = rejoin ? 0.0 : aLag * voice.lagLow;
+                auto glide = [this] (double& e, double& v) {
+                    const double e0 = e, v0 = v;
+                    e = (e0 + (v0 + lagW * e0)) * lagDecay;
+                    v = (v0 - lagW * (v0 + lagW * e0)) * lagDecay;
+                };
+                glide (voice.lag, voice.lagSpeed);
+                glide (voice.lagLow, voice.lagLowSpeed);
             }
             tau += voice.lag;
             tauLow += voice.lagLow;

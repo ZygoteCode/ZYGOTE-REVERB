@@ -11,9 +11,11 @@ void FlangerEngine::prepare (double sampleRate)
         high[c].prepare ((int) std::ceil (0.025 * fs) + 8);
         lfo[c].prepare (fs);
     }
-    for (OnePoleSmoother* s : { &manual, &depth, &feedback, &mix, &throughZero, &lowDepth })
+    manual.setTimeConstant (0.012, fs); // 90 % in about 47 ms, as the 30 ms exponential, but smooth at both ends
+    for (OnePoleSmoother* s : { &depth, &feedback, &mix, &throughZero, &lowDepth })
         s->setTimeConstant (0.030, fs);
-    aLag = onePoleCoefficient (0.050, fs);
+    lagW = 1.0 / (0.025 * fs); // critically damped hand-over (as quick as the former 50 ms exponential)
+    lagDecay = std::exp (-lagW);
     splitStep = 1.0 / (0.010 * fs);
     configured = false;
     setSettings (requested);
@@ -36,9 +38,13 @@ void FlangerEngine::reset() noexcept
     }
     lfo[0].reset (0.0);
     lfo[1].reset (settings.stereoPhase);
-    for (OnePoleSmoother* s : { &manual, &depth, &feedback, &mix, &throughZero, &lowDepth })
+    manual.snapToTarget();
+    for (OnePoleSmoother* s : { &depth, &feedback, &mix, &throughZero, &lowDepth })
         s->snapToTarget();
-    lag[0] = lag[1] = 0.0;
+    lag[0] = lag[1] = lagSpeed[0] = lagSpeed[1] = 0.0;
+    sweepBefore[0] = sweep[0];
+    sweepBefore[1] = sweep[1];
+    settleSpeed[0] = settleSpeed[1] = false;
     running = rejoin = false;
     splitting = lowDepth.value() != 1.0; // after a reset everything starts at once
     splitFade = 1.0;
@@ -75,10 +81,32 @@ void FlangerEngine::setSettings (const FlangerSettings& in) noexcept
 
 double FlangerEngine::processChannel (int c, double x, double lfoValue) noexcept
 {
+    const double previous = sweep[c], velocity = previous - sweepBefore[c];
+    sweepBefore[c] = previous;
     if (rejoin)
-        lag[c] = sweep[c] - lfoValue;
-    else if (lag[c] != 0.0)
-        lag[c] = std::abs (lag[c]) < 1.0e-7 ? 0.0 : aLag * lag[c];
+    {
+        // The sweep goes on from where it is at the speed it had; the speed the new LFO wants is only
+        // known one sample later, and then becomes the speed of the lag (v0.5: no corner).
+        lag[c] = previous + velocity - lfoValue;
+        lagSpeed[c] = 0.0;
+        oldVelocity[c] = velocity;
+        rejoinLfo[c] = lfoValue;
+        settleSpeed[c] = true;
+    }
+    else if (settleSpeed[c])
+    {
+        settleSpeed[c] = false;
+        lagSpeed[c] = oldVelocity[c] - (lfoValue - rejoinLfo[c]);
+        lag[c] += lagSpeed[c];
+    }
+    else if (lag[c] != 0.0 || lagSpeed[c] != 0.0)
+    {
+        const double e = lag[c], v = lagSpeed[c];
+        lag[c] = (e + (v + lagW * e)) * lagDecay;
+        lagSpeed[c] = (v - lagW * (v + lagW * e)) * lagDecay;
+        if (std::abs (lag[c]) < 1.0e-7 && std::abs (lagSpeed[c]) < 1.0e-9)
+            lag[c] = lagSpeed[c] = 0.0;
+    }
     sweep[c] = lfoValue + lag[c];
     const double d0 = manual.value();
     const double tau = std::max (1.0, d0 * (1.0 + depth.value() * sweep[c]));

@@ -50,18 +50,33 @@ private:
 class OnePoleTpt
 {
 public:
+    /** The first setting applies at once; later ones glide sample by sample (time constant 10 ms,
+        v0.5): a jump of the cutoff was a step in the output. The filter is passive at every point of
+        the way (0 <= G < 1). */
     void setCutoff (double cutoffHz, double sampleRate) noexcept
     {
         const double f = std::clamp (cutoffHz, 1.0, 0.49 * sampleRate);
         const double g = std::tan (kPi * f / sampleRate);
-        G = g / (1.0 + g);
+        target = g / (1.0 + g);
+        if (! tuned)
+        {
+            G = target;
+            tuned = true;
+        }
+        glide = 1.0 - std::exp (-1.0 / (0.010 * sampleRate));
     }
 
-    void reset() noexcept { s = 0.0; }
+    void reset() noexcept
+    {
+        s = 0.0;
+        G = target; // a reset filter starts from silence: nothing to glide
+    }
 
     /** Returns the low-pass output; high-pass = x - lp. */
     double process (double x) noexcept
     {
+        if (G != target)
+            G = std::abs (target - G) < 1.0e-12 ? target : G + glide * (target - G);
         const double v = (x - s) * G;
         const double lp = v + s;
         s = lp + v;
@@ -69,7 +84,8 @@ public:
     }
 
 private:
-    double G = 0.0, s = 0.0;
+    double G = 0.0, s = 0.0, target = 0.0, glide = 0.0;
+    bool tuned = false;
 };
 
 } // namespace zygote::reverb

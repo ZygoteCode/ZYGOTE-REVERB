@@ -100,6 +100,7 @@ private:
     double fs = 48000.0;
     SmartSettings settings;
     OnePoleSmoother guardRange, deEssRange, duckRange; // dB
+    OnePoleSmoother duckThreshold; // dB, v0.5: a new threshold glides (a jump engaged the ducking at once)
     // Transient guard
     double fastEnv = 0.0, slowEnv = 0.0, aFastAtt = 0.0, aFastRel = 0.0, aSlowAtt = 0.0, aSlowRel = 0.0;
     double guardGr = 0.0, aGuardRelease = 0.0;

@@ -5,6 +5,8 @@
 #include "DSP/Routing/InteractionMatrix.h"
 #include "Support/AllocationCounter.h"
 
+#include <memory>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -40,7 +42,8 @@ Stereo noiseBurst (double seconds, double burstSeconds, unsigned seed)
 
 Stereo render (const EngineSettings& settings, Stereo in, int blockSize, unsigned randomBlocks = 0)
 {
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& e = *eOwner;
     e.setSettings (settings);
     e.prepare (kFs, 4096);
     Random rng (randomBlocks);
@@ -198,7 +201,9 @@ TEST_CASE ("Cycle Guard bounds a deliberately unstable feedback graph and report
     s.dryDb = -120.0;
     s.wetDb = 0.0;
 
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+
+    auto& e = *eOwner;
     e.setSettings (s);
     e.prepare (kFs, 512);
     REQUIRE (e.getTelemetry().stability.status == StabilityReport::Status::NotGuaranteed);
@@ -241,7 +246,8 @@ TEST_CASE ("Switching nodes and routes while running is click-free", "[engine][s
     EngineSettings s = everythingOn();
     s.dryDb = -120.0;
     s.wetDb = 0.0;
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& e = *eOwner;
     e.setSettings (s);
     e.prepare (kFs, 256);
     std::vector<float> l (256), r (256);
@@ -272,7 +278,8 @@ TEST_CASE ("Switching nodes and routes while running is click-free", "[engine][s
 TEST_CASE ("Engine processing and settings updates do not allocate", "[engine][realtime]")
 {
     EngineSettings s = everythingOn();
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& e = *eOwner;
     e.setSettings (s);
     e.prepare (kFs, 480);
     std::vector<float> l (480, 0.1f), r (480, -0.1f);
@@ -364,7 +371,8 @@ TEST_CASE ("Convolution node inside the graph: exact wet path, gain bound, block
     s.routing = makeRoutingPreset (RoutingPreset::ConvolutionSpace);
     s.dryDb = -120.0;
     s.wetDb = 0.0;
-    ZusteEngine e;
+    auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& e = *eOwner;
     e.setSettings (s);
     e.prepare (kFs, 512);
     e.setConvolution (prepared.get());
@@ -404,7 +412,9 @@ TEST_CASE ("Convolution node inside the graph: exact wet path, gain bound, block
     // Block-size invariance with the convolution node in a feedback loop.
     loop.routing.setSend (DL, CV, small);
     loop.delay.timeLeftS = loop.delay.timeRightS = 0.05;
-    ZusteEngine a, b;
+    auto aOwner = std::make_unique<ZusteEngine>(), bOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
+    auto& a = *aOwner;
+    auto& b = *bOwner;
     for (ZusteEngine* x : { &a, &b })
     {
         x->setSettings (loop);
