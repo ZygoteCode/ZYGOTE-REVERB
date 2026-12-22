@@ -335,9 +335,9 @@ const std::vector<Spec>& specs();
 const std::vector<std::string>& noteDivisionNames();
 
 /** v0.5 modulation matrix: the parameters a slot can modulate (indices into specs()), in a fixed
-    order: every continuous or integer parameter of the fixed table except the matrix's own. Later
-    versions only append (new parameters come after the existing ones), so a saved target index
-    keeps its meaning. */
+    order: the bands of the parametric EQs (frequency, gain, Q) and the graphic EQ sliders, then
+    every continuous or integer parameter of the fixed table except the matrix's own. Later versions
+    only append, so a saved target index keeps its meaning. */
 const std::vector<int>& modulationTargets();
 inline constexpr int kModSlots = 6;
 int modSourceIndex (int slot) noexcept; // parameter index of slot's source / target / amount

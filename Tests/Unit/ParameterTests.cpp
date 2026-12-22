@@ -1,4 +1,6 @@
 // Parameter model and mapping to the engine (docs/PARAMETERS.md).
+#include "DSP/Analysis/Assistant.h"
+#include "DSP/Core/Random.h"
 #include "DSP/Engine/ModSources.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ParameterSpecs.h"
@@ -8,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <set>
 
 using namespace zygote::reverb;
@@ -218,4 +221,72 @@ TEST_CASE ("v0.5 modulation sources: LFO shapes, beat lock, envelope", "[params]
         REQUIRE (s.id.rfind ("lfo", 0) != 0);
         REQUIRE (! (s.id.size() >= 4 && s.id.rfind ("mod", 0) == 0 && s.id[3] >= '1' && s.id[3] <= '9'));
     }
+}
+
+TEST_CASE ("v0.5 assistant: kinds of sources and the settings they get", "[assistant]")
+{
+    const double fs = 48000.0;
+    const int n = (int) (6.0 * fs);
+    Random rng (77u);
+    std::vector<float> drums ((std::size_t) n), pad ((std::size_t) n), voice ((std::size_t) n);
+    // Drums: a noise hit every 250 ms (sharp attack, 60 ms decay).
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = std::fmod ((double) i / fs, 0.25);
+        drums[(std::size_t) i] = (float) (0.8 * std::exp (-t / 0.06) * rng.nextBipolar());
+    }
+    // Pad: three sines with a slow swell.
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (double) i / fs;
+        pad[(std::size_t) i] = (float) (0.2 * (1.0 + 0.2 * std::sin (2.0 * 3.14159265 * 0.3 * t))
+                                        * (std::sin (2.0 * 3.14159265 * 220.0 * t) + std::sin (2.0 * 3.14159265 * 277.0 * t)
+                                           + std::sin (2.0 * 3.14159265 * 330.0 * t)));
+    }
+    // Voice-like: noise band-passed to 300 Hz..3 kHz (four one-poles each side), syllables at 4.5 per second.
+    {
+        double lo[4] {}, hi[4] {};
+        const double kLo = 1.0 - std::exp (-2.0 * 3.14159265 * 3000.0 / fs), kHi = 1.0 - std::exp (-2.0 * 3.14159265 * 300.0 / fs);
+        for (int i = 0; i < n; ++i)
+        {
+            double x = rng.nextBipolar();
+            for (double& s : lo)
+                x = s += kLo * (x - s);
+            double y = x;
+            for (double& s : hi)
+            {
+                s += kHi * (y - s);
+                y -= s;
+            }
+            const double t = (double) i / fs, syllable = std::fmod (t * 4.5, 1.0);
+            const double env = syllable < 0.6 ? std::sin (3.14159265 * syllable / 0.6) : 0.0;
+            voice[(std::size_t) i] = (float) (4.0 * env * y);
+        }
+    }
+    const auto d = analyseSource (drums, fs), p = analyseSource (pad, fs), v = analyseSource (voice, fs);
+    INFO ("drums: " << d.kind << " crest " << d.crestDb << " onsets " << d.onsetsPerSecond << " voice " << d.voiceShare);
+    INFO ("pad: " << p.kind << " crest " << p.crestDb << " onsets " << p.onsetsPerSecond);
+    INFO ("voice: " << v.kind << " crest " << v.crestDb << " onsets " << v.onsetsPerSecond << " voice " << v.voiceShare);
+    REQUIRE (d.valid);
+    REQUIRE (d.kind == "drums");
+    REQUIRE (p.kind == "sustained");
+    REQUIRE (v.kind == "vocal");
+    // Settings: every ID exists, every value inside its range; the voice gets the clarity controls.
+    for (const auto* prof : { &d, &p, &v })
+    {
+        const auto s = suggestSettings (*prof, 120.0);
+        REQUIRE (! s.values.empty());
+        for (const auto& [id, value] : s.values)
+        {
+            const auto it = std::find_if (specs().begin(), specs().end(), [&] (const Spec& sp) { return sp.id == id; });
+            INFO (id);
+            REQUIRE (it != specs().end());
+            REQUIRE (value >= it->min - 1.0e-4f);
+            REQUIRE (value <= it->max + 1.0e-4f);
+        }
+    }
+    const auto sv = suggestSettings (v, 120.0);
+    REQUIRE (std::any_of (sv.values.begin(), sv.values.end(), [] (const auto& kv) { return kv.first == "clrDeEss"; }));
+    // Silence is not a source.
+    REQUIRE_FALSE (analyseSource (std::vector<float> ((std::size_t) n, 0.0f), fs).valid);
 }

@@ -20,6 +20,7 @@ add_library(zygote_reverb_dsp STATIC
     Dynamics/SmartControls.cpp
     Analysis/TailAnalysis.cpp
     Analysis/TailEstimate.cpp
+    Analysis/Assistant.cpp
     Analysis/DecayFit.cpp
     Reverb/FDN/FdnKernel.cpp
     Reverb/FDN/FractionalInterpolator.cpp

@@ -34,6 +34,21 @@ public:
         write[(std::size_t) signal].store (w, std::memory_order_release);
     }
 
+    /** v0.5 assistant: appends to `out` every sample written since `from` (at most kSize; a reader
+        that falls behind loses the oldest) and moves `from` to the newest. */
+    template <typename Vector>
+    void appendSince (int signal, int& from, Vector& out) const
+    {
+        const auto& ring = rings[(std::size_t) signal];
+        const int w = write[(std::size_t) signal].load (std::memory_order_acquire);
+        int count = (w - from) & (kSize - 1);
+        if (from < 0)
+            count = 0;
+        for (int i = 0; i < count; ++i)
+            out.push_back (ring[(std::size_t) ((w - count + i) & (kSize - 1))].load (std::memory_order_relaxed));
+        from = w;
+    }
+
     /** Copies the newest `n` samples (oldest first). */
     void latest (int signal, float* out, int n) const noexcept
     {

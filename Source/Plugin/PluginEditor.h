@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "GUI/AssistantPanel.h"
 #include "GUI/Controls.h"
 #include "GUI/ConvolutionPanel.h"
 #include "GUI/Displays.h"
@@ -84,6 +85,8 @@ private:
     ui::PresetBar presetBar;
     // v0.5 undo / redo, A/B compare and the morph between the two slots
     juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, slotA { "A" }, slotB { "B" }, copyButton { "A > B" };
+    juce::TextButton assistButton { "ASSIST" }; // v0.5 assistant
+    void showAssistant();
     juce::Slider morphSlider;
     juce::Label morphLabel { {}, "MORPH" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> morphAttachment;

@@ -198,8 +198,11 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         slotA.onClick = [this] { processor.getEditHistory().selectSlot (0); refreshEditButtons(); };
         slotB.onClick = [this] { processor.getEditHistory().selectSlot (1); refreshEditButtons(); };
         copyButton.onClick = [this] { processor.getEditHistory().copyToOtherSlot(); refreshEditButtons(); };
-        for (auto* b : { &undoButton, &redoButton, &slotA, &slotB, &copyButton })
+        for (auto* b : { &undoButton, &redoButton, &slotA, &slotB, &copyButton, &assistButton })
             addAndMakeVisible (b);
+        assistButton.setTooltip ("Assistant: listens to your source for 8 s and proposes a setting (space, decay, pre-delay, "
+                                 "clarity controls, an EQ that frees the source); APPLY is one undo step.");
+        assistButton.onClick = [this] { showAssistant(); };
         slotA.setClickingTogglesState (false);
         slotB.setClickingTogglesState (false);
         morphSlider.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -240,6 +243,24 @@ void ZygoteReverbEditor::refreshEditButtons()
     copyButton.setButtonText (slot == 0 ? "A > B" : "B > A");
     seenHistory = history.getChangeCount();
     processor.refreshMorphTarget();
+}
+
+void ZygoteReverbEditor::showAssistant()
+{
+    auto panel = std::make_unique<ui::AssistantPanel> (
+        processor.getSpectrumTap(), [this] { return processor.getCurrentSampleRate(); }, [this] { return processor.getLastTempo(); },
+        [this] (const reverb::Suggestion& s) {
+            const EditHistory::ScopedAction step (&processor.getEditHistory());
+            auto& state = processor.getValueTreeState();
+            for (const auto& [id, value] : s.values)
+                if (auto* p = state.getParameter (juce::String (id)))
+                {
+                    p->beginChangeGesture();
+                    p->setValueNotifyingHost (p->convertTo0to1 (value));
+                    p->endChangeGesture();
+                }
+        });
+    juce::CallOutBox::launchAsynchronously (std::move (panel), assistButton.getScreenBounds(), nullptr);
 }
 
 bool ZygoteReverbEditor::keyPressed (const juce::KeyPress& key)
@@ -429,7 +450,7 @@ void ZygoteReverbEditor::resized()
     selectorRow.removeFromRight (16);
     {
         // v0.5 edit controls: undo, redo, A, B, copy, morph.
-        auto edit = selectorRow.removeFromRight (400).reduced (0, 4);
+        auto edit = selectorRow.removeFromRight (466).reduced (0, 4);
         undoButton.setBounds (edit.removeFromLeft (52));
         edit.removeFromLeft (4);
         redoButton.setBounds (edit.removeFromLeft (52));
@@ -439,6 +460,8 @@ void ZygoteReverbEditor::resized()
         slotB.setBounds (edit.removeFromLeft (30));
         edit.removeFromLeft (4);
         copyButton.setBounds (edit.removeFromLeft (52));
+        edit.removeFromLeft (6);
+        assistButton.setBounds (edit.removeFromLeft (60));
         edit.removeFromLeft (6);
         morphLabel.setBounds (edit.removeFromLeft (46));
         morphSlider.setBounds (edit);

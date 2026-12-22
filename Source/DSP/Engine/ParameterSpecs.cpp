@@ -195,6 +195,17 @@ const std::vector<int>& modulationTargets()
     static const std::vector<int> targets = [] {
         std::vector<int> t;
         const auto& table = specs();
+        // First the bands of the parametric EQs (frequency, gain, Q) and the graphic EQ sliders: a
+        // structure that has not changed since v0.3; then the fixed table, which only grows at its end.
+        for (int slot = 0; slot < kEqSlots; ++slot)
+            for (int band = 0; band < eqSlotBands (slot); ++band)
+                for (auto field : { EqField::Freq, EqField::Gain, EqField::Q })
+                    if (const int idx = eqBandIndex (slot, band, field); idx >= 0)
+                        t.push_back (idx);
+        for (int slot = 0; slot < kGeqSlots; ++slot)
+            for (int iso = 0; iso < 31; ++iso)
+                if (const int idx = geqSliderIndex (slot, iso); idx >= 0)
+                    t.push_back (idx);
         for (int i = 0; i < kNumFixed; ++i)
         {
             const auto& s = table[(std::size_t) i];

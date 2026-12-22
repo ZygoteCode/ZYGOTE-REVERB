@@ -84,10 +84,17 @@ void ModulationPanel::chooseTarget (int slot)
     for (int t = 0; t < (int) targets.size(); ++t)
     {
         const auto& s = table[(std::size_t) targets[(std::size_t) t]];
-        const juce::String group (s.group);
+        juce::String group (s.group), name (s.name);
+        if (group == "EQ" || group == "GEQ")
+        {
+            // "Output EQ B1 Gain" -> menu "Output EQ", item "B1 Gain"
+            const auto marker = group == "EQ" ? juce::String (" EQ ") : juce::String (" GEQ ");
+            group = name.upToFirstOccurrenceOf (marker, true, false).trim();
+            name = name.fromFirstOccurrenceOf (marker, false, false);
+        }
         if (! groups.count (group))
             order.add (group);
-        groups[group].addItem (t + 1, juce::String (s.name));
+        groups[group].addItem (t + 1, name);
     }
     juce::PopupMenu menu;
     for (const auto& g : order)
