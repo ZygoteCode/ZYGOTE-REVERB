@@ -38,7 +38,7 @@ private:
         int columns = 2;
     };
     void addSection (const juce::String& title, const juce::String& note, juce::Colour colour, const juce::StringArray& ids,
-                     const juce::StringArray& meterNames, int columns);
+                     const juce::StringArray& labels, const juce::StringArray& meterNames, int columns);
 
     juce::AudioProcessorValueTreeState& state;
     std::vector<std::unique_ptr<Section>> sections;

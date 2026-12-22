@@ -146,8 +146,9 @@ TEST_CASE ("No control clicks when it is changed while the engine sounds", "[eng
     for (int id = 0; id < kNumFixed; ++id)
     {
         const auto& p = all[(std::size_t) id];
-        // The two pre-delays glide on purpose (a pitch bend); the shimmer transposes the tone upwards.
-        if (p.group != group || id == preDelay || id == convPreDelay || id == shimAmount || id == shimPitch || id == shimTone || id == bypass)
+        // The two pre-delays glide on purpose (a pitch bend); shimmer and Repeat Pitch transpose the tone upwards.
+        if (p.group != group || id == preDelay || id == convPreDelay || id == shimAmount || id == shimPitch || id == shimTone || id == dlyPitch
+            || id == bypass)
             continue;
         const float home = v[(std::size_t) id], away = std::abs (p.max - home) >= std::abs (home - p.min) ? p.max : p.min;
         for (const float value : { away, home })

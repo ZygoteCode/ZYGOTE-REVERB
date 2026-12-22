@@ -27,11 +27,16 @@ struct PlateSettings
 IrData generatePlateIr (const PlateSettings& settings, double sampleRate);
 
 /** v0.5 "Room Designer": a rectangular room from its dimensions and the materials of its walls,
-    floor and ceiling. Absorption per octave (125 Hz .. 4 kHz) from published coefficient tables,
-    Eyring's T60 = 0.161 V / (-S ln(1 - a) + 4 m V) per band (air absorption m included), the
-    early reflections from the same image-source model as the algorithmic engine (reflection
-    coefficient from the mean absorption), the late field as velvet noise with the three-band decay
-    of the room. Not real-time. */
+    floor and ceiling (docs/CONVOLUTION_ENGINE.md). Nine octaves, 63 Hz .. 16 kHz.
+    - Decay per octave: Eyring, T60 = 0.161 V / (-S ln(1 - a) + 4 m V), a the mean absorption of the
+      surfaces (published coefficient tables), m the absorption of the air (ISO 9613-1).
+    - Mirror images (Allen & Berkley) of every order until 40 dB of their energy has been scattered, each
+      with the reflection factors of the surfaces it hit; each hit scatters a share s of the
+      energy (a typical value per material).
+    - The scattered sound: random arrivals with the energy statistical room acoustics gives it, the growing density
+      of the paths and the coherence of a diffuse field between the two pickups (50 cm apart).
+    Direct-to-reverberant ratio, build-up and stereo width follow from the room; nothing is tuned by ear. Not
+    real-time (~0.1 s on several threads). */
 struct RoomDesign
 {
     double width = 12.0, length = 20.0, height = 8.0; // metres
@@ -41,8 +46,9 @@ struct RoomDesign
     [[nodiscard]] bool operator== (const RoomDesign&) const = default;
 };
 const std::array<const char*, 10>& roomMaterialNames();
-/** Eyring decay times of the design per octave 125, 250, 500, 1k, 2k, 4k Hz (seconds). */
-std::array<double, 6> designedDecayTimes (const RoomDesign& room);
+inline constexpr int kRoomOctaves = 9; // 63 Hz .. 16 kHz
+/** Eyring decay times of the design per octave, 63 Hz .. 16 kHz (seconds). */
+std::array<double, kRoomOctaves> designedDecayTimes (const RoomDesign& room);
 IrData generateDesignedRoomIr (const RoomDesign& room, double sampleRate);
 
 } // namespace zygote::reverb

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <vector>
 
 namespace zygote::reverb
@@ -66,9 +67,22 @@ struct IrAnalysis
     double t30Compensated = 0.0, edtCompensated = 0.0;
     double t30LowCompensated = 0.0, t30MidCompensated = 0.0, t30HighCompensated = 0.0;
     double noiseFloorDb = -300.0, noiseFloorS = 0.0; // level re. the peak, and where the decay meets it
+    // v0.5: compensated decay time per octave, 31.25 Hz .. 16 kHz (the octaves of the decay EQ); 0 where
+    // the response holds no measurable decay or the sample rate no such octave.
+    std::array<double, 10> octaveT60 {};
 };
 
 IrAnalysis analyseImpulseResponse (const IrData& ir);
+
+/** v0.5: the settings of the algorithmic tail that ring like an impulse response: the decay and the ten octave
+    multipliers of the decay EQ (0.25 .. 4). Octaves the response does not reach take their neighbour's. */
+struct DecayMatch
+{
+    double decayS = 0.0;
+    std::array<double, 10> scale { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    [[nodiscard]] bool valid() const noexcept { return decayS > 0.0; }
+};
+DecayMatch matchDecay (const IrAnalysis& analysis);
 
 /** Decay time of a signal by Schroeder integration (T30, T20 when it is too short; 0 if neither fits). */
 double measureDecayTime (const std::vector<float>& h, double sampleRate);

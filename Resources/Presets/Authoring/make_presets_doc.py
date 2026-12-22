@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -67,7 +68,7 @@ def main() -> None:
         by_cat[p["category"]].append(p)
     lines = ["# ZYGOTE REVERB — Libreria di preset", "",
              "Generato da `Resources/Presets/Authoring/make_presets_doc.py`. Ogni preset è un file JSON versionato",
-             "(`schema: zygote-reverb-preset`, `schemaVersion: 2`) con nome, categoria, descrizione, caso d'uso",
+             "(`schema: zygote-reverb-preset`, `schemaVersion: 3`) con nome, categoria, descrizione, caso d'uso",
              "(*intendedSource*), risultato previsto (*intendedResult*), limiti (*limitations*), autore, versione e",
              "**tutti** i parametri (algoritmo, decadimento, EQ, tempi e sincronizzazione, stereo, grafo di routing",
              "completo con le 72 mandate e gli interruttori degli 8 nodi). I valori mancanti in un file prendono il default;",
@@ -77,25 +78,30 @@ def main() -> None:
              "- Il test d'integrazione carica ogni preset nel plug-in reale e lo rende (burst di rumore a −12 dBFS e",
              "  coda): uscita finita, sotto il tetto di protezione, e routing aciclico o stabile garantito dal bound",
              "  del piccolo guadagno — tranne *Chaotic Feedback*, che lo dichiara nei suoi limiti.",
-             "- I preset di convoluzione (v0.2) usano solo le IR sintetiche incorporate (ricette velvet noise generate",
-             "  dal plug-in): nessuna IR registrata o di terzi è referenziata o distribuita. Il test d'integrazione",
-             "  attende la costruzione dell'IR prima del rendering.",
+             "- I preset di convoluzione usano solo IR generate dal plug-in (velvet noise, molla, piastra, stanza): nessuna",
+             "  IR registrata o di terzi è referenziata o distribuita. Il test d'integrazione attende la costruzione dell'IR",
+             "  prima del rendering.",
              "- I preset della v0.3 usano il sistema EQ (decay EQ, feedback EQ, EQ grafici e parametrici, modulation",
              "  EQ) e i controlli intelligenti. I preset con ducking da sidechain sono misurati senza chiave: il",
              "  ducking ripiega sull'ingresso, come nel plug-in quando nessun sidechain è collegato.",
-             "- Nella v0.4 tutta la libreria usa il motore *Current*. I 250 preset precedenti erano bilanciati con",
-             "  quello classico: `measure_levels.py` misura la differenza di livello del wet (burst di rumore, i due",
-             "  motori) e la compensa preset per preset (`level_trims.json`, da −4,0 a +3,0 dB, media −0,6 dB).",
-             "- I preset nuovi della v0.4 usano molla, shimmer, delay al contrario, modi di cambio tempo, pendenze del",
-             "  decadimento, modi di freeze e morphing di IR. La colonna T60 riporta il decadimento della prima",
-             "  pendenza; T30/EDT misurano la curva intera.",
+             "- Tutta la libreria usa il motore *Current*. I preset delle versioni precedenti erano bilanciati con il motore",
+             "  di allora: `measure_levels.py` misura la differenza di livello del wet (burst di rumore, *Classic 0.3* per i",
+             "  preset fino alla v0.3, *Classic 0.4* per quelli della v0.4) e la compensa preset per preset",
+             "  (`level_trims.json`, da −4,0 a +3,0 dB, media −0,4 dB). I preset della v0.5 sono livellati sulla mediana degli",
+             "  altri (`measure_levels.py --new`).",
+             "- I preset della v0.4 usano molla, shimmer, delay al contrario, modi di cambio tempo, pendenze del",
+             "  decadimento, modi di freeze e morphing di IR; quelli della v0.5 convertitori d'epoca, gate, piastra e stanza",
+             "  da leggi fisiche, Motion, microfoni direzionali, pareti diffondenti, pre-delay a tempo, bande in dB/s,",
+             "  Adaptive Decay, matrice di modulazione, bassi in mono e ripetizioni intonate. La colonna T60 riporta il",
+             "  decadimento della prima pendenza; T30/EDT misurano la curva intera.",
              "- Le colonne T30/EDT sotto sono misurate su questa build (impulso, solo wet, freeze disattivato per la",
              "  misura). Per i preset di delay, chorus e flanger senza coda riverberante le misure non sono",
              "  significative e sono omesse. Per le IR non esponenziali (gated, reverse, nonlinear, bloom) T30/EDT",
              "  descrivono la curva di Schroeder misurata, non un decadimento esponenziale.", "",
              f"**{len(presets)} preset** in {len(by_cat)} categorie (obiettivo della specifica: 250 preset originali).",
-             "Le voci che richiedono elaborazioni non ancora implementate (granulare, trasformazioni spettrali)",
-             "arriveranno con quelle funzioni, non come imitazioni.", ""]
+             ""]
+    with ThreadPoolExecutor(8) as pool:  # the renderer runs in its own process
+        measured = dict(zip([(p["category"], p["name"]) for p in presets], pool.map(lambda p: measure(p["parameters"]), presets)))
     for cat in by_cat:
         lines += [f"## {cat} ({len(by_cat[cat])})", "", "| Preset | Descrizione | Uso | Algoritmo | T60 impostato | T30 misurato | EDT | Routing |",
                   "|---|---|---|---|---|---|---|---|"]
@@ -104,7 +110,7 @@ def main() -> None:
             algorithmic = prm.get("onLate") or prm.get("onEarly")
             convolution = prm.get("onConv")
             reverb_on = algorithmic or convolution
-            t30, edt, status = measure(prm)
+            t30, edt, status = measured[(cat, p["name"])]
             t30s = f"{t30:.2f} s" if reverb_on and np.isfinite(t30) else "—"
             edts = f"{edt:.2f} s" if reverb_on and np.isfinite(edt) else "—"
             parts = []
@@ -123,10 +129,11 @@ def main() -> None:
             else:
                 dec = "—"
             lines.append(f"| **{p['name']}** | {p['description']} | {p['intendedSource']} | {alg} | {dec} | {t30s} | {edts} | {STATUS[status]} |")
-            print(f"{cat:24s} {p['name']:28s} T30 {t30s:>8s} {STATUS[status]}", flush=True)
+            if status == 2:
+                print(f"{cat:24s} {p['name']:28s} {STATUS[status]}", flush=True)
         lines.append("")
     (ROOT / "docs" / "PRESETS.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    print("wrote docs/PRESETS.md")
+    print(f"wrote docs/PRESETS.md: {len(presets)} presets in {len(by_cat)} categories")
 
 
 if __name__ == "__main__":

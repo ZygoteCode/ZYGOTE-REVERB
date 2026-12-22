@@ -1,6 +1,7 @@
 #include "DSP/Convolution/IrTools.h"
 
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Core/ParallelFor.h"
 #include "DSP/Filters/Biquad.h"
 
 #include <algorithm>
@@ -368,6 +369,28 @@ double measureDecayTimeCompensated (const std::vector<float>& h, double fs)
     return h.size() < 64 ? 0.0 : decayTime (energyDecayCurveDbCompensated (h, fs), fs);
 }
 
+DecayMatch matchDecay (const IrAnalysis& a)
+{
+    DecayMatch m;
+    auto t60 = a.octaveT60;
+    const double middle = t60[5] > 0.0 ? t60[5] : a.t30Compensated;
+    if (! a.valid || ! (middle > 0.0))
+        return m;
+    double previous = middle;
+    for (int k = 5; k >= 0; --k)
+        previous = t60[(std::size_t) k] = t60[(std::size_t) k] > 0.0 ? t60[(std::size_t) k] : previous;
+    previous = middle;
+    for (int k = 6; k < 10; ++k)
+        previous = t60[(std::size_t) k] = t60[(std::size_t) k] > 0.0 ? t60[(std::size_t) k] : previous;
+    // The decay is the one at 1 kHz, unless the octaves then leave the range of the decay EQ.
+    const auto [shortest, longest] = std::minmax_element (t60.begin(), t60.end());
+    const bool fits = *longest <= 4.0 * middle && *shortest >= 0.25 * middle;
+    m.decayS = std::clamp (fits ? middle : std::sqrt (*shortest * *longest), 0.1, 30.0);
+    for (std::size_t k = 0; k < t60.size(); ++k)
+        m.scale[k] = std::clamp (t60[k] / m.decayS, 0.25, 4.0);
+    return m;
+}
+
 IrAnalysis analyseImpulseResponse (const IrData& ir)
 {
     IrAnalysis a;
@@ -397,9 +420,13 @@ IrAnalysis analyseImpulseResponse (const IrData& ir)
         const auto compensated = energyDecayCurveDbCompensated (m, fs);
         a.t30Compensated = decayTime (compensated, fs);
         a.edtCompensated = decayFit (compensated, fs, 0.0, -10.0);
-        a.t30LowCompensated = measureDecayTimeCompensated (octaveBand (m, 125.0, fs), fs);
-        a.t30MidCompensated = measureDecayTimeCompensated (octaveBand (m, 1000.0, fs), fs);
-        a.t30HighCompensated = measureDecayTimeCompensated (octaveBand (m, 8000.0, fs), fs);
+        parallelFor ((int) a.octaveT60.size(), 4, [&] (int k) {
+            if (const double f = 31.25 * (1 << k); f * 1.42 < 0.5 * fs)
+                a.octaveT60[(std::size_t) k] = measureDecayTimeCompensated (octaveBand (m, f, fs), fs);
+        });
+        a.t30LowCompensated = a.octaveT60[2];
+        a.t30MidCompensated = a.octaveT60[5];
+        a.t30HighCompensated = a.octaveT60[8];
         if (const auto floor = findNoiseFloor (m, fs); floor.noisy)
         {
             a.noiseFloorDb = floor.noiseDb - powerToDb (peak * peak);

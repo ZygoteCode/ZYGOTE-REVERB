@@ -4,13 +4,13 @@
 #
 #  Targets
 #    zygote_reverb_dsp     JUCE-independent C++20 DSP library (all signal processing)
-#    ZygoteReverb          JUCE plugin (VST3 + Standalone) built on top of zygote_reverb_dsp
+#    ZygoteReverb          JUCE plugin (VST3, CLAP, LV2, Standalone) built on top of zygote_reverb_dsp
 #    zygote_reverb_tests   Catch2 unit / stability / regression tests of the DSP library
 # ==============================================================================
 cmake_minimum_required(VERSION 3.25)
 
 project(ZygoteReverb
-    VERSION 0.4.0
+    VERSION 0.5.0
     DESCRIPTION "ZYGOTE REVERB - unified reverb, delay, ping-pong, chorus and flanger processor"
     LANGUAGES C CXX)
 
@@ -30,6 +30,7 @@ option(ZYGOTE_BUILD_TOOLS  "Build the offline command-line tools" ON)
 option(ZYGOTE_COPY_PLUGIN  "Copy the VST3 into the system VST3 folder after building (needs admin rights)" OFF)
 
 set(ZYGOTE_JUCE_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/External/JUCE"   CACHE PATH "JUCE source directory")
+set(ZYGOTE_CLAP_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/External/clap-juce-extensions" CACHE PATH "clap-juce-extensions source directory (CLAP format)")
 set(ZYGOTE_CATCH2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/External/Catch2" CACHE PATH "Catch2 source directory")
 
 include(cmake/ZygoteCompilerOptions.cmake)

@@ -70,6 +70,10 @@ ConvolutionPanel::ConvolutionPanel (juce::AudioProcessorValueTreeState& s, Convo
     browseButton.setTooltip ("Browse the built-in IRs and the IR folder (Documents/ZYGOTE REVERB/IRs): search, tags, sort by length "
                              "or decay; a click loads the IR at once.");
     addAndMakeVisible (browseButton);
+    matchButton.setTooltip ("Sets Decay (REVERB panel) and the ten octaves of the decay EQ (EQ panel, DECAY page) so that the "
+                            "algorithmic tail rings like this impulse response. One undo step; the IR keeps playing.");
+    matchButton.onClick = [this] { matchReverb(); };
+    addAndMakeVisible (matchButton);
     captureButton.onClick = [this] {
         if (! host.capture)
             return;
@@ -80,6 +84,7 @@ ConvolutionPanel::ConvolutionPanel (juce::AudioProcessorValueTreeState& s, Convo
             safe->captureButton.setEnabled (true);
             if (ok)
             {
+                const OneUndoStep step (safe->state);
                 safe->setParameter ("convOrder", 0.0f); // captures are written LL, LR, RL, RR
                 safe->useUserFile();
             }
@@ -137,7 +142,24 @@ void ConvolutionPanel::refresh()
     if (serial == shownSerial)
         return;
     shownSerial = serial;
-    display.setInfo (host.getInfo());
+    const auto info = host.getInfo();
+    decay = info.hasIr ? reverb::matchDecay (info.analysis) : reverb::DecayMatch {};
+    matchButton.setEnabled (decay.valid());
+    display.setInfo (info);
+}
+
+void ConvolutionPanel::matchReverb()
+{
+    if (! decay.valid())
+        return;
+    const OneUndoStep step (state);
+    setParameter ("decay", (float) decay.decayS);
+    for (const char* id : { "lowDecay", "highDecay" }) // the octaves hold the whole shape
+        setParameter (id, 1.0f);
+    for (int k = 0; k < (int) decay.scale.size(); ++k)
+        setParameter (("decEq" + juce::String (k + 1).paddedLeft ('0', 2)).toRawUTF8(), (float) decay.scale[(std::size_t) k]);
+    for (const char* id : { "decB1On", "decB2On", "slopes" }) // no band on top, one slope
+        setParameter (id, 0.0f);
 }
 
 void ConvolutionPanel::setParameter (const char* id, float plainValue)
@@ -152,6 +174,7 @@ void ConvolutionPanel::setParameter (const char* id, float plainValue)
 
 void ConvolutionPanel::useUserFile()
 {
+    const OneUndoStep step (state);
     setParameter ("convSource", 0.0f);
     setParameter ("convMorph", 0.0f); // hear the file itself, not a morph that may hide it
     if (auto* on = state.getRawParameterValue ("onConv"); on != nullptr && on->load() < 0.5f)
@@ -176,6 +199,7 @@ void ConvolutionPanel::showBrowser()
         [safe = juce::Component::SafePointer<ConvolutionPanel> (this)] (const IrEntry& e) {
             if (safe == nullptr)
                 return;
+            const OneUndoStep step (safe->state);
             if (e.source > 0)
             {
                 safe->setParameter ("convSource", (float) e.source);
@@ -183,10 +207,9 @@ void ConvolutionPanel::showBrowser()
                 if (auto* on = safe->state.getRawParameterValue ("onConv"); on != nullptr && on->load() < 0.5f)
                     safe->setParameter ("onConv", 1.0f);
             }
-            else if (safe->host.setUserFile)
+            else
             {
-                safe->host.setUserFile (e.file);
-                safe->useUserFile();
+                safe->loadFile (e.file);
             }
         },
         folder.getFullPathName());
@@ -200,13 +223,21 @@ void ConvolutionPanel::chooseFile()
                           [safe = juce::Component::SafePointer<ConvolutionPanel> (this)] (const juce::FileChooser& fc) {
                               if (safe == nullptr)
                                   return;
-                              const auto file = fc.getResult();
-                              if (file == juce::File())
-                                  return;
-                              if (safe->host.setUserFile)
-                                  safe->host.setUserFile (file);
-                              safe->useUserFile();
+                              if (const auto file = fc.getResult(); file != juce::File())
+                                  safe->loadFile (file);
                           });
+}
+
+bool ConvolutionPanel::canLoad (const juce::String& path)
+{
+    return juce::File::createFileWithoutCheckingPath (path).hasFileExtension ("wav;aif;aiff;flac");
+}
+
+void ConvolutionPanel::loadFile (const juce::File& file)
+{
+    if (host.setUserFile)
+        host.setUserFile (file);
+    useUserFile();
 }
 
 void ConvolutionPanel::paint (juce::Graphics& g)
@@ -239,6 +270,8 @@ void ConvolutionPanel::resized()
     auto last = left.removeFromTop (44);
     reverse.setBounds (last.removeFromRight (92).withSizeKeepingCentre (92, 24));
     order.setBounds (last);
+    left.removeFromTop (6);
+    matchButton.setBounds (left.removeFromTop (24));
 
     r.removeFromLeft (10);
     auto right = r.removeFromRight (470);

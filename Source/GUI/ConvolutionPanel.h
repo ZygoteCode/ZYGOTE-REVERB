@@ -31,6 +31,10 @@ public:
 
     void resized() override;
     void paint (juce::Graphics&) override;
+    /** A file the convolution node can read (by its extension). */
+    [[nodiscard]] static bool canLoad (const juce::String& path);
+    /** Uses this file as the impulse response, as LOAD... does. */
+    void loadFile (const juce::File& file);
     /** Pulls the IR information now (tools and tests). */
     void refresh();
 
@@ -50,13 +54,16 @@ private:
     SegmentedSelector mode;
     Toggle reverse;
     juce::TextButton loadButton { "LOAD..." }, captureButton { "CAPTURE" }, browseButton { "BROWSE" }; // v0.5 browser
+    juce::TextButton matchButton { "MATCH REVERB TO IR" };
     void showBrowser();
+    void matchReverb();
     IrDisplay display;
     juce::OwnedArray<Knob> knobs, springKnobs, plateKnobs, roomKnobs;
     juce::OwnedArray<ChoiceBox> roomChoices;
     int generatedShown = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     std::uint64_t shownSerial = ~std::uint64_t {};
+    reverb::DecayMatch decay; // of the IR shown
 };
 
 } // namespace zygote::ui

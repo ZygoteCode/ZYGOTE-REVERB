@@ -1,20 +1,18 @@
 #include "DSP/Convolution/PhysicalIr.h"
 
-#include "DSP/Convolution/SyntheticIr.h"
+#include "DSP/Core/MathUtils.h"
+#include "DSP/Core/ParallelFor.h"
+#include "DSP/Core/Random.h"
 
 #include <algorithm>
-#include <cmath>
 #include <atomic>
-#include <thread>
+#include <cmath>
+#include <condition_variable>
+#include <mutex>
 #include <vector>
 
 namespace zygote::reverb
 {
-namespace
-{
-    constexpr double kPi = 3.14159265358979323846;
-}
-
 IrData generatePlateIr (const PlateSettings& s, double fs)
 {
     IrData out;
@@ -123,19 +121,7 @@ IrData generatePlateIr (const PlateSettings& s, double fs)
             }
         }
     };
-    const int threads = std::clamp ((int) std::thread::hardware_concurrency(), 1, 8);
-    std::vector<std::thread> pool;
-    try
-    {
-        for (int t = 1; t < threads; ++t)
-            pool.emplace_back (work);
-    }
-    catch (...) // no more threads: the others and this one share the rest
-    {
-    }
-    work();
-    for (auto& th : pool)
-        th.join();
+    parallelFor (8, 8, [&] (int) { work(); });
 
     // A gentle fade at the end, unit energy on the louder pickup.
     const int fade = std::min (length, (int) (0.05 * fs));
@@ -156,63 +142,261 @@ IrData generatePlateIr (const PlateSettings& s, double fs)
     return out;
 }
 
+//==================================================================================================
+namespace
+{
+    constexpr double kSound = 343.0; // m/s, 20 C
+
+    struct Material
+    {
+        const char* name;
+        double absorption[6]; // energy, at 125, 250, 500, 1k, 2k, 4k Hz (typical published values)
+        double scattering;    // share of the reflected energy that leaves the mirror direction (mid band)
+    };
+
+    constexpr std::array<Material, 10> kMaterials { {
+        { "Concrete", { 0.01, 0.01, 0.02, 0.02, 0.02, 0.03 }, 0.10 },       // painted
+        { "Brick", { 0.03, 0.03, 0.03, 0.04, 0.05, 0.07 }, 0.20 },
+        { "Plaster", { 0.14, 0.10, 0.06, 0.05, 0.04, 0.03 }, 0.12 },        // on lath
+        { "Wood Panels", { 0.28, 0.22, 0.17, 0.09, 0.10, 0.11 }, 0.25 },
+        { "Glass", { 0.35, 0.25, 0.18, 0.12, 0.07, 0.04 }, 0.08 },          // large panes
+        { "Carpet", { 0.02, 0.06, 0.14, 0.37, 0.60, 0.65 }, 0.15 },         // on concrete
+        { "Heavy Curtains", { 0.07, 0.31, 0.49, 0.75, 0.70, 0.60 }, 0.35 },
+        { "Acoustic Tiles", { 0.30, 0.50, 0.70, 0.80, 0.75, 0.70 }, 0.20 },
+        { "Audience", { 0.60, 0.74, 0.88, 0.96, 0.93, 0.85 }, 0.70 },       // in seats
+        { "Marble", { 0.01, 0.01, 0.01, 0.01, 0.02, 0.02 }, 0.10 },         // or glazed tile
+    } };
+
+    /** Energy absorbed by a metre of air per octave 63 Hz .. 16 kHz (ISO 9613-1, 20 C, 50 % humidity). */
+    constexpr std::array<double, kRoomOctaves> kAir { 0.00003, 0.0001, 0.0003, 0.0006, 0.0011, 0.0023, 0.0068, 0.024, 0.081 };
+
+    /** Surfaces: walls, floor, ceiling. */
+    const Material& material (const RoomDesign& r, int surface)
+    {
+        return kMaterials[(std::size_t) std::clamp (surface == 0 ? r.walls : (surface == 1 ? r.floor : r.ceiling), 0, (int) kMaterials.size() - 1)];
+    }
+
+    /** The tables start at 125 Hz and end at 4 kHz: the octaves beyond take the nearest value. */
+    double absorptionOf (const Material& m, int octave) { return m.absorption[std::clamp (octave - 1, 0, 5)]; }
+
+    struct RoomBox
+    {
+        explicit RoomBox (const RoomDesign& r)
+            : size { std::clamp (r.width, 1.0, 100.0), std::clamp (r.length, 1.0, 200.0), std::clamp (r.height, 1.0, 60.0) }
+        {
+            const double side = size[2] * (size[0] + size[1]) * 2.0, plan = size[0] * size[1];
+            volume = plan * size[2];
+            surface = side + 2.0 * plan;
+            share = { side / surface, plan / surface, plan / surface };
+        }
+
+        std::array<double, 3> size, share {}; // metres; share of the surface: walls, floor, ceiling
+        double volume = 0.0, surface = 0.0;
+    };
+} // namespace
+
 const std::array<const char*, 10>& roomMaterialNames()
 {
-    static const std::array<const char*, 10> names { "Concrete", "Brick", "Plaster", "Wood Panels", "Glass",
-                                                     "Carpet", "Heavy Curtains", "Acoustic Tiles", "Audience", "Marble" };
+    static const std::array<const char*, 10> names = [] {
+        std::array<const char*, 10> n {};
+        for (std::size_t i = 0; i < n.size(); ++i)
+            n[i] = kMaterials[i].name;
+        return n;
+    }();
     return names;
 }
 
-std::array<double, 6> designedDecayTimes (const RoomDesign& r)
+std::array<double, kRoomOctaves> designedDecayTimes (const RoomDesign& r)
 {
-    // Absorption coefficients at 125, 250, 500, 1k, 2k, 4k Hz (typical published values).
-    static constexpr double kAlpha[10][6] = {
-        { 0.01, 0.01, 0.02, 0.02, 0.02, 0.03 }, // concrete (painted)
-        { 0.03, 0.03, 0.03, 0.04, 0.05, 0.07 }, // brick
-        { 0.14, 0.10, 0.06, 0.05, 0.04, 0.03 }, // plaster on lath
-        { 0.28, 0.22, 0.17, 0.09, 0.10, 0.11 }, // wood panels
-        { 0.35, 0.25, 0.18, 0.12, 0.07, 0.04 }, // glass (large panes)
-        { 0.02, 0.06, 0.14, 0.37, 0.60, 0.65 }, // carpet on concrete
-        { 0.07, 0.31, 0.49, 0.75, 0.70, 0.60 }, // heavy curtains
-        { 0.30, 0.50, 0.70, 0.80, 0.75, 0.70 }, // acoustic tiles
-        { 0.60, 0.74, 0.88, 0.96, 0.93, 0.85 }, // audience in seats
-        { 0.01, 0.01, 0.01, 0.01, 0.02, 0.02 }  // marble, glazed tile
-    };
-    static constexpr double kAir[6] = { 0.0, 0.0, 0.0006, 0.001, 0.0024, 0.0058 }; // m (1/m), 20 C, 50 % RH
-    const double w = std::clamp (r.width, 1.0, 100.0), l = std::clamp (r.length, 1.0, 200.0), hh = std::clamp (r.height, 1.0, 60.0);
-    const double v = w * l * hh, wallArea = 2.0 * (w + l) * hh, floorArea = w * l, total = wallArea + 2.0 * floorArea;
-    std::array<double, 6> t {};
-    for (int b = 0; b < 6; ++b)
+    const RoomBox box (r);
+    std::array<double, kRoomOctaves> t {};
+    for (int b = 0; b < kRoomOctaves; ++b)
     {
-        const auto mat = [] (int i) { return std::clamp (i, 0, 9); };
-        const double absorbed = wallArea * kAlpha[mat (r.walls)][b] + floorArea * kAlpha[mat (r.floor)][b] + floorArea * kAlpha[mat (r.ceiling)][b];
-        const double mean = std::clamp (absorbed / total, 1.0e-4, 0.99);
-        t[(std::size_t) b] = std::clamp (0.161 * v / (-total * std::log (1.0 - mean) + 4.0 * kAir[b] * v), 0.1, 20.0);
+        double mean = 0.0;
+        for (int k = 0; k < 3; ++k)
+            mean += box.share[(std::size_t) k] * absorptionOf (material (r, k), b);
+        mean = std::clamp (mean, 1.0e-4, 0.99);
+        t[(std::size_t) b] = std::clamp (0.161 * box.volume / (-box.surface * std::log (1.0 - mean) + 4.0 * kAir[(std::size_t) b] * box.volume), 0.1, 20.0);
     }
     return t;
 }
 
 IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
 {
-    const auto t = designedDecayTimes (r);
-    SyntheticIrSpec spec;
-    spec.name = "Room Designer";
-    spec.shape = SyntheticShape::Natural;
-    spec.t60Low = 0.5 * (t[0] + t[1]);
-    spec.t60Mid = (t[2] + t[3] + t[4]) / 3.0;
-    spec.t60High = t[5];
-    spec.density = 4000.0;
-    spec.width = 0.92;
-    spec.seed = 0x500Du;
-    spec.roomLx = std::clamp (r.width, 1.0, 100.0);
-    spec.roomLy = std::clamp (r.length, 1.0, 200.0);
-    spec.roomLz = std::clamp (r.height, 1.0, 60.0);
-    spec.sourceDistance = std::clamp (r.distance, 0.0, 1.0);
-    // Reflection coefficient of the early reflections from the mid-band mean absorption (Sabine form).
-    const double v = spec.roomLx * spec.roomLy * spec.roomLz, s = 2.0 * (spec.roomLx * spec.roomLy + spec.roomLx * spec.roomLz + spec.roomLy * spec.roomLz);
-    const double alpha = std::clamp (0.161 * v / (s * std::max (spec.t60Mid, 0.1)), 0.01, 0.95);
-    spec.reflectivity = std::sqrt (1.0 - alpha);
-    return generateSyntheticIr (spec, fs);
+    const RoomBox box (r);
+    const auto t60 = designedDecayTimes (r);
+    const double longest = *std::max_element (t60.begin(), t60.end());
+    const int length = std::max (1024, (int) std::lround (std::min (1.5 * longest, 10.0) * fs));
+
+    // The listener in the front half, the source in front of it, neither on an axis of symmetry
+    // (there many reflections would arrive together); two omni pickups 50 cm apart.
+    const double spacing = 0.5;
+    const auto [w, l, h] = box.size;
+    const std::array<double, 3> mic { 0.47 * w, 0.35 * l, std::min (1.6, 0.6 * h) };
+    const std::array<double, 3> src { 0.55 * w, std::min (mic[1] + std::max (0.5, std::clamp (r.distance, 0.0, 1.0) * (l - mic[1] - 0.3)), l - 0.3),
+                                      std::min (1.9, 0.7 * h) };
+    const double direct = std::hypot (src[0] - mic[0], src[1] - mic[1], src[2] - mic[2]);
+
+    // Every hit scatters a share of the sound: what still travels in mirror directions after the
+    // time t is (1 - s)^(c t / mean free path) of the energy. Followed until 40 dB down, or
+    // to the radius that holds a quarter of a million mirror images, where it fades out.
+    double scattering = 0.0;
+    for (int k = 0; k < 3; ++k)
+        scattering += box.share[(std::size_t) k] * std::max (0.10, material (r, k).scattering);
+    const double freePath = 4.0 * box.volume / box.surface, perMetre = -std::log (1.0 - scattering) / freePath;
+    const double radius = std::min ({ 9.2 / perMetre, std::cbrt (250000.0 * box.volume * 3.0 / (4.0 * kPi)), kSound * length / fs + direct });
+    auto edgeFade = [&] (double metres) { return smoothStep (clamp01 ((radius - metres) / (0.25 * radius))); };
+    auto specularShare = [&] (double metres) { return std::exp (-perMetre * metres) * edgeFade (metres); };
+
+    // 1. The mirror images: arrival at each pickup and amplitude per octave (1 / (4 pi r), the
+    //    reflection factors of the surfaces hit, air). Images of higher order are moved by
+    //    a few centimetres: a perfectly regular lattice would sweep and flutter.
+    struct Arrival
+    {
+        int at[2];
+        std::array<float, kRoomOctaves> gain;
+    };
+    std::vector<Arrival> arrivals;
+    double keep[3][kRoomOctaves], mirrored[3]; // logarithms, amplitude per hit
+    for (int k = 0; k < 3; ++k)
+    {
+        const auto& m = material (r, k);
+        mirrored[k] = 0.5 * std::log (1.0 - std::max (0.10, m.scattering));
+        for (int b = 0; b < kRoomOctaves; ++b)
+            keep[k][b] = 0.5 * std::log (1.0 - std::clamp (absorptionOf (m, b), 0.0, 0.99));
+    }
+    Random rng (0x500Dull);
+    const int reach[3] = { (int) std::ceil (radius / (2.0 * w)), (int) std::ceil (radius / (2.0 * l)), (int) std::ceil (radius / (2.0 * h)) };
+    for (int nx = -reach[0]; nx <= reach[0]; ++nx)
+        for (int ny = -reach[1]; ny <= reach[1]; ++ny)
+            for (int nz = -reach[2]; nz <= reach[2]; ++nz)
+                for (int q = 0; q < 8; ++q)
+                {
+                    const int qx = q & 1, qy = (q >> 1) & 1, qz = q >> 2;
+                    const int hits[3] = { std::abs (nx - qx) + std::abs (nx) + std::abs (ny - qy) + std::abs (ny), std::abs (nz - qz), std::abs (nz) };
+                    const int order = hits[0] + hits[1] + hits[2];
+                    if (order == 0)
+                        continue; // the direct sound is the dry signal
+                    double p[3] = { (1 - 2 * qx) * src[0] + 2.0 * nx * w - mic[0], (1 - 2 * qy) * src[1] + 2.0 * ny * l - mic[1],
+                                    (1 - 2 * qz) * src[2] + 2.0 * nz * h - mic[2] };
+                    if (p[0] * p[0] + p[1] * p[1] + p[2] * p[2] > radius * radius)
+                        continue;
+                    if (order > 1)
+                        for (double& v : p)
+                            v += std::min (0.08, 0.02 * order) * rng.nextBipolar();
+                    const double across = p[1] * p[1] + p[2] * p[2], centre = std::sqrt (p[0] * p[0] + across);
+                    const double base = std::sqrt (edgeFade (centre)) / (4.0 * kPi * std::max (centre, 0.3));
+                    Arrival a;
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        const double dx = p[0] + (c == 0 ? 0.5 : -0.5) * spacing;
+                        a.at[c] = std::max (0, (int) std::lround ((std::sqrt (dx * dx + across) - direct) / kSound * fs));
+                    }
+                    for (int b = 0; b < kRoomOctaves; ++b)
+                    {
+                        double logGain = -0.5 * kAir[(std::size_t) b] * centre;
+                        for (int k = 0; k < 3; ++k)
+                            logGain += hits[k] * (keep[k][b] + mirrored[k]);
+                        a.gain[(std::size_t) b] = (float) (base * std::exp (logGain));
+                    }
+                    arrivals.push_back (a);
+                }
+
+    // 2. The scattered sound: arrivals from random directions with random signs. Statistical room
+    //    acoustics gives its energy per second, c / (4 pi V) 10^(-6 t / T60) times the share that is no
+    //    longer specular, and the density of paths, 4 pi c^3 t^2 / V per second (ten times as many here, as each
+    //    hit scatters into many), up to three per sample. No path over a wall is shorter than the first mirror
+    //    image (Fermat), so nothing arrives before it. The path difference between the pickups is uniform
+    //    in +-spacing: exactly the coherence of a diffuse field, sin(kd) / kd.
+    // 3. Octaves: with x_b the signal as octave b hears it and L_b the low-pass at its upper edge, the sum of the bands
+    //    is x_top + sum of L_b (x_b - x_(b+1)): equal octaves add up to the signal itself, uncoloured.
+    int first = length;
+    for (const auto& a : arrivals)
+        first = std::min ({ first, a.at[0], a.at[1] });
+    IrData out;
+    out.sampleRate = fs;
+    out.channels.assign (2, std::vector<float> ((std::size_t) length, 0.0f));
+    std::vector<double> sum[2] { std::vector<double> ((std::size_t) length), std::vector<double> ((std::size_t) length) };
+    std::mutex adding;
+    std::condition_variable added;
+    int turn = 0; // the bands are added in order: the same samples on every run
+    parallelFor (kRoomOctaves, 4, [&] (int b) {
+        std::vector<float> x[2];
+        const bool top = b == kRoomOctaves - 1;
+        for (auto& c : x)
+            c.assign ((std::size_t) length, 0.0f);
+        for (const auto& a : arrivals)
+        {
+            const float g = a.gain[(std::size_t) b] - (top ? 0.0f : a.gain[(std::size_t) b + 1]);
+            for (int c = 0; c < 2; ++c)
+                if (a.at[c] < length)
+                    x[c][(std::size_t) a.at[c]] += g;
+        }
+        Random paths (0xD1FFull); // the same paths in every octave
+        const double energy = kSound / (4.0 * kPi * box.volume * fs), growth = 40.0 * kPi * kSound * kSound * kSound / (box.volume * fs);
+        const double maxOffset = 0.5 * spacing / kSound * fs;
+        const double fall[2] = { std::pow (10.0, -3.0 / (t60[(std::size_t) b] * fs)), top ? 0.0 : std::pow (10.0, -3.0 / (t60[(std::size_t) b + 1] * fs)) };
+        double level[2] = { std::pow (fall[0], direct / kSound * fs), top ? 0.0 : std::pow (fall[1], direct / kSound * fs) };
+        double diffuse = 0.0;
+        for (int i = 0; i < length; ++i)
+        {
+            const double t = i / fs + direct / kSound;
+            if ((i & 31) == 0 || i == first)
+                diffuse = i < first ? 0.0 : std::sqrt (energy * std::max (0.0, 1.0 - specularShare (kSound * t)));
+            const double density = std::min (3.0, growth * t * t);
+            const int count = (int) density + (paths.nextUniform() < density - std::floor (density) ? 1 : 0);
+            const double g = diffuse * (level[0] - level[1]) / std::sqrt (density);
+            for (int k = 0; k < count; ++k)
+            {
+                const auto u = paths.nextUInt();
+                const float v = (float) ((u & 1u) != 0u ? g : -g);
+                const double offset = maxOffset * ((double) (u >> 1) * (2.0 / 2147483648.0) - 1.0);
+                const int left = i + (int) std::lround (offset), right = i - (int) std::lround (offset);
+                if (left >= 0 && left < length)
+                    x[0][(std::size_t) left] += v;
+                if (right >= 0 && right < length)
+                    x[1][(std::size_t) right] += v;
+            }
+            level[0] *= fall[0];
+            level[1] *= fall[1];
+        }
+        if (const double edge = 63.0 * std::pow (2.0, b + 0.5); ! top && edge < 0.45 * fs)
+            for (auto& c : x)
+                zeroPhaseButterworth4 (c, false, edge, fs);
+        std::unique_lock lock (adding);
+        added.wait (lock, [&] { return turn == b; });
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < length; ++i)
+                sum[c][(std::size_t) i] += x[c][(std::size_t) i];
+        ++turn;
+        added.notify_all();
+    });
+
+    // Pickup high-pass at 30 Hz (causal), a fade at the end (longer when the tail is cut by the
+    // 10 s limit), unit energy on the louder channel.
+    const double k = std::tan (kPi * 30.0 / fs), norm = 1.0 / (1.0 + std::sqrt (2.0) * k + k * k);
+    const double a1 = 2.0 * (k * k - 1.0) * norm, a2 = (1.0 - std::sqrt (2.0) * k + k * k) * norm;
+    const int fade = std::min (length, (int) (std::max (0.05, 0.1 * (1.5 * longest - length / fs)) * fs));
+    double loudest = 0.0;
+    for (int c = 0; c < 2; ++c)
+    {
+        double z1 = 0.0, z2 = 0.0, total = 0.0;
+        for (int i = 0; i < length; ++i)
+        {
+            const double x = sum[c][(std::size_t) i], y = norm * x + z1;
+            z1 = -2.0 * norm * x - a1 * y + z2;
+            z2 = norm * x - a2 * y;
+            const double g = i < length - fade ? 1.0 : 0.5 + 0.5 * std::cos (kPi * (i + 1 - (length - fade)) / fade);
+            sum[c][(std::size_t) i] = g * y;
+            total += g * y * g * y;
+        }
+        loudest = std::max (loudest, total);
+    }
+    if (loudest > 1.0e-30)
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < length; ++i)
+                out.channels[(std::size_t) c][(std::size_t) i] = (float) (sum[c][(std::size_t) i] / std::sqrt (loudest));
+    return out;
 }
 
 } // namespace zygote::reverb

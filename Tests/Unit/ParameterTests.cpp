@@ -4,6 +4,7 @@
 #include "DSP/Engine/ModSources.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ParameterSpecs.h"
+#include "DSP/Engine/ZusteEngine.h"
 #include "Support/AllocationCounter.h"
 
 #include <catch2/catch_approx.hpp>
@@ -11,6 +12,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <memory>
 #include <set>
 
 using namespace zygote::reverb;
@@ -223,6 +225,32 @@ TEST_CASE ("v0.5 modulation sources: LFO shapes, beat lock, envelope", "[params]
     }
 }
 
+TEST_CASE ("Every routing preset is free of loops or guaranteed stable at the default settings, with every engine", "[parameters][routing]")
+{
+    auto z = std::make_unique<ZusteEngine>();
+    z->prepare (48000.0, 256);
+    for (int e = 0; e < 3; ++e)
+        for (int preset = 0; preset < (int) RoutingPreset::Count; ++preset)
+        {
+            auto v = defaultValues();
+            v[engine] = (float) e;
+            const auto m = makeRoutingPreset ((RoutingPreset) preset);
+            for (int s = 0; s <= kNumNodes; ++s)
+                for (int d = 0; d <= kNumNodes; ++d)
+                    if (const int idx = sendIndex (s, d); idx >= 0)
+                        v[(std::size_t) idx] = (float) (100.0 * m.send (s, d));
+            const int switches[] = { onEarly, onLate, onDelay, onPingPong, onChorus, onFlanger, onDiffusion, onConv };
+            for (int n = 0; n < kNumNodes; ++n)
+                v[(std::size_t) switches[n]] = m.enabled[(std::size_t) n] ? 1.0f : 0.0f;
+            z->setSettings (mapToEngine (v.data(), 120.0, 48000.0));
+            z->reset(); // (at rest: nothing is on its way from the preset before)
+            const auto& r = z->getTelemetry().stability;
+            INFO (routingPresetName ((RoutingPreset) preset) << ", engine " << e << ": bound " << r.gainBound << ", margin " << r.marginDb << " dB");
+            using Status = StabilityReport::Status;
+            CHECK ((r.status == Status::Acyclic || (r.status == Status::GuaranteedStable && r.marginDb >= 0.5)));
+        }
+}
+
 TEST_CASE ("v0.5 assistant: kinds of sources and the settings they get", "[assistant]")
 {
     const double fs = 48000.0;
@@ -285,8 +313,18 @@ TEST_CASE ("v0.5 assistant: kinds of sources and the settings they get", "[assis
             REQUIRE (value <= it->max + 1.0e-4f);
         }
     }
-    const auto sv = suggestSettings (v, 120.0);
-    REQUIRE (std::any_of (sv.values.begin(), sv.values.end(), [] (const auto& kv) { return kv.first == "clrDeEss"; }));
+    // Every proposal sets the same dynamic controls, so it does not depend on the one applied before it.
+    auto valueOf = [] (const Suggestion& s, const char* id) {
+        const auto it = std::find_if (s.values.begin(), s.values.end(), [id] (const auto& kv) { return kv.first == id; });
+        return it != s.values.end() ? it->second : -1.0f;
+    };
+    const auto sd = suggestSettings (d, 120.0), sp = suggestSettings (p, 120.0), sv = suggestSettings (v, 120.0);
+    CHECK (valueOf (sv, "clrDeEss") > 0.0f);
+    CHECK (valueOf (sd, "clrDeEss") == 0.0f);
+    CHECK (valueOf (sd, "tgAmount") > 0.0f);
+    CHECK (valueOf (sp, "tgAmount") == 0.0f);
+    CHECK (valueOf (sp, "motion") > 0.0f);
+    CHECK (valueOf (sv, "motion") == 0.0f);
     // Silence is not a source.
     REQUIRE_FALSE (analyseSource (std::vector<float> ((std::size_t) n, 0.0f), fs).valid);
 }

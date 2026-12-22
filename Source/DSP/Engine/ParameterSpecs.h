@@ -298,7 +298,8 @@ struct Spec
     X (vinOn,          "vinOn",          "Vintage Digital",  Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Shape") \
     X (vinRate,        "vinRate",        "Converter Clock",  Float, 4000.0f, 40000.0f, 24000.0f, 16000.0f, "Hz", "Shape") \
     X (vinBits,        "vinBits",        "Converter Bits",   Int,      6.0f,  16.0f,   12.0f,   0.0f, "bit", "Shape") \
-    X (vinAlias,       "vinAlias",       "Aliasing",         Float,    0.0f, 100.0f,   25.0f,   0.0f, "%",   "Shape")
+    X (vinAlias,       "vinAlias",       "Aliasing",         Float,    0.0f, 100.0f,   25.0f,   0.0f, "%",   "Shape") \
+    X (dlyPitch,       "dlyPitch",       "Repeat Pitch",     Int,    -24.0f,  24.0f,    0.0f,   0.0f, "st",  "Delay")
 // clang-format on
 
 enum Index : int

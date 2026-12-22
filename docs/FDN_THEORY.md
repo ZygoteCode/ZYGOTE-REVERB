@@ -162,12 +162,49 @@ del decadimento.
 Effetto misurato senza modulazione (VALIDATION §2 e §8): ripetizione massima dell'autocorrelazione della
 coda da 0,10–0,20 a 0,03–0,05; densità d'eco 0,9 in Hall 50 % da 64 a 17 ms.
 
+### 11.1 Densità modale per struttura (v0.5)
+
+Nella v0.4 stanze piccole e plate restavano metalliche: poche decine di modi per terzo d'ottava, quindi righe
+isolate nello spettro della coda. La grandezza che conta è la somma dei ritardi *dell'intero anello*,
+scattering compreso: con S secondi di ritardo totale ci sono S modi per hertz. Nel motore *Current* i ritardi
+dello scattering portano la somma a **1,3 s** (oltre un modo per hertz), al più il 3 % del tempo di decadimento
+così l'attacco non si allunga. Tre quarti dell'ingresso entrano prima dello scattering, un quarto entra
+direttamente nelle linee.
+
+Dispersione spettrale della coda (rumore gaussiano: 5,57 dB; di più = modi isolati): **5,9–6,3 dB su tutti i
+modelli** contro un massimo di 10,3 dB (Ambience) e 8,2 dB (Plate) della v0.4. Costruzione dell'eco, EDT e livello
+restano quelli della v0.4 (livello entro 0,2 dB rms su 216 regolazioni).
+
+La memoria dello scattering è condivisa fra i cambi di struttura: una matrice nuova legge solo ciò che ha scritto da
+quando è stata configurata e ogni ramo entra quando il suo ritardo si è riempito.
+
+### 11.2 Movimento senza Doppler (*Motion*, v0.5)
+
+Modulare i ritardi cambia l'intonazione: con *Modulation* al 30 % l'energia di un seno a 8 kHz che finisce fuori da
+±0,5 Hz è a −10 dB. *Motion* muove invece la **matrice**. Le uscite di ogni coppia di linee (nello stesso gruppo di
+decadimento) sono ruotate di
+
+    θ_k(t) = Motion · (π/4) · sin(2π f_k t),   f_k = Mod Rate · (0,69 … 1,43)
+
+prima del mescolamento: `A(t) = M G(t)` è ortogonale a ogni campione (matrice tempo-variante, Schlecht & Habets
+2015), quindi la dimostrazione di stabilità non cambia. Coseno e seno sono lineari dentro ogni blocco di 16 campioni e
+riportati sul cerchio unitario con un passo di Newton: una coda congelata con Motion al 100 % deriva di −0,017 dB in
+5 s. Nessun ritardo cambia: le risonanze si spostano, l'intonazione no (a 8 kHz la dispersione è quella della coda
+ferma, 0,03 cent).
+
+### 11.3 Correzione tonale di Jot (*Tone Correction*, v0.5)
+
+Una banda che decade più lentamente accumula anche più energia: `E(f) ∝ T60(f)`. La correzione è un EQ a dieci ottave
+**dopo** la rete con guadagno `10 log10 (T60(1 kHz) / T60(f))`, limitato a ±12 dB, calcolato dal decadimento richiesto
+(tre bande, decay EQ e bande parametriche). Cambia il colore, non la durata; il suo guadagno massimo entra nel limite del
+nodo.
+
 ## 12. Verifiche automatiche
 
 `FdnTests`, `FdnStructureTests`: T30 entro il 4–5 % per 8/16/32 linee; motore Classic identico alla rete
 v0.3 di riferimento; kernel SSE2/AVX2 identici bit per bit; righe d'uscita ortogonali e mai uguali a una
 riga della matrice; interpolatore passivo a ogni fase; T60 fino a 16 kHz con modulazione; scattering
-senza perdite; prese; pendenze (tempi e livelli); i quattro modi di freeze; shimmer (intervallo, nessuna
+senza perdite; prese; dispersione spettrale; matrice rotante (ortogonalità, deriva, intonazione); correzione tonale; pendenze (tempi e livelli); i quattro modi di freeze; shimmer (intervallo, nessuna
 energia aggiunta); decay EQ a passi contrattivo a ogni istante e uguale al progetto immediato; cambi di
 dimensione senza salti; cambi casuali di struttura, modo e shimmer in funzione, limitati e senza
 allocazioni.

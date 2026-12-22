@@ -177,3 +177,31 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
 - **Misure:** VALIDATION.md rifatto; CPU alternata v0.3.0 → v0.4.0: default 4,1 → 2,5 %, tutto acceso
   14,2 → 5,6 % (44,1 kHz), IR di 10 s a 192 kHz 43,8 → 9,5 %.
 - **Non fatto:** test d'ascolto, prova nelle DAW, pluginval.
+
+## 2026-12-22 — v0.5.0: suono senza metallo, sorgenti fisiche, controllo completo
+
+- **Richiesta del titolare:** 9 punti sul suono, 16 funzioni, un confronto misurato con i prodotti installati; nessuna
+  regressione, latenza minima, nulla che manchi.
+- **Garanzia contro le regressioni:** motore *Classic 0.4* identico al bit alla v0.4.0. A ogni passo i 281 preset della v0.4.0
+  resi dal programma di allora e da quello attuale, campioni confrontati: 281 su 281.
+- **Suono:** ritardo totale dell'anello a 1,3 s (un modo per hertz); aggancio ibrido risolto sulla quota d'energia; EQ grafico
+  con campane anche fra i centri; high cut accordato come cascata; ogni salto di controllo sotto −60 dB.
+- **Aggiunte oltre la richiesta**, perché i prodotti di fascia alta le hanno: menu contestuale con le voci dell'host,
+  ripetizioni intonate, accordo del riverbero a un'IR, CLAP e LV2.
+- **Difetti trovati lavorando:**
+  - il riposo sul silenzio non partiva se nessun controllo si era mosso, e il MIDI arrivato durante il riposo andava perso;
+  - il percorso surround non aveva sidechain, registratore della coda, riposo né protezione dai denormali, e teneva una coda
+    vecchia dopo il bypass: riscritto come un solo percorso con lo stereo;
+  - le finestre a comparsa erano finestre a sé: chiudendo l'editor i loro pulsanti puntavano a memoria liberata — ora figlie
+    dell'editor;
+  - caricare un preset di routing, FLAT o disegnare un decadimento riempivano l'annulla di decine di passi — ora uno;
+  - le maniglie delle bande di decadimento in dB/s non si muovevano in verticale;
+  - *Experimental Network*, dichiarato garantito stabile, non lo era più dalla v0.4;
+  - la prima versione di *Room Designer* metteva rumore pieno da t = 0 e tre sole bande: la nostra stessa analisi la
+    dichiarava "sparsa" — riscritta con immagini per ottava, pareti diffondenti e campo diffuso statistico;
+  - un salto del clock dei convertitori d'epoca lasciava −53 dB sopra 6 kHz — ora due livellamenti in serie;
+  - in un preset (*Ambient Feedback*) il nuovo limite della coda superava l'unità di 0,2 dB — mandata abbassata.
+- **Scelte:** convertitori con clock proprio invece di decimare la griglia dell'host; piastra e stanza come IR calcolate e
+  convolute, non come elaborazione modale in tempo reale; matrice di modulazione per blocco; surround da un motore stereo
+  decorrelato.
+

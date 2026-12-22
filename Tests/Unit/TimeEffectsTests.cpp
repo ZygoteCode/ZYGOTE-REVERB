@@ -243,6 +243,139 @@ TEST_CASE ("Reverse delay plays each chunk backwards at the same level", "[delay
     REQUIRE (l == 0.0);
 }
 
+TEST_CASE ("v0.5 delay: Repeat Pitch transposes every repeat again, in time and passive", "[delay][pitch]")
+{
+    // A 500 Hz burst of 40 ms, repeats every 400 ms: an octave up at every pass.
+    auto render = [] (double semitones, bool reverse, double feedback, double seconds, auto&& input) {
+        DelayEngine d;
+        d.prepare (kFs);
+        DelaySettings s;
+        s.timeLeftS = s.timeRightS = 0.400;
+        s.feedback = feedback;
+        s.lowCutHz = 10.0;
+        s.highCutHz = 0.45 * kFs;
+        s.pitchSemitones = semitones;
+        s.reverse = reverse;
+        d.setSettings (s);
+        d.reset();
+        std::vector<double> y ((std::size_t) (seconds * kFs));
+        for (std::size_t i = 0; i < y.size(); ++i)
+        {
+            const double x = input ((int) i);
+            double r = 0.0;
+            d.process (x, x, y[i], r);
+        }
+        return y;
+    };
+    const int burst = (int) (0.040 * kFs);
+    auto tone = [burst] (int i) {
+        const double w = i < burst ? std::sin (kPi * i / burst) : 0.0;
+        return w * w * std::sin (kTwoPi * 500.0 * i / kFs);
+    };
+    // Level of one frequency in a repeat (Hann-weighted DFT over 200 ms around it), and the centre of its energy.
+    auto level = [] (const std::vector<double>& y, double at, double hz) {
+        const int n = (int) (0.2 * kFs), from = (int) (at * kFs) - n / 2;
+        double re = 0.0, im = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const double w = 0.5 - 0.5 * std::cos (kTwoPi * i / n), v = w * y[(std::size_t) (from + i)];
+            re += v * std::cos (kTwoPi * hz * i / kFs);
+            im += v * std::sin (kTwoPi * hz * i / kFs);
+        }
+        return std::sqrt (re * re + im * im);
+    };
+    auto centre = [] (const std::vector<double>& y, double at) {
+        double e = 0.0, t = 0.0;
+        for (int i = (int) ((at - 0.15) * kFs); i < (int) ((at + 0.15) * kFs); ++i)
+        {
+            const double p = y[(std::size_t) i] * y[(std::size_t) i];
+            e += p;
+            t += p * i / kFs;
+        }
+        return t / std::max (e, 1.0e-30);
+    };
+    const auto up = render (12.0, false, 0.7, 2.0, tone);
+    const double first = 0.420, second = 0.820; // the middle of the burst, 400 and 800 ms later
+    CHECK (level (up, first, 1000.0) > 20.0 * level (up, first, 500.0));
+    CHECK (level (up, second, 2000.0) > 20.0 * level (up, second, 1000.0));
+    INFO ("repeats centred at " << centre (up, first) << " and " << centre (up, second) << " s");
+    CHECK (std::abs (centre (up, first) - first) < 0.020); // in time (the shifter's own delay is taken off)
+    CHECK (std::abs (centre (up, second) - second) < 0.030);
+    const auto down = render (-7.0, false, 0.7, 2.0, tone);
+    CHECK (level (down, first, 500.0 * std::exp2 (-7.0 / 12.0)) > 10.0 * level (down, first, 500.0));
+    // Reverse: what is played backwards is transposed as well.
+    const auto back = render (12.0, true, 0.0, 2.0, tone);
+    double upBack = 0.0, plainBack = 0.0;
+    for (double at = 0.2; at < 1.4; at += 0.05)
+    {
+        upBack = std::max (upBack, level (back, at, 1000.0));
+        plainBack = std::max (plainBack, level (back, at, 500.0));
+    }
+    CHECK (upBack > 10.0 * plainBack);
+    // Off it is the plain delay, sample for sample; the loop stays bounded at full feedback with any interval.
+    REQUIRE (render (0.0, false, 0.7, 1.0, tone) == render (-0.0, false, 0.7, 1.0, tone));
+    for (double semitones : { -24.0, -5.0, 1.0, 12.0, 24.0 })
+    {
+        Random rng (5);
+        const auto y = render (semitones, false, 0.98, 12.0, [&rng] (int i) { return i < (int) (2.0 * kFs) ? 0.5 * rng.nextBipolar() : 0.0; });
+        const double early = energy (y, (int) (2.0 * kFs), (int) (3.0 * kFs)), late = energy (y, (int) (11.0 * kFs), (int) (12.0 * kFs));
+        INFO (semitones << " st: energy " << early << " -> " << late);
+        CHECK (late < early);
+    }
+}
+
+TEST_CASE ("v0.5 delay: Repeat Pitch switches and moves without clicks, holds its pitch when frozen, allocates nothing", "[delay][pitch]")
+{
+    DelayEngine d;
+    d.prepare (kFs);
+    DelaySettings s;
+    s.timeLeftS = s.timeRightS = 0.200;
+    s.feedback = 0.5;
+    s.highCutHz = 0.45 * kFs;
+    d.setSettings (s);
+    d.reset();
+    double previous[2] {}, largest = 0.0;
+    int i = 0;
+    auto run = [&] (int n, double gain) {
+        double power = 0.0;
+        for (int k = 0; k < n; ++k, ++i)
+        {
+            const double x = gain * std::sin (kTwoPi * 200.0 * i / kFs);
+            double l = 0.0, r = 0.0;
+            d.process (x, x, l, r);
+            largest = std::max (largest, std::abs (l - 2.0 * previous[0] + previous[1])); // second difference: corners stand out
+            previous[1] = previous[0];
+            previous[0] = l;
+            power += l * l;
+        }
+        return power / n;
+    };
+    (void) run ((int) kFs, 0.25);
+    const double steady = largest;
+    zygote::test::ScopedAllocationCounter counter;
+    for (double semitones : { 7.0, 12.0, -12.0, 0.0, 3.0, 0.0 })
+    {
+        s.pitchSemitones = semitones;
+        d.setSettings (s);
+        (void) run ((int) (0.5 * kFs), 0.25);
+    }
+    const double moved = largest;
+    // Frozen, the loop is not transposed: its level holds.
+    s.pitchSemitones = 12.0;
+    d.setSettings (s);
+    (void) run ((int) kFs, 0.25);
+    s.freeze = true;
+    d.setSettings (s);
+    (void) run ((int) (0.5 * kFs), 0.0);
+    const double held = run ((int) kFs, 0.0);
+    (void) run ((int) (5.0 * kFs), 0.0);
+    const double later = run ((int) kFs, 0.0);
+    REQUIRE (counter.allocations() == 0);
+    INFO ("largest second difference " << moved << ", without changes " << steady);
+    CHECK (moved < 12.0 * steady); // 200 Hz -> 400 Hz alone is a factor of 4
+    CHECK_THAT (10.0 * std::log10 (later / held), WithinAbs (0.0, 0.5));
+}
+
 TEST_CASE ("Delay: ducking lowers the repeats while the input is loud", "[delay]")
 {
     DelayEngine d;

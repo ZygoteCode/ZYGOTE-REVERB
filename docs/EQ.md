@@ -99,6 +99,11 @@ tutti stabili, nessuna risonanza più di 6 dB sopra quella del prototipo.
 Lo stesso progetto vale per low/high cut del bus wet e del nodo CONV. Il motore *Classic 0.3* conserva le
 bande bilineari.
 
+**High cut a 24 dB/ottava (v0.5).** I due stadi si progettano insieme: i due numeratori sono i minimi quadrati alternati
+della risposta di potenza del prototipo, anche ripesati verso gli errori maggiori, e si tiene il migliore. Entro **0,42 dB** dal
+prototipo fino a 20 kHz a ogni taglio e frequenza (v0.4: 1,6 dB a 44,1 kHz). Il low cut resta quello *matched* (0,83 dB fino a
+un taglio di 15 kHz; con risonanza forte a 18 kHz e 44,1 kHz può mancare fino a 1,8 dB).
+
 ## 3. EQ grafico (`GraphicEq`)
 
 10 bande (ottave), 15 (2/3 d'ottava) o 31 (1/3 d'ottava) sulle frequenze ISO 266; range ±6/±12/±18 dB;
@@ -128,6 +133,11 @@ Oltre ±12 dB l'errore tra i centri è strutturale (le bell del 2° ordine non r
 36 dB tra bande adiacenti): la ricerca riporta ~2,2 dB a ±15 e ~4,1 dB a ±18 per l'ACGE pubblicato. Il
 range ±18 dB resta disponibile ma è documentato come meno preciso. Cambi di numero di bande o di modo
 stereo passano per una dissolvenza (fade-out, cambio, fade-in); i cursori hanno un glide.
+
+**Range ±18 dB (v0.5).** Con il range pieno dieci o quindici campane non bastano a seguire cursori vicini opposti: l'errore
+arrivava a 2,9 dB. Il motore *Current* mette una campana su ogni centro **e** su ogni punto medio geometrico, con peso 1 ai
+centri e ai punti medi e 0,2 altrove nei minimi quadrati. Errore massimo a ±18 dB su 10/15/31 bande e 44,1–192 kHz: **0,35 dB
+ai centri e 0,30 dB in mezzo**. ±6 e ±12 dB sono quelli della v0.4.
 
 ### 3.1 Elaborazione a blocchi (v0.4)
 
@@ -183,6 +193,17 @@ Välimäki & Serafin, SMC 2020); EQ grafico per linea (Schlecht & Habets 2017; P
 Schlecht, DAFx-19); filtro a due stadi shelf + ACGE (Välimäki, Prawda & Schlecht, IEEE SPL 2024). Il
 decay EQ per linea è vicino a un brevetto attivo (vedi §10). Nessuna correzione tonale di Jot: il decay
 EQ cambia solo i tempi ("modo naturale"); la tonalità si regola con l'EQ LATE.
+
+### 5.1 Bande in dB al secondo (v0.5)
+
+*Decay Band Unit* sceglie come lavorano le due bande parametriche. *Multiplier*: moltiplicano il T60 al centro.
+*Decay Rate*: aggiungono `r` dB/s alla velocità di decadimento, che al centro vale `60 / T60(f)`:
+
+    scala = b / max(b + r, 1),   b = 60 / T60(f)
+
+L'effetto resta quindi lo stesso in assoluto quando *Decay* cambia; un allungamento si ferma a 1 dB/s (T60 60 s). Stesso
+T30 del moltiplicatore con lo stesso valore al centro (1,48 / 4,58 s nell'ottava a 1 kHz). Trascinando la maniglia nel display
+EQ si scrive il controllo dell'unità scelta.
 
 ## 6. Feedback EQ (`FeedbackEq.h`)
 

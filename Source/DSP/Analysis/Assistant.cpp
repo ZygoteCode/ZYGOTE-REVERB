@@ -185,7 +185,20 @@ Suggestion suggestSettings (const SourceProfile& p, double tempo)
     Suggestion s;
     if (! p.valid)
         return s;
-    auto set = [&s] (const char* id, double v) { s.values.emplace_back (id, (float) v); };
+    auto set = [&s] (const char* id, double v) {
+        for (auto& [known, value] : s.values)
+            if (known == id)
+            {
+                value = (float) v;
+                return;
+            }
+        s.values.emplace_back (id, (float) v);
+    };
+    // What a rule below does not use goes back to neutral, so that a proposal never depends on the one
+    // applied before it. Bands 7 and 8 of the output EQ belong to the assistant.
+    for (const auto& [id, v] : { std::pair { "tgAmount", 0.0 }, { "clrDeEss", 0.0 }, { "clrMud", 0.0 }, { "duckRange", 0.0 }, { "wetLowCut", 20.0 },
+                                 { "modulation", 30.0 }, { "motion", 0.0 }, { "eqOutB7On", 0.0 }, { "eqOutB8On", 0.0 } })
+        set (id, v);
     tempo = std::clamp (tempo, 40.0, 240.0);
     const double beat = 60.0 / tempo;
     // Space, decay, pre-delay, level by kind of source.
@@ -196,7 +209,7 @@ Suggestion suggestSettings (const SourceProfile& p, double tempo)
         set ("preDelay", 8.0);
         set ("wet", -12.0);
         set ("tgAmount", 6.0); // transient guard: the hits stay dry and clear
-        s.reasons.push_back ("Drums (sharp transients): a room, a decay of about two beats, the transient guard on.");
+        s.reasons.push_back ("Drums (sharp transients): a room, a decay of about one beat, the transient guard on.");
     }
     else if (p.kind == "vocal")
     {

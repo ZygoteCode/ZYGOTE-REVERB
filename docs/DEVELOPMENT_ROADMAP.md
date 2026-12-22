@@ -8,15 +8,15 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 | M1 — Research | concorrenti, letteratura scientifica, lamentele utenti, licenze, architetture, modello matematico | **fatto** (6 filoni, sintesi in RESEARCH.md) |
 | M2 — DSP Foundation | delay line, ritardo frazionario, filtri, smoothing, FFT, gestione buffer | **fatto** |
 | M3 — Algorithmic Reverb | FDN, allpass, diffusione, early reflections, coda, damping | **fatto** (6 modelli, validati; v0.4: scattering, prese multiple, interpolatore passivo, pendenze, shimmer, quattro modi di freeze) |
-| M4 — Spectral Evolution | decay EQ, feedback EQ, EQ early/late, damping spettrale | **fatto** (v0.3: decay EQ grafico e parametrico per linea, feedback EQ, EQ parametrici per posizione, EQ grafici 10/15/31 bande, modulation EQ, damping adattivo; v0.4: bande matched, decay EQ entro il 4 % sul suono renderizzato e progettato a passi); bande decay in dB/s da fare |
-| M5 — Convolution | caricamento IR, convoluzione partizionata, IR stereo e true stereo, ibrido | **fatto** (v0.2: latenza zero, true stereo, 12 IR sintetiche, analisi IR, ibrido, cattura; v0.4: segmento lungo per frequenza, molla, morphing, aggancio ibrido in dieci bande) |
-| M6 — Delay & Modulation | delay, ping-pong, chorus, flanger, motore di modulazione | **fatto** (v0.4: delay al contrario, cinque leggi di cambio del tempo) |
+| M4 — Spectral Evolution | decay EQ, feedback EQ, EQ early/late, damping spettrale | **fatto** (v0.3: decay EQ grafico e parametrico per linea, feedback EQ, EQ parametrici per posizione, EQ grafici 10/15/31 bande, modulation EQ, damping adattivo; v0.4: bande matched, decay EQ entro il 4 % sul suono renderizzato e progettato a passi; v0.5: bande in dB/s, correzione tonale, Adaptive Decay, EQ grafico entro 0,35 dB a ±18 dB) |
+| M5 — Convolution | caricamento IR, convoluzione partizionata, IR stereo e true stereo, ibrido | **fatto** (v0.2: latenza zero, true stereo, 12 IR sintetiche, analisi IR, ibrido, cattura; v0.4: segmento lungo per frequenza, molla, morphing, aggancio ibrido in dieci bande; v0.5: aggancio senza calo, piastra e stanza da leggi fisiche, Lundeby, accordo del riverbero all'IR, browser) |
+| M6 — Delay & Modulation | delay, ping-pong, chorus, flanger, motore di modulazione | **fatto** (v0.4: delay al contrario, cinque leggi di cambio del tempo; v0.5: ripetizioni intonate, Lagrange, matrice di modulazione con due LFO e inviluppo) |
 | M7 — Unified Routing | ZUEIM, grafo di elaborazione, feedback, analisi di stabilità | **fatto** (8 nodi, matrice 72 mandate, analisi del piccolo guadagno, Cycle Guard) |
-| M8 — Intelligent Processing | ducking, preservazione transienti, damping adattivo, gestione coda, analisi spaziale | **fatto** per v0.3 (ducking con sidechain, guardia dei transienti, chiarezza vocale, damping adattivo, analisi delle risonanze della coda, Freeze Modulation; v0.4: analisi continua sulla regolazione e sulle code suonate, convoluzione compresa); decadimento adattivo da fare |
-| M9 — GUI | display principale, EQ, decay map, editor del grafo, pannelli, metering (stile ZYGOTE) | **fatto** per v0.3 (display DECAY/EARLY/GRAPH/EQ, editor EQ unificato con drag and drop, pannelli EQ e SMART, matrice di routing, pannello CONVOLUTION; v0.4: pannello SHAPE con decadimento disegnabile); editor grafico del grafo da fare |
-| M10 — Presets | libreria di fabbrica (obiettivo 250), preset di routing, validazione, metadati, versioni | **281 preset** validati e misurati (31 sulle funzioni della v0.4) + 10 preset di routing |
-| M11 — Benchmark | test DSP e scientifici, CPU, latenza, stabilità, protocollo d'ascolto comparativo | **fatto** (VALIDATION.md, rifatto per la v0.4 con confronto v0.3 → v0.4); ascolto comparativo da fare |
-| M12 — Release | VST3, test in DAW, documentazione, build di release, test di regressione | **v0.1.0 – v0.4.0 pubblicate**; test nelle DAW dell'utente da fare |
+| M8 — Intelligent Processing | ducking, preservazione transienti, damping adattivo, gestione coda, analisi spaziale | **fatto** per v0.3 (ducking con sidechain, guardia dei transienti, chiarezza vocale, damping adattivo, analisi delle risonanze della coda, Freeze Modulation; v0.4: analisi continua sulla regolazione e sulle code suonate, convoluzione compresa; v0.5: decadimento adattivo, assistente) |
+| M9 — GUI | display principale, EQ, decay map, editor del grafo, pannelli, metering (stile ZYGOTE) | **fatto** per v0.3 (display DECAY/EARLY/GRAPH/EQ, editor EQ unificato con drag and drop, pannelli EQ e SMART, matrice di routing, pannello CONVOLUTION; v0.4: pannello SHAPE con decadimento disegnabile; v0.5: finestra ridimensionabile, editor grafico del grafo, spettro, correlazione, annulla e A/B, ricerca, menu contestuale) |
+| M10 — Presets | libreria di fabbrica (obiettivo 250), preset di routing, validazione, metadati, versioni | **335 preset** validati e misurati (54 sulle funzioni della v0.5) + 10 preset di routing |
+| M11 — Benchmark | test DSP e scientifici, CPU, latenza, stabilità, protocollo d'ascolto comparativo | **fatto** (VALIDATION.md; v0.5: banco di misura alla pari con altri plug-in, `Tools/BenchHost`); ascolto comparativo da fare |
+| M12 — Release | VST3, test in DAW, documentazione, build di release, test di regressione | **v0.1.0 – v0.5.0 pubblicate** (VST3, CLAP, LV2, standalone, manuale in inglese); test nelle DAW dell'utente da fare |
 
 ## Piano di rilascio
 
@@ -31,26 +31,22 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
   decay EQ preciso, filtri matched) con il vecchio disponibile come *Classic 0.3*; pendenze disegnabili,
   shimmer, molla, delay al contrario, leggi di cambio del tempo, modi di freeze, morphing di IR, analisi
   continua della coda; metà CPU; correzione di quattro difetti della v0.3.0. *Fatto.*
-- **Successive** — editor grafico del grafo con nodi duplicabili, finestra ridimensionabile, undo e
-  confronto A/B, analizzatore di spettro, ricerca nei preset, bande decay in dB/s, prova con pluginval e
-  nelle DAW, test d'ascolto, installer, firma, macOS.
+- **v0.5.0** — coda senza risonanze metalliche, movimento senza Doppler, correzione tonale, microfoni e pareti
+  diffondenti, bande in dB/s e Adaptive Decay, aggancio ibrido senza calo; convertitori d'epoca, gate, piastra e stanza da
+  leggi fisiche; matrice di modulazione, MIDI, A/B con morphing, annulla, surround fino a 9.1.6, assistente, editor grafico
+  del routing, ricerca, spettro, finestra ridimensionabile, riposo sul silenzio; CLAP e LV2; manuale in inglese; confronto
+  misurato con altri prodotti. *Fatto.*
+- **Successive** — test d'ascolto con protocollo, prova con pluginval e nelle DAW, installer, firma dei binari, macOS (AU),
+  riverbero indipendente per diffusore nel surround.
 
 Ogni rilascio è una release GitHub normale (non pre-release) con changelog in inglese e VST3.
 
-## Indicazioni della ricerca per le prossime versioni
+## Indicazioni della ricerca ancora aperte
 
-Dalla sintesi in [RESEARCH.md](RESEARCH.md), in ordine di priorità:
+Densità per struttura, decay EQ, convoluzione, delay e prime riflessioni sono realizzati (v0.4 e v0.5). Restano da
+[RESEARCH.md](RESEARCH.md):
 
-1. **Densità per struttura** (fatto in v0.4 con scattering e prese multiple). Resta possibile la variazione
-   nel tempo con rotazioni di Givens lossless, senza effetto Doppler; la modulazione dei ritardi resta
-   uno strato separato, da dichiarare in cents.
-2. **Decay EQ accurato** (fatto in v0.4, entro il JND del 5 % sul suono renderizzato). Resta la correzione
-   tonale di Jot come opzione.
-3. **Convoluzione e ibrido** (fatto in v0.2 e v0.4). Restano: troncamento di Lundeby nell'analisi, calo di
-   1–3 dB nei primi 10 ms della coda ibrida.
-4. **Delay**: opzione Lagrange-3.
-5. **Prime riflessioni**: ricevitori direzionali (oggi due omnidirezionali distanziati), diffusione delle
-   pareti.
-6. **Esperimenti consigliati prima delle scelte successive**: soglie 3-AFC sull'udibilità della
-   modulazione nella coda; verifica d'ascolto stereo dell'attacco della coda basato sul tempo di mixing;
-   benchmark delle partizioni non uniformi sulle CPU bersaglio.
+1. **Esperimenti d'ascolto** prima di altre scelte: soglie 3-AFC sull'udibilità della modulazione e di *Motion* nella coda;
+   attacco della coda basato sul tempo di mixing in ascolto stereo; differenza percepita fra i motori.
+2. **Revisione legale** delle voci segnalate nel documento di ricerca prima di un uso commerciale.
+3. **Riverbero per diffusore** nel surround, oggi un motore stereo decorrelato.

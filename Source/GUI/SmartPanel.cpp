@@ -14,17 +14,19 @@ namespace
 SmartPanel::SmartPanel (juce::AudioProcessorValueTreeState& s) : state (s)
 {
     addSection ("REVERB DUCKING", "Broadband, wet only: the dry signal is never touched.", colours::accent,
-                { "duckRange", "duckThresh", "duckAttack", "duckHold", "duckRelease", "duckSource", "duckTarget" }, { "DUCK" }, 4);
+                { "duckRange", "duckThresh", "duckAttack", "duckHold", "duckRelease", "duckSource", "duckTarget" },
+                { "Range", "Threshold", "Attack", "Hold", "Release", "Key", "Target" }, { "DUCK" }, 4);
     addSection ("TRANSIENT GUARD", "Softens attacks into the reverb only.", colours::early,
-                { "tgAmount", "tgSensitivity", "tgRecovery" }, { "GUARD" }, 2);
+                { "tgAmount", "tgSensitivity", "tgRecovery" }, { "Amount", "Sensitivity", "Recovery" }, { "GUARD" }, 2);
     addSection ("VOCAL CLARITY", "Keyed by the signal it processes, no fixed curve.", colours::chorus,
-                { "clrDeEss", "clrDeEssFreq", "clrMud", "clrMudFreq" }, { "DE-ESS", "LOW-MID" }, 2);
-    addSection ("ADAPTIVE DAMPING", "One band while it rings above balance: a cut of the wet, or a shorter decay inside the tail.",
-                colours::convolution, { "adDepth", "adFreq", "adQ", "adSensitivity", "adAttack", "adRelease", "adMode" }, { "DAMPING" }, 4);
+                { "clrDeEss", "clrDeEssFreq", "clrMud", "clrMudFreq" }, { "De-Ess", "De-Ess Freq", "Low-Mid", "Low-Mid Freq" }, { "DE-ESS", "LOW-MID" }, 2);
+    addSection ("ADAPTIVE DAMPING", "One band, only while it rings above balance.", colours::convolution,
+                { "adDepth", "adFreq", "adQ", "adSensitivity", "adAttack", "adRelease", "adMode" },
+                { "Depth", "Frequency", "Q", "Sensitivity", "Attack", "Release", "Acts on" }, { "DAMPING" }, 4);
 }
 
 void SmartPanel::addSection (const juce::String& title, const juce::String& note, juce::Colour colour, const juce::StringArray& ids,
-                             const juce::StringArray& meterNames, int columns)
+                             const juce::StringArray& labels, const juce::StringArray& meterNames, int columns)
 {
     auto sec = std::make_unique<Section>();
     sec->title = title;
@@ -33,23 +35,30 @@ void SmartPanel::addSection (const juce::String& title, const juce::String& note
     sec->meterNames = meterNames;
     sec->shown.assign ((std::size_t) meterNames.size(), 0.0f);
     sec->columns = columns;
-    for (const auto& id : ids)
+    for (int i = 0; i < ids.size(); ++i)
     {
+        const auto& id = ids[i];
         const reverb::params::Spec* spec = nullptr;
         for (const auto& sp : reverb::params::specs())
             if (juce::String (sp.id) == id)
                 spec = &sp;
         if (spec == nullptr)
             continue;
-        const juce::String name (spec->name);
-        const auto tip = parameterTooltip (id, name);
+        const juce::String full (spec->name); // (the section's title says the rest of the name)
+        const auto tip = parameterTooltip (id, full);
         juce::Component* c = nullptr;
         if (spec->kind == reverb::params::Kind::Choice)
-            c = new ChoiceBox (state, spec->id.c_str(), name, tip);
-        else if (spec->kind == reverb::params::Kind::Bool)
-            c = new Toggle (state, spec->id.c_str(), name.toUpperCase(), tip);
+        {
+            auto* choice = new ChoiceBox (state, spec->id.c_str(), labels[i], tip);
+            choice->box.setTitle (full);
+            c = choice;
+        }
         else
-            c = new Knob (state, spec->id.c_str(), name, colour, tip);
+        {
+            auto* knob = new Knob (state, spec->id.c_str(), labels[i], colour, tip);
+            knob->slider.setTitle (full);
+            c = knob;
+        }
         sec->controls.add (c);
         addAndMakeVisible (c);
     }
@@ -164,7 +173,9 @@ void SmartPanel::resized()
         {
             auto cell = juce::Rectangle<int> (a.getX() + (k % cols) * cw, a.getY() + (k / cols) * ch, cw, ch).reduced (3, 2);
             auto* c = sec.controls[k];
-            if (dynamic_cast<ChoiceBox*> (c) != nullptr || dynamic_cast<Toggle*> (c) != nullptr)
+            if (k == n - 1 && dynamic_cast<ChoiceBox*> (c) != nullptr) // the last one takes the rest of its row
+                cell.setRight (a.getX() + juce::jmin (cols, k % cols + 2) * cw - 3);
+            if (dynamic_cast<ChoiceBox*> (c) != nullptr)
                 c->setBounds (cell.withSizeKeepingCentre (cell.getWidth(), juce::jmin (46, cell.getHeight())));
             else
                 c->setBounds (cell);

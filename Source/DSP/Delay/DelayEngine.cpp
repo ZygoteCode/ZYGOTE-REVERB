@@ -12,6 +12,7 @@ namespace
     constexpr double kHoldS = 0.150, kHoldFadeS = 0.015; // Hold: rest of the control, then a short fade
     constexpr double kTapeInertiaS = 0.040;
     constexpr double kReverseFadeS = 0.030;
+    constexpr double kPitchGrainS = 0.060, kPitchFadeS = 0.050;
     constexpr double kFreezeFadeS = 0.050;
     constexpr double kFreezeGain = 1.0 - 1.0e-6;
     constexpr double kDuckSpanDb = 12.0;
@@ -29,6 +30,11 @@ void DelayEngine::prepare (double sampleRate)
         auto& k = ch[(std::size_t) c];
         k.line.prepare ((int) std::ceil (kMaxTimeS * fs) + 64);
         k.backwards.prepare (fs, kMaxTimeS);
+        for (auto* p : { &k.pitch, &k.pitchBackwards })
+        {
+            p->prepare (fs, kPitchGrainS);
+            p->setCutoff (0.42 * fs); // (lower for upward shifts: PitchVoice keeps them free of aliasing)
+        }
         k.diffuser.prepare (fs, 0.02);
         for (int s = 0; s < 4; ++s)
             k.diffuserDelays[s] = std::max (1, (int) std::lround (kDiffuserMs10[c][s] * 1.0e-4 * fs));
@@ -41,6 +47,8 @@ void DelayEngine::prepare (double sampleRate)
     xfadeStep = 1.0 / (kCrossfadeS * fs);
     freezeStep = 1.0 / (kFreezeFadeS * fs);
     reverseStep = 1.0 / (kReverseFadeS * fs);
+    pitchStep = 1.0 / (kPitchFadeS * fs);
+    tunedTo = 0.0;
     aTape = onePoleCoefficient (kTapeInertiaS, fs);
     for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &duckGain, &monoMix, &driveAmount, &driveMix })
         s->setTimeConstant (0.020, fs);
@@ -74,9 +82,14 @@ void DelayEngine::reset (bool clearMemory) noexcept
     {
         k.backwards.setLength (k.readA);
         k.backwards.reset();
+        k.pitch.restart();
+        k.pitchBackwards.restart();
     }
     reverseMix = settings.reverse ? 1.0 : 0.0;
     reversing = settings.reverse;
+    transposing = settings.pitchSemitones != 0.0;
+    pitchMix = transposing ? 1.0 : 0.0;
+    transposingBackwards = transposing && reversing;
     xfade = 1.0;
     freezeMix = settings.freeze ? 1.0 : 0.0;
     for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &wowDepth, &flutterDepth, &monoMix, &driveAmount, &driveMix })
@@ -114,6 +127,14 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
         // Without diffusion the allpasses blend out completely (at g = 0 they would still delay).
         const bool diffuse = settings.diffusion > 0.0;
         k.diffuser.configure (k.diffuserDelays, diffuse ? 4 : 0, settings.diffusion);
+    }
+    settings.pitchSemitones = std::clamp (s.pitchSemitones, -24.0, 24.0);
+    if (settings.pitchSemitones != 0.0 && settings.pitchSemitones != tunedTo) // switched off, it fades out at the interval it had
+    {
+        tunedTo = settings.pitchSemitones;
+        for (auto& k : ch)
+            for (auto* p : { &k.pitch, &k.pitchBackwards })
+                p->setRatio (std::exp2 (tunedTo / 12.0));
     }
     wowDepth.setTarget (1.0e-3 * fs * s.wowDepthMs);
     flutterDepth.setTarget (1.0e-3 * fs * s.flutterDepthMs);
@@ -206,6 +227,15 @@ double DelayEngine::readChannel (Channel& k, double modulation) noexcept
     return a + xfade * (b - a);
 }
 
+double DelayEngine::readOffset (const Channel& k, double offset) const noexcept
+{
+    const double maxRead = (double) k.line.getMaxDelay() - 3.0;
+    const double a = fractional (k.line, std::clamp (k.readA + offset, 1.0, maxRead));
+    if (settings.timeChange == TimeChange::Glide || xfade >= 1.0)
+        return a;
+    return a + xfade * (fractional (k.line, std::clamp (k.readB + offset, 1.0, maxRead)) - a);
+}
+
 void DelayEngine::process (double inL, double inR, double& outL, double& outR) noexcept
 {
     const double freezeTarget = settings.freeze ? 1.0 : 0.0;
@@ -215,8 +245,23 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
         freezeMix = std::max (freezeTarget, freezeMix - freezeStep);
 
     const double modulation = wowDepth.next() * wow.next() + flutterDepth.next() * flutter.next();
-    const double rL = readChannel (ch[0], modulation);
-    const double rR = readChannel (ch[1], modulation);
+    const double reads[2] = { readChannel (ch[0], modulation), readChannel (ch[1], modulation) };
+
+    // Repeat Pitch: the shifters read ahead by their own mean delay.
+    double repeats[2] = { reads[0], reads[1] };
+    if (const double wanted = settings.pitchSemitones != 0.0 ? 1.0 : 0.0; pitchMix != wanted)
+        pitchMix = pitchMix < wanted ? std::min (wanted, pitchMix + pitchStep) : std::max (wanted, pitchMix - pitchStep);
+    if (pitchMix > 0.0)
+        for (int c = 0; c < 2; ++c)
+        {
+            auto& k = ch[(std::size_t) c];
+            if (! transposing)
+                k.pitch.restart(); // from silence, faded in with pitchMix
+            double shifted = readOffset (k, modulation - k.pitch.meanDelay());
+            k.pitch.process (&shifted, 1, 1.0);
+            repeats[c] += pitchMix * (shifted - repeats[c]);
+        }
+    transposing = pitchMix > 0.0;
 
     if (settings.timeChange == TimeChange::Hold && xfade >= 1.0)
     {
@@ -262,12 +307,11 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     }
 
     // Feedback path.
-    const double reads[2] = { rL, rR };
     double v[2], fbOut[2];
     for (int c = 0; c < 2; ++c)
     {
         auto& k = ch[(std::size_t) c];
-        const double x = k.highCut.process (k.diffuser.process (reads[c]));
+        const double x = k.highCut.process (k.diffuser.process (repeats[c]));
         v[c] = x - k.lowCut.process (x);
     }
     fbEq.process (v[0], v[1]);
@@ -289,17 +333,30 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
 
     // Reverse: the output plays what goes into the lines backwards, chunk by chunk. The loop itself
     // keeps running forwards, so every repeat is heard reversed.
-    double heard[2] = { rL, rR };
+    double heard[2] = { repeats[0], repeats[1] };
     const double reverseTarget = settings.reverse ? 1.0 : 0.0;
     if (reverseMix != reverseTarget)
         reverseMix = reverseMix < reverseTarget ? std::min (reverseTarget, reverseMix + reverseStep) : std::max (reverseTarget, reverseMix - reverseStep);
     if (reverseMix > 0.0)
         for (int c = 0; c < 2; ++c)
-            heard[c] += reverseMix * (ch[(std::size_t) c].backwards.process (w[c]) - heard[c]);
+        {
+            auto& k = ch[(std::size_t) c];
+            double back = k.backwards.process (w[c]);
+            if (pitchMix > 0.0) // what is played backwards has not been transposed for this repeat yet
+            {
+                if (! transposingBackwards)
+                    k.pitchBackwards.restart();
+                double shifted = back;
+                k.pitchBackwards.process (&shifted, 1, 1.0);
+                back += pitchMix * (shifted - back);
+            }
+            heard[c] += reverseMix * (back - heard[c]);
+        }
     else if (reversing)
         for (auto& k : ch)
             k.backwards.reset(); // starts from silence the next time
     reversing = reverseMix > 0.0;
+    transposingBackwards = reversing && pitchMix > 0.0;
 
     // Ducking of the output by the input level.
     double duck = 1.0;

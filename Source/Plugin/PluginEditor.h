@@ -26,7 +26,7 @@ class ZygoteReverbProcessor;
     analysis displays (decay, early reflections, routing graph), meters and output controls, and
     one panel per module of ZUSTE plus the ZUEIM routing matrix. All analysis shown is derived
     from the same parameter-to-engine mapping the audio thread uses. */
-class ZygoteReverbEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class ZygoteReverbEditor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit ZygoteReverbEditor (ZygoteReverbProcessor& processor);
@@ -34,7 +34,14 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void paintOverChildren (juce::Graphics&) override;
     bool keyPressed (const juce::KeyPress& key) override;
+
+    // v0.5: an impulse response dropped anywhere on the window is loaded.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override { return files.size() == 1 && ui::ConvolutionPanel::canLoad (files[0]); }
+    void fileDragEnter (const juce::StringArray&, int, int) override { setDropping (true); }
+    void fileDragExit (const juce::StringArray&) override { setDropping (false); }
+    void filesDropped (const juce::StringArray& files, int, int) override;
 
     /** v0.5: the layout is drawn at this size and scaled to the window (fixed proportions). */
     static constexpr int kBaseWidth = 1200, kBaseHeight = 800;
@@ -77,8 +84,15 @@ private:
     void refreshEditButtons();
     void showDisplay (int index);
     void showPanel (int index);
+    void setDropping (bool shouldShow)
+    {
+        dropping = shouldShow;
+        repaint();
+    }
 
     ZygoteReverbProcessor& processor;
+    bool dropping = false;
+    ui::ConvolutionPanel* convolutionPanel = nullptr; // one of `panels`
     ui::ZygoteLookAndFeel lookAndFeel;
     juce::TooltipWindow tooltips { this, 600 };
 

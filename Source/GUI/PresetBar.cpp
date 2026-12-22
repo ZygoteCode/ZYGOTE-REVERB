@@ -184,6 +184,7 @@ void PresetBar::showActionsMenu()
     menu.addItem (4, "Delete...", isUser);
     menu.addSeparator();
     menu.addItem (5, "Show preset folder");
+    menu.addItem (6, "User manual (web page)");
     if (index >= 0)
     {
         const auto& p = manager.getPresets()[(size_t) index];
@@ -238,6 +239,9 @@ void PresetBar::showActionsMenu()
                 });
                 break;
             }
+            case 6:
+                juce::URL ("https://github.com/ZygoteCode/ZYGOTE-REVERB/blob/main/docs/USER_MANUAL.md").launchInDefaultBrowser();
+                break;
             case 5:
             {
                 const auto dir = presets::PresetManager::getUserPresetDirectory();

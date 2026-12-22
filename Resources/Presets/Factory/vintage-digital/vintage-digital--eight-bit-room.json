@@ -241,6 +241,7 @@
     "vinRate": 11000,
     "vinBits": 8,
     "vinAlias": 60,
+    "dlyPitch": 0,
     "snd_er_late": 30.0,
     "snd_er_dly": 0.0,
     "snd_er_pp": 0.0,

@@ -273,6 +273,7 @@ cresce solo in fondo, quindi i numeri salvati restano validi.
 | `vinRate` | Converter Clock | float | 4000 .. 40000 (skewed) | 24000 | Hz | Shape |
 | `vinBits` | Converter Bits | int | 6 .. 16 | 12 | bit | Shape |
 | `vinAlias` | Aliasing | float | 0 .. 100 | 25 | % | Shape |
+| `dlyPitch` | Repeat Pitch | int | -24 .. 24 | 0 | st | Delay |
 | `snd_er_late` | Send Early Reflections > Late Tail | float | 0 .. 100 | 30 | % | Routing |
 | `snd_er_dly` | Send Early Reflections > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_pp` | Send Early Reflections > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
@@ -678,11 +679,11 @@ cresce solo in fondo, quindi i numeri salvati restano validi.
 | `geqOutS30` | Output GEQ 16 kHz | float | -100 .. 100 | 0 | % | GEQ |
 | `geqOutS31` | Output GEQ 20 kHz | float | -100 .. 100 | 0 | % | GEQ |
 
-638 parameters (234 fixed, 72 routing sends, 264 parametric EQ, 68 graphic EQ).
+639 parameters (235 fixed, 72 routing sends, 264 parametric EQ, 68 graphic EQ).
 
 ## Modulation targets
 
-340 targets, numbered from 0:
+341 targets, numbered from 0:
 
 0 `eqInB1Freq`, 1 `eqInB1Gain`, 2 `eqInB1Q`, 3 `eqInB2Freq`, 4 `eqInB2Gain`, 5 `eqInB2Q`, 6 `eqInB3Freq`, 7 `eqInB3Gain`,
 8 `eqInB3Q`, 9 `eqInB4Freq`, 10 `eqInB4Gain`, 11 `eqInB4Q`, 12 `eqInB5Freq`, 13 `eqInB5Gain`, 14 `eqInB5Q`, 15 `eqInB6Freq`,
@@ -726,4 +727,4 @@ cresce solo in fondo, quindi i numeri salvati restano validi.
 312 `sprEcho`, 313 `sprTone`, 314 `sprCount`, 315 `sprWash`, 316 `erMicAngle`, 317 `erScatter`, 318 `motion`, 319 `decB1Rate`,
 320 `decB2Rate`, 321 `abMorph`, 322 `gateThreshold`, 323 `gateHold`, 324 `gateRelease`, 325 `bassMonoFreq`, 326 `centerWet`, 327 `surroundWet`,
 328 `heightWet`, 329 `plSize`, 330 `plDecay`, 331 `plDamping`, 332 `plWidth`, 333 `rdWidth`, 334 `rdLength`, 335 `rdHeight`,
-336 `rdDistance`, 337 `vinRate`, 338 `vinBits`, 339 `vinAlias`.
+336 `rdDistance`, 337 `vinRate`, 338 `vinBits`, 339 `vinAlias`, 340 `dlyPitch`.

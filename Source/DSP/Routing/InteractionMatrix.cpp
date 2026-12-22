@@ -160,7 +160,7 @@ RoutingMatrix makeRoutingPreset (RoutingPreset preset) noexcept
         case RoutingPreset::StereoFeedback:
             on ({ ER, LT, PP });
             r.setSend (IN, ER, 1.0); r.setSend (IN, LT, 1.0); r.setSend (IN, PP, 0.6);
-            r.setSend (PP, LT, 0.3); r.setSend (LT, PP, 0.05);
+            r.setSend (PP, LT, 0.3); r.setSend (LT, PP, 0.04); // guaranteed stable at the default settings
             r.setSend (ER, OUT, 0.8); r.setSend (LT, OUT, 1.0); r.setSend (PP, OUT, 0.6);
             break;
         case RoutingPreset::DiffusedDelay:
@@ -171,7 +171,7 @@ RoutingMatrix makeRoutingPreset (RoutingPreset preset) noexcept
         case RoutingPreset::Experimental:
             on ({ ER, LT, DL, CH, FL });
             r.setSend (IN, ER, 1.0); r.setSend (ER, FL, 1.0); r.setSend (FL, LT, 0.8); r.setSend (IN, LT, 0.4);
-            r.setSend (LT, CH, 0.8); r.setSend (CH, DL, 0.5); r.setSend (DL, LT, 0.04); // rho ~ 0.88 at defaults
+            r.setSend (LT, CH, 0.8); r.setSend (CH, DL, 0.5); r.setSend (DL, LT, 0.02); // guaranteed stable at the default settings
             r.setSend (FL, OUT, 0.5); r.setSend (CH, OUT, 0.8); r.setSend (DL, OUT, 0.4);
             break;
         case RoutingPreset::ConvolutionSpace:

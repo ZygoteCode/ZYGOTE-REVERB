@@ -43,7 +43,7 @@ private:
     struct Cell
     {
         int source, destination;
-        std::unique_ptr<juce::Slider> slider;
+        std::unique_ptr<ParameterSlider> slider;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     std::vector<Cell> cells;

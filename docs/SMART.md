@@ -86,6 +86,18 @@ riverbero già equilibrato non viene toccato. Il decadimento adattivo (cambiare 
 segnale) è stato escluso dalla v0.3 perché richiederebbe il meccanismo del decay EQ per linea dentro
 un loop dipendente dal segnale (vedi la segnalazione brevettuale in [EQ.md](EQ.md) §10).
 
+### 5.1 Adaptive Decay (v0.5)
+
+*Damping Mode* sceglie dove agisce lo stesso rivelatore. *Wet EQ*: taglia la banda sul bus wet, come nella v0.3. *Decay*:
+accorcia il **decadimento** della banda dentro la rete. Il taglio c (dB) diventa un moltiplicatore del T60
+
+    m = 10^(−c/20),   0,2 ≤ m ≤ 1
+
+su una terza banda parametrica interna, livellato nel dominio logaritmico in 150 ms e riprogettato al massimo ogni 50 ms
+quando si è mosso di almeno il 3 %. Può solo accorciare: ogni progetto intermedio resta contrattivo e la dimostrazione di
+stabilità della rete non cambia. Un tono a 2,5 kHz che risuona in una coda di 2,5 s è 35 dB più basso fra 0,5 e 2 s dopo la
+fine dell'ingresso; altrove −0,6 dB.
+
 ## 6. Analisi spettrale della coda
 
 Trova le frequenze che nella coda della regolazione corrente **suonano più forti o più a lungo** del

@@ -121,6 +121,9 @@ void ModulationPanel::timerCallback()
         if (sl.target.getButtonText() != name)
             sl.target.setButtonText (name);
         sl.shown = slotValue ? slotValue (i) : 0.0f;
+        const float alpha = sl.source.getSelectedItemIndex() > 0 ? 1.0f : 0.4f; // a slot without a source does nothing
+        sl.target.setAlpha (alpha);
+        sl.amount.setAlpha (alpha);
     }
     for (int k = 0; k < 3; ++k)
         sources[(std::size_t) k] = sourceValue ? sourceValue (k) : 0.0f;

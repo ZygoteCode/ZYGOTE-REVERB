@@ -9,6 +9,15 @@
 
 namespace zygote::reverb::plugin
 {
+class EditHistory;
+
+/** A processor that keeps an edit history: the editor's panels find it through their parameter state. */
+struct HasEditHistory
+{
+    virtual ~HasEditHistory() = default;
+    virtual EditHistory& getEditHistory() noexcept = 0;
+};
+
 /** Undo / redo of the user's edits and A/B compare (v0.5; the same component as ZYGOTE COMP v0.4).
 
     One step is one finished user action: a gesture of an editor control (a knob drag, a click on

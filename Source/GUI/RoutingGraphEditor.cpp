@@ -1,6 +1,7 @@
 #include "GUI/RoutingGraphEditor.h"
 
 #include "DSP/Engine/ParameterSpecs.h"
+#include "GUI/Controls.h"
 
 namespace zygote::ui
 {
@@ -243,6 +244,7 @@ void RoutingGraphEditor::mouseUp (const juce::MouseEvent& e)
         const int to = nodeAt (e.position);
         if (to >= 0 && to != dragFrom && to != kIn && sendParameter (dragFrom, to) != nullptr)
         {
+            const OneUndoStep step (state); // the connection and the node it may switch on
             if (sendLevel (dragFrom, to) <= 0.0f)
                 setSend (dragFrom, to, 1.0f);
             selectedSource = dragFrom;

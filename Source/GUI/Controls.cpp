@@ -1,7 +1,85 @@
 #include "GUI/Controls.h"
 
+#include "DSP/Engine/ParameterSpecs.h"
+
 namespace zygote::ui
 {
+namespace
+{
+    void set (juce::RangedAudioParameter* p, float plain)
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (plain));
+        p->endChangeGesture();
+    }
+
+    constexpr float kNewModulationPercent = 25.0f;
+} // namespace
+
+void showParameterMenu (juce::AudioProcessorValueTreeState& state, const juce::String& id, juce::Component& anchor)
+{
+    namespace params = reverb::params;
+    auto* parameter = state.getParameter (id);
+    if (parameter == nullptr)
+        return;
+    const auto& table = params::specs();
+    const auto& targets = params::modulationTargets();
+    const auto found = std::find_if (targets.begin(), targets.end(), [&] (int t) { return juce::String (table[(std::size_t) t].id) == id; });
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader (parameter->getName (64));
+    const float standard = parameter->getDefaultValue();
+    menu.addItem ("Reset to " + parameter->getText (standard, 32) + (parameter->getLabel().isNotEmpty() ? " " + parameter->getLabel() : juce::String()),
+                  parameter->getValue() != standard, false, [parameter, standard] { set (parameter, parameter->convertFrom0to1 (standard)); });
+
+    if (found != targets.end())
+    {
+        const auto target = (float) (found - targets.begin());
+        auto slotParameter = [&] (int index) { return state.getParameter (juce::String (table[(std::size_t) index].id)); };
+        auto plain = [] (const juce::RangedAudioParameter* p) { return p->convertFrom0to1 (p->getValue()); };
+        const auto& sources = table[(std::size_t) params::modSourceIndex (0)].choices; // Off, LFO 1, LFO 2, Envelope
+        int free = -1;
+        std::vector<int> used;
+        for (int slot = params::kModSlots; --slot >= 0;)
+        {
+            const int source = juce::roundToInt (plain (slotParameter (params::modSourceIndex (slot))));
+            if (source == 0)
+                free = slot;
+            else if (juce::roundToInt (plain (slotParameter (params::modTargetIndex (slot)))) == (int) target)
+                used.insert (used.begin(), slot);
+        }
+        menu.addSeparator();
+        for (int slot : used)
+        {
+            auto* source = slotParameter (params::modSourceIndex (slot));
+            menu.addItem ("Stop " + juce::String (sources[(std::size_t) juce::roundToInt (plain (source))]) + " ("
+                              + juce::String (juce::roundToInt (plain (slotParameter (params::modAmountIndex (slot))))) + " %, slot " + juce::String (slot + 1) + ")",
+                          [source] { set (source, 0.0f); });
+        }
+        juce::PopupMenu modulate;
+        for (int s = 1; s < (int) sources.size() && free >= 0; ++s)
+            modulate.addItem (juce::String (sources[(std::size_t) s]),
+                              [&state, s, target, source = slotParameter (params::modSourceIndex (free)), destination = slotParameter (params::modTargetIndex (free)),
+                               amount = slotParameter (params::modAmountIndex (free))] {
+                                  const OneUndoStep step (state);
+                                  set (destination, target);
+                                  set (amount, kNewModulationPercent);
+                                  set (source, (float) s);
+                              });
+        menu.addSubMenu (free >= 0 ? "Modulate with" : "Modulate (all slots of the MOD panel are in use)", modulate, free >= 0);
+    }
+
+    if (auto* editor = anchor.findParentComponentOfClass<juce::AudioProcessorEditor>())
+        if (const auto* context = editor->getHostContext())
+            if (const auto host = context->getContextMenuForParameter (parameter))
+                if (const auto entries = host->getEquivalentPopupMenu(); entries.getNumItems() > 0)
+                {
+                    menu.addSeparator();
+                    menu.addSubMenu ("Host", entries);
+                }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (anchor).withMousePosition());
+}
+
 Knob::Knob (juce::AudioProcessorValueTreeState& state, const char* parameterId, const juce::String& name,
             juce::Colour accent, const juce::String& tooltip)
 {
@@ -20,6 +98,7 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const char* parameterId, 
     slider.setWantsKeyboardFocus (true);
     slider.setMouseDragSensitivity (220);
     slider.setVelocityModeParameters (0.8, 1, 0.05, true, juce::ModifierKeys::shiftModifier);
+    slider.setParameterMenu (state, parameterId);
     addAndMakeVisible (slider);
 
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, parameterId, slider);
@@ -42,6 +121,7 @@ Toggle::Toggle (juce::AudioProcessorValueTreeState& state, const char* parameter
     button.setTooltip (tooltip);
     button.setTitle (text);
     button.setDescription (tooltip);
+    button.setParameterMenu (state, parameterId);
     addAndMakeVisible (button);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, parameterId, button);
 }
@@ -98,6 +178,7 @@ ChoiceBox::ChoiceBox (juce::AudioProcessorValueTreeState& state, const char* par
         box.addItemList (p->choices, 1);
     box.setTooltip (tooltip);
     box.setTitle (name);
+    box.setParameterMenu (state, parameterId);
     addAndMakeVisible (box);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, parameterId, box);
 }

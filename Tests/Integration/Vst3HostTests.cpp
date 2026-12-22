@@ -35,7 +35,7 @@ TEST_CASE ("The built VST3 is discovered with the right identity", "[vst3]")
     CHECK (types[0]->name == "ZYGOTE REVERB");
     CHECK (types[0]->manufacturerName == "ZygoteCode");
     CHECK (types[0]->category.containsIgnoreCase ("Reverb"));
-    CHECK (types[0]->version == "0.4.0");
+    CHECK (types[0]->version == ZYGOTE_VERSION);
     CHECK_FALSE (types[0]->isInstrument);
 }
 

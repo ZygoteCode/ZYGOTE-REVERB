@@ -2,6 +2,60 @@
 
 All notable changes to ZYGOTE REVERB are documented here. The project follows [Semantic Versioning](https://semver.org/); dates are ISO 8601.
 
+## [0.5.0] - 2026-12-22
+
+A tail without metallic ringing, two impulse responses computed from physics, vintage converters, a modulation matrix, surround up to 9.1.6, undo and A/B, CLAP and LV2, and an English manual.
+
+### Sound (engine "Current"; "Classic 0.4" and "Classic 0.3" keep the earlier sounds)
+- **No metallic ringing in small rooms and plates.** The delays of the whole loop now add up to more than one mode per hertz. Spectral spread of the tail (5.57 dB for noise, higher when single resonances stand out): 5.9–6.3 dB in every model, was up to 10.3 dB in Ambience and 8.2 dB in Plate. Build-up, decay times and level are unchanged.
+- **Hybrid convolution without the dip** where the algorithmic tail takes over: within −1.0 to +1.3 dB of the full convolution around the split, was −4.2 to +2.4 dB.
+- **Decay EQ** within 4.7 % of the requested decay on the rendered sound in the worst case (was 6.2 % in the same test).
+- **Graphic EQ at ±18 dB** within 0.35 dB at the band centres and 0.30 dB between them (was up to 2.9 dB).
+- **High cut of 24 dB/octave** within 0.42 dB of the analogue prototype up to 20 kHz (was 1.6 dB at 44.1 kHz).
+- **Click-free controls**: in a scan of all 1129 single-parameter jumps on a sounding tone, none is louder than −60 dB above the tone's own band any more (v0.4: 120 were, 5 above −30 dB). The two pre-delays glide on purpose.
+
+### Added
+- **Motion**: a tail that keeps moving without detuning. The feedback matrix turns; no delay changes, so pitch stays put.
+- **Tone Correction** (Jot): long decays in one band no longer make that band louder.
+- **Early reflections**: six microphone patterns with angle, and walls that scatter instead of mirroring.
+- **Decay bands in dB per second**, and **Adaptive Decay**: the adaptive damping can shorten the decay of a ringing band instead of only lowering its level.
+- **Vintage Digital**: the converters of an early digital reverb around the reflections and the tail — their own clock (4–40 kHz, can be modulated), 6–16 bits with gain ranging, fold-over. A model of the technique, not of a unit.
+- **Gated reverb** with input or wet key, drawn in the SHAPE panel.
+- **Physical Plate** (IR source): a steel plate computed mode by mode from its physics, about 17 000 modes at the default size.
+- **Room Designer** (IR source): a room from its dimensions and materials — Eyring decay per octave, mirror images with ten materials, scattering, and a diffuse field with the level, density and stereo coherence that room acoustics predicts.
+- **MATCH REVERB TO IR**: sets the algorithmic decay, in ten octaves, to that of the loaded response.
+- **Repeat Pitch**: delay repeats transposed again at every pass, −24 to +24 semitones, in time and unable to run away.
+- **Modulation matrix**: two LFOs and the input envelope, six slots, on any continuous control including the EQ bands and the A/B Morph.
+- **Right-click menu** on every control: reset, modulate with an LFO or the envelope, and the host's own entries (automation, MIDI learn).
+- **Undo and redo**, **A/B compare** with a continuous, automatable **Morph** between the two settings.
+- **MIDI**: notes freeze the tail (hold or toggle), a controller drives the Morph.
+- **Surround and immersive layouts** up to 9.1.6, with levels for centre, surrounds and heights.
+- **Assistant**: listens for eight seconds, names the kind of source and proposes a setting with its reasons, including a small EQ that leaves room for the source. Explicit rules, nothing learned, nothing sent.
+- **Graphical routing editor**: drag from effect to effect.
+- **Preset search** with tags, **Wet Lock**, **IR browser** with tags and quick audition, impulse responses by **drag and drop**.
+- A help text on every control.
+- **Spectrum** of input, wet and output; **correlation meters**; **Bass Mono** for the wet signal; **tempo-synced pre-delay**; third-order Lagrange reads for the delays.
+- **Resizable window**, 70 to 200 %.
+- **Rest on silence**: once the input is silent and the tail has died away the plug-in uses no CPU at all, and wakes with the first sample.
+- **CLAP and LV2** versions besides the VST3 and the standalone.
+- **54 factory presets** (335 in total, new *Vintage Digital* category) and an English [user manual](docs/USER_MANUAL.md) with a [reference of every control](docs/CONTROL_REFERENCE.md).
+
+### Changed
+- The library uses the new engine; the 281 earlier presets carry individually measured level trims.
+- **Sessions and user presets saved by v0.4 load with the Classic 0.4 engine**, bit-identical to v0.4.0 (checked on all of its 281 factory presets); older ones with Classic 0.3.
+- *Sound Engine*, *IR Source* and *IR Source B* have more entries. Values stored in sessions and presets stay valid; host automation written on these selectors must be redrawn.
+- IR analysis: a noise floor in a recording no longer lengthens the measured decay times.
+- On its own panel an effect's name is left out of the labels, so none is cut off any more.
+
+### Fixed
+- The routing preset *Experimental Network* was described as guaranteed stable but no longer was since v0.4 (a more careful bound of the tail). Its loop is a little weaker now, and a test checks every routing preset with every engine.
+- Audio blocks longer than the host had announced no longer lose the sidechain and the bypass fade.
+- Low-Mid and adaptive-damping cuts no longer drop out for an instant when their frequency or width changes.
+
+### Known limits
+- The surround reverb is a stereo engine with decorrelated outputs, not one reverb per speaker.
+- No formal listening tests have been made, and the plug-in has not been tested in every DAW.
+
 ## [0.4.0] - 2026-12-21
 
 A new sound engine, new algorithms, and about half the CPU.

@@ -390,3 +390,34 @@ parere legale; alcuni stati di brevetto vengono da indici di ricerca e vanno ric
   singole riflessioni.
 - **Da far verificare a un legale** prima di un uso commerciale: la voce sull'uscita della rete e quella
   sulla molla.
+
+## Addendum v0.5 — suono, sorgenti fisiche, controlli e brevetti
+
+Che cosa la ricerca ha indicato e che cosa è diventato codice:
+
+- **Metallicità.** Conta il ritardo totale dell'anello, scattering compreso: un secondo di ritardo dà un modo per hertz. Portato a
+  1,3 s ([FDN_THEORY.md](FDN_THEORY.md) §11.1).
+- **Movimento senza Doppler.** Matrice di feedback ortogonale variabile nel tempo (Schlecht & Habets 2015): i dati della sezione
+  sulla modulazione sono confermati dalla misura (§11.2).
+- **Correzione tonale** di Jot & Chaigne (1991) come opzione dopo la rete (§11.3).
+- **Riflessioni**: microfoni del primo ordine e coefficiente di diffusione delle pareti, con conservazione dell'energia.
+- **Analisi delle IR**: Lundeby, Vigran, Bietz e Vorländer (1995); compensazione dell'energia oltre il troncamento (ISO 3382-1).
+- **Piastra**: modi di una lamiera sottile tesa (Kirchhoff più membrana), somma esatta nel tempo.
+- **Stanza**: Eyring (1930), Allen & Berkley (1979), immagini spostate a caso (De Sena, Antonello, Moonen, van Waterschoot 2015),
+  campo diffuso statistico con densità 4πc³t²/V e coerenza sin(kd)/kd (Cook et al. 1955), assorbimento dell'aria ISO 9613-1,
+  coefficienti dei materiali da tabelle pubblicate.
+- **Convertitori d'epoca**: guadagno a scalini e clock lento descritti nella letteratura sui primi riverberi digitali; modellati
+  come principi, senza analizzare apparecchi ([CHARACTER.md](CHARACTER.md)).
+
+**Brevetti** (segnalazione, non parere legale; stati da indici pubblici, da ricontrollare prima di un uso commerciale):
+
+- **Adaptive Decay** e bande in dB/s stanno nella stessa area di DTS US 10,243,534 (decay EQ per linea, fino a circa il 2036), già
+  segnalato per il decay EQ. La scelta di pubblicare spetta al titolare del progetto.
+- **"Libera la sorgente"** dell'assistente: i brevetti sulla riduzione automatica del mascheramento fra tracce (per esempio
+  NI/iZotope US 11,469,731) e sul ducking selettivo in frequenza (Harman US 9,813,039, Apple US 8,929,561) riguardano
+  elaborazioni che confrontano segnali o si adattano mentre suonano. Qui l'utente avvia una misura del solo ingresso e
+  riceve un EQ statico da approvare.
+- **Riverbero modale** (famiglia Abel, almeno nove brevetti attivi): banchi paralleli di filtri risonanti che elaborano l'audio. La
+  piastra calcola fuori linea una risposta all'impulso con una somma di modi, poi usa la convoluzione partizionata: nessun
+  filtro modale nel percorso del segnale. Voce da far verificare a un legale insieme alla molla.
+- **EQ grafico**: TI US 7,676,048 (fino al 18/11/2028), già segnalato nella v0.3.

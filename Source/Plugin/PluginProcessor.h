@@ -46,7 +46,7 @@ struct MeterState
     zygote_reverb_dsp library; this class adapts host callbacks, parameters, tempo, state and
     meters to it. Buses: main input (mono or stereo), stereo output, optional sidechain input
     (mono or stereo, off by default) that can key the reverb ducking. Latency: 0 samples. */
-class ZygoteReverbProcessor final : public juce::AudioProcessor
+class ZygoteReverbProcessor final : public juce::AudioProcessor, public HasEditHistory
 {
 public:
     ZygoteReverbProcessor();
@@ -90,7 +90,7 @@ public:
     presets::PresetManager& getPresetManager();
 
     /** v0.5 undo / redo and A/B compare of the user's edits (message thread). */
-    EditHistory& getEditHistory() noexcept { return *history; }
+    EditHistory& getEditHistory() noexcept override { return *history; }
     /** v0.5 live analyser feed (input, wet bus, output). */
     const SpectrumTap& getSpectrumTap() const noexcept { return *spectrum; }
     /** Message thread: hands the inactive A/B slot to the audio thread for the A/B Morph control

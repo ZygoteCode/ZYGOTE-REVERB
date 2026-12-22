@@ -187,7 +187,8 @@ void EarlyDisplay::paint (juce::Graphics& g)
         g.setColour (colours::panelEdge.withAlpha (0.5f));
         g.drawVerticalLine ((int) x, r.getY(), r.getBottom());
         g.setColour (colours::textMuted);
-        g.drawText (juce::String ((int) ms) + " ms", (int) x - 20, (int) r.getBottom() + 1, 40, 12, juce::Justification::centred);
+        const auto place = juce::Rectangle<int> ((int) x - 20, (int) r.getBottom() + 1, 40, 12).constrainedWithin (getLocalBounds());
+        g.drawText (juce::String ((int) ms) + " ms", place, juce::Justification::centred);
     }
     g.setColour (colours::panelEdge);
     g.drawHorizontalLine ((int) mid, r.getX(), r.getRight());

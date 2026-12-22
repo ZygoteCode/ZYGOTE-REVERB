@@ -8,6 +8,7 @@
 #include "DSP/Filters/Svf.h"
 #include "DSP/Modulation/Lfo.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
+#include "DSP/Reverb/FDN/PitchVoice.h"
 
 #include <array>
 
@@ -47,6 +48,7 @@ struct DelaySettings
     bool freeze = false;
     bool reverse = false;        // the repeats play backwards (chunks of the delay time)
     bool lagrange = false;       // v0.5: 3rd-order Lagrange fractional reads instead of Hermite
+    double pitchSemitones = 0.0; // v0.5: transposition of every repeat, again at every pass (-24 .. 24, 0 = off)
     // Ducking of the delay output by the input level.
     double duckRangeDb = 0.0, duckThresholdDb = -30.0, duckAttackS = 0.010, duckReleaseS = 0.250;
     // Multi-tap: tap k at tapTime[k] * timeLeft, level and pan (-1 .. 1).
@@ -62,6 +64,11 @@ struct DelaySettings
         w_c[n]   = x_c[n] g_in + fb ((1 - k) f_c[n] + k f_{c'}[n])   k = cross-feedback
         y_c[n]   = r_c[n] (1 - duck(n)) + taps                       with Reverse: B_c(w_c) instead of r_c,
                                                                       B plays w backwards in chunks (ReverseChunks)
+
+    With a Repeat Pitch (v0.5) P(r_c) takes the place of r_c, both heard and in the feedback path: the first
+    repeat is transposed once, the second twice... P is the passive shifter of the shimmer (PitchVoice, norm
+    <= 1); it reads the line earlier by its own mean delay (30 ms), so the repeats stay in time. While frozen
+    the loop itself is not transposed: the held repeats keep their pitch.
 
     Stability: the one-pole filters and the allpass diffuser have |H| <= 1, the saturation has
     slope <= 1 through the origin, and the 2x2 feedback matrix fb [[1-k, k], [k, 1-k]] has spectral
@@ -101,9 +108,11 @@ private:
         double readA = 0.0, readB = 0.0, glideTarget = 0.0;
         double speed = 0.0; // Tape: movement of the read head, samples per sample
         ReverseChunks backwards;
+        PitchVoice pitch, pitchBackwards;
     };
 
-    double readChannel (Channel& c, double modulation) noexcept;
+    double readChannel (Channel& c, double modulation) noexcept; // moves the read heads
+    [[nodiscard]] double readOffset (const Channel& c, double offset) const noexcept; // where they are now
     [[nodiscard]] double fractional (const DelayLine<float>& line, double d) const noexcept;
     static double saturate (double x, double drive) noexcept;
 
@@ -119,6 +128,8 @@ private:
     int settledFor = 0, sinceRepeat = 0;
     double reverseMix = 0.0, reverseStep = 0.0;
     bool reversing = false;
+    double pitchMix = 0.0, pitchStep = 0.0, tunedTo = 0.0;
+    bool transposing = false, transposingBackwards = false;
     double freezeMix = 0.0, freezeStep = 0.0;
     OnePoleSmoother feedbackGain, crossGain, duckGain, wowDepth, flutterDepth, monoMix, driveAmount, driveMix;
     std::array<OnePoleSmoother, 4> tapGain;

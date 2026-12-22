@@ -163,7 +163,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
                     done (r.wasOk(), r.getErrorMessage());
                 });
             };
-            panel = new ui::ConvolutionPanel (state, std::move (host));
+            panel = convolutionPanel = new ui::ConvolutionPanel (state, std::move (host));
         }
         else if (juce::String (defs[i].group) == "Reverb")
             panel = new ui::ModulePanel (state, "Reverb", defs[i].colour, { "algorithm", "quality", "freeze" });
@@ -423,6 +423,26 @@ void ZygoteReverbEditor::paint (juce::Graphics& g)
     g.drawHorizontalLine (headerArea.getBottom(), 0.0f, (float) kBaseWidth);
 
     ui::drawPanel (g, mainArea.toFloat());
+}
+
+void ZygoteReverbEditor::paintOverChildren (juce::Graphics& g)
+{
+    if (! dropping)
+        return;
+    g.fillAll (c::background.withAlpha (0.6f));
+    g.setColour (c::convolution);
+    g.drawRect (getLocalBounds(), 3);
+    g.setFont (ui::font (18.0f * (float) getWidth() / kBaseWidth, true));
+    g.drawText ("Drop to load this impulse response", getLocalBounds(), juce::Justification::centred);
+}
+
+void ZygoteReverbEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    setDropping (false);
+    if (convolutionPanel == nullptr || files.isEmpty())
+        return;
+    convolutionPanel->loadFile (juce::File (files[0]));
+    showPanel (panels.indexOf (convolutionPanel));
 }
 
 void ZygoteReverbEditor::resized()

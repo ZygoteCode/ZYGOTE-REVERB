@@ -1037,6 +1037,25 @@ P("Exact Modulated Echo", D, "Tape-like wow with the third-order Lagrange readin
   delay("1/8D", feedback=42, lowcut=90, highcut=14000, wow=30, flutter=12), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-10), dlyInterp="Lagrange")
 # fmt: on
 
+# --- transposed repeats (Repeat Pitch)
+P("Octave Ladder", D, "Quarter-note echoes that climb an octave each time.", "Guitar, synth plucks, vocal throws.",
+  "Repeats that rise out of the way of the source.", "Above the third repeat little is left: the highs are cut.",
+  delay("1/4", feedback=58, lowcut=150, highcut=7000, diffusion=20), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-9), dlyPitch=12)
+P("Falling Fourths", D, "Dotted echoes that sink by a fourth with every repeat.", "Electric piano, guitar, percussion.",
+  "A slow descent into the low register.", "Harmonic only on open chords and single notes.",
+  delay("1/8D", feedback=62, lowcut=60, highcut=5500, diffusion=25), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-8), dlyPitch=-5)
+P("Crystal Backwards", D, "Reversed chunks an octave up into a hall.", "Ambient guitar, pads, piano.",
+  "Glassy swells rising behind the source.", "A colour of its own: use it on a send.",
+  space("hall", 75, 4.5, pre=20), delay("1/4", feedback=45, lowcut=200, highcut=8000), routes(("in", "dly", 100), ("dly", "out", 40), ("dly", "late", 80), ("late", "out", 100)),
+  out(wet=-10), dlyReverse=True, dlyPitch=12)
+P("Sinking Tape", X, "Tape-like echoes that lose a semitone at every pass.", "Drones, dub, horror scoring.",
+  "A machine running down.", "Out of tune on purpose.",
+  delay("1/8", feedback=78, lowcut=80, highcut=3500, drive=30, wow=25, flutter=15), routes(("in", "dly", 100), ("dly", "out", 100)), out(wet=-9), dlyPitch=-1)
+P("Fifths into Cathedral", HY, "Stacked fifths from the delay feeding a cathedral.", "Solo voice, bowed strings, synth leads.",
+  "An organ-like halo around single notes.", "Chords turn dense quickly: play single lines.",
+  space("cathedral", 80, 7.0, pre=40), delay("1/4", feedback=40, lowcut=200, highcut=6000, diffusion=40), routes(("in", "dly", 100), ("in", "late", 40), ("dly", "late", 80), ("late", "out", 100)),
+  out(wet=-11, lowcut=180), dlyPitch=7)
+
 TRIMS = Path(__file__).with_name("level_trims.json")
 
 

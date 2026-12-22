@@ -12,6 +12,67 @@ namespace params = zygote::reverb::params;
 juce::String parameterTooltip (const juce::String& id, const juce::String& fallback)
 {
     static const std::map<juce::String, juce::String> help {
+        { "algorithm", "Kind of space. Room, Chamber, Hall and Cathedral are rooms of growing size; Plate has no room reflections and is dense at once; Ambience is a very small space carried by its early reflections." },
+        { "modRate", "Speed of Modulation and of Motion." },
+        { "lateLevel", "Level of the tail (the decaying part of the reverb)." },
+        { "earlyLevel", "Level of the early reflections." },
+        { "dlyMode", "Stereo: two independent delays. Mono: one delay, the same on both sides. Multi-Tap: stereo with four extra taps at fractions of the time." },
+        { "dlySync", "Delay times follow the tempo of the host (the notes) instead of milliseconds." },
+        { "dlyTimeL", "Delay time of the left channel when Sync is off (and of both in Mono)." },
+        { "dlyTimeR", "Delay time of the right channel when Sync is off." },
+        { "dlyDivL", "Note value of the left channel when Sync is on (D dotted, T triplet)." },
+        { "dlyDivR", "Note value of the right channel when Sync is on (D dotted, T triplet)." },
+        { "dlyLowCut", "Takes the lows out of the repeats, a little more at every pass." },
+        { "dlyHighCut", "Takes the highs out of the repeats, a little more at every pass." },
+        { "dlyDrive", "Soft saturation inside the feedback loop: later repeats get warmer and rounder." },
+        { "dlyDiffusion", "Smears the repeats a little more at every pass, until they melt into a wash." },
+        { "dlyWow", "Slow, irregular drift of the pitch, as from a worn tape machine (up to 3 ms)." },
+        { "dlyFlutter", "Fast, shallow wobble of the pitch (7.5 Hz)." },
+        { "dlyDuckThresh", "Input level above which Ducking lowers the repeats." },
+        { "dlyFreeze", "Holds what is in the delay and loops it; new input is muted." },
+        { "dlyTap1", "Level of an extra tap at a quarter of the delay time (Multi-Tap mode)." },
+        { "dlyTap2", "Level of an extra tap at half the delay time (Multi-Tap mode)." },
+        { "dlyTap3", "Level of an extra tap at three quarters of the delay time (Multi-Tap mode)." },
+        { "dlyTap4", "Level of an extra tap at one and a half times the delay time (Multi-Tap mode)." },
+        { "ppInput", "Where the first repeat appears: left, right, or both sides crossing over (Stereo)." },
+        { "ppStages", "Positions the repeats visit before they come back to the first one." },
+        { "ppSync", "The time follows the tempo of the host (the note) instead of milliseconds." },
+        { "ppTime", "Time between two repeats when Sync is off." },
+        { "ppDiv", "Note value between two repeats when Sync is on (D dotted, T triplet)." },
+        { "ppAsym", "Makes the steps uneven: one longer, the next shorter, for a swinging pattern." },
+        { "ppFeedback", "How much of each repeat goes on to the next stage. It always dies away." },
+        { "ppWidth", "How far the repeats move to the sides." },
+        { "ppLowCut", "Takes the lows out of the repeats, a little more at every step." },
+        { "ppHighCut", "Takes the highs out of the repeats, a little more at every step." },
+        { "ppDiffusion", "Smears the repeats a little more at every step." },
+        { "ppMod", "Slow movement of the delay times (up to 2 ms): a gentle chorus on the repeats." },
+        { "ppFreeze", "Holds what is in the ping-pong and loops it; new input is muted." },
+        { "choVoices", "Number of voices." },
+        { "choDelay", "Mean delay of the voices. Short: closer to a flanger; long: an audible doubling." },
+        { "choSpread", "How far apart the delays of the voices are." },
+        { "choDepth", "How far the delays move: the amount of detuning." },
+        { "choRate", "Speed of the movement." },
+        { "choShape", "Shape of the movement. Sample & Hold jumps, with softened steps." },
+        { "choStereo", "How far the voices are spread between left and right." },
+        { "choFeedback", "Feeds the voices back into the chorus; negative values invert it." },
+        { "flaManual", "Resting point of the sweep: the shortest delay it moves around." },
+        { "flaDepth", "How far the sweep moves." },
+        { "flaRate", "Speed of the sweep." },
+        { "flaShape", "Shape of the sweep." },
+        { "flaFeedback", "Sharpens the comb; negative values move its peaks." },
+        { "flaMix", "Level of the moving copy; negative values turn peaks into notches." },
+        { "flaPhase", "Offset of the sweep between left and right." },
+        { "difAmount", "How strongly the diffuser smears what is sent through it." },
+        { "difStages", "Number of all-pass stages: more give a denser, longer smear." },
+        { "difSize", "Length of the stages: small thickens, large turns into a short burst." },
+        { "convMode", "Convolution: the whole impulse response. Hybrid: its beginning, then an algorithmic tail matched to it in ten octaves; the decay becomes a live control and long responses cost less CPU." },
+        { "inputGain", "Gain in front of everything, dry signal included." },
+        { "dry", "Level of the unprocessed signal. Fully down when the plug-in sits on a send." },
+        { "wet", "Level of everything the effects send to the output." },
+        { "outputGain", "Gain after dry and wet have been mixed." },
+        { "wetLowCut", "Takes the lows out of the whole wet signal (an ordinary filter, not a decay control)." },
+        { "wetHighCut", "Takes the highs out of the whole wet signal (an ordinary filter, not a decay control)." },
+        { "bypass", "Passes the input through unchanged (20 ms crossfade)." },
         { "size", "Size of the space: scales the late-network delay lines and the early-reflection room." },
         { "decay", "Mid-band decay time T60 of the late tail (60 dB of decay)." },
         { "lowDecay", "Decay time below the low crossover, as a multiple of the mid decay (decay EQ, not an output EQ)." },
@@ -122,6 +183,8 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
                          "the head speeds up and slows down like a machine (an octave at most). Jump: immediate, 3 ms fade. Hold: the "
                          "repeats keep their time until the control rests, then change between two repeats." },
         { "dlyReverse", "Plays every repeat backwards, in chunks of the delay time." },
+        { "dlyPitch", "Transposes every repeat, again at every pass: +12 climbs an octave per repeat, -5 falls by fourths, small "
+                      "intervals drift. 0 = off. The repeats stay in time from 30 ms up; the taps of Multi-Tap keep their pitch." },
         { "dlyInterp", "How the delay and ping-pong lines are read between samples (modulation, glides, tape). Hermite: "
                        "smooth when the time moves. Lagrange: flatter at high frequencies for repeats that sit between samples." },
         { "engine", "Current: the v0.5 sound (a tail without metallic ringing in small rooms and plates, more exact EQs). "
@@ -169,6 +232,20 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
     };
     if (auto it = help.find (id); it != help.end())
         return it->second;
+    static const std::map<juce::String, juce::String> switched { { "onEarly", "early reflections" }, { "onLate", "tail" },     { "onDelay", "delay" },
+                                                                 { "onPingPong", "ping-pong" },     { "onChorus", "chorus" }, { "onFlanger", "flanger" },
+                                                                 { "onDiffusion", "diffuser" } };
+    if (auto it = switched.find (id); it != switched.end())
+        return "Switches the " + it->second + " on or off (20 ms fade). An effect that is off costs no CPU.";
+    if (id.startsWith ("mod") && id.length() >= 7 && juce::CharacterFunctions::isDigit (id[3]))
+    {
+        const auto slot = id.substring (3, 4);
+        if (id.endsWith ("Src"))
+            return "Source of slot " + slot + ": an LFO (swings both ways) or the input envelope (0 at -60 dBFS, 1 at 0 dBFS).";
+        if (id.endsWith ("Dst"))
+            return "Control that slot " + slot + " moves.";
+        return "How far slot " + slot + " moves its target along its range (100 % = the whole range).";
+    }
     if (id.startsWith ("decEq"))
         return fallback.fromFirstOccurrenceOf ("Decay ", false, false) + ": decay time multiplier of this octave band inside the late network "
                "(x1 = the decay set above). Changes how long the band rings, not its level.";
@@ -183,6 +260,19 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
 }
 
 //==================================================================================================
+namespace
+{
+    /** The label of a control on the panel of its own effect: "Delay Feedback" is "Feedback" there. */
+    juce::String shortName (const juce::String& group, const juce::String& name)
+    {
+        static const std::map<juce::String, juce::String> prefixes { { "Delay", "Delay " },     { "PingPong", "Ping-Pong " },
+                                                                     { "Chorus", "Chorus " },   { "Flanger", "Flanger " },
+                                                                     { "Diffusion", "Diffuser " }, { "Early", "Early " } };
+        const auto it = prefixes.find (group);
+        return it != prefixes.end() && name.startsWith (it->second) ? name.substring (it->second.length()) : name;
+    }
+} // namespace
+
 ModulePanel::ModulePanel (juce::AudioProcessorValueTreeState& state, const juce::String& group, juce::Colour a,
                           const juce::StringArray& excluded)
     : accent (a)
@@ -192,13 +282,20 @@ ModulePanel::ModulePanel (juce::AudioProcessorValueTreeState& state, const juce:
         const juce::String id (s.id);
         if (juce::String (s.group) != group || excluded.contains (id))
             continue;
-        const juce::String name (s.name);
-        const auto tip = parameterTooltip (id, name);
+        const juce::String full (s.name);
+        const auto tip = parameterTooltip (id, full);
+        const auto name = shortName (group, full);
         juce::Component* c = nullptr;
         switch (s.kind)
         {
             case params::Kind::Float:
-            case params::Kind::Int:    c = new Knob (state, s.id.c_str(), name, accent, tip); break;
+            case params::Kind::Int:
+            {
+                auto* knob = new Knob (state, s.id.c_str(), name, accent, tip);
+                knob->slider.setTitle (full); // (screen readers get the whole name)
+                c = knob;
+                break;
+            }
             case params::Kind::Bool:   c = new Toggle (state, s.id.c_str(), name.toUpperCase(), tip); break;
             case params::Kind::Choice: c = new ChoiceBox (state, s.id.c_str(), name, tip); break;
         }
@@ -261,7 +358,7 @@ RoutingPanel::RoutingPanel (juce::AudioProcessorValueTreeState& s) : state (s)
             const int idx = params::sendIndex (src, dst);
             if (idx < 0)
                 continue;
-            Cell cell { src, dst, std::make_unique<juce::Slider>(), nullptr };
+            Cell cell { src, dst, std::make_unique<ParameterSlider>(), nullptr };
             auto& sl = *cell.slider;
             sl.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             sl.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -271,6 +368,7 @@ RoutingPanel::RoutingPanel (juce::AudioProcessorValueTreeState& s) : state (s)
             sl.setTooltip (juce::String (table[(std::size_t) idx].name));
             sl.setTitle (juce::String (table[(std::size_t) idx].name));
             sl.setWantsKeyboardFocus (true);
+            sl.setParameterMenu (state, juce::String (table[(std::size_t) idx].id));
             addAndMakeVisible (sl);
             cell.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, juce::String (table[(std::size_t) idx].id), sl);
             if (auto* p = state.getParameter (juce::String (table[(std::size_t) idx].id)))
@@ -279,7 +377,7 @@ RoutingPanel::RoutingPanel (juce::AudioProcessorValueTreeState& s) : state (s)
         }
 
     for (int n = 0; n < reverb::kNumNodes; ++n)
-        addAndMakeVisible (switches.add (new Toggle (state, kSwitchIds[n], kSwitchNames[n], "Switches the node on or off (20 ms fade).")));
+        addAndMakeVisible (switches.add (new Toggle (state, kSwitchIds[n], kSwitchNames[n], parameterTooltip (kSwitchIds[n], kSwitchNames[n]))));
     guard = std::make_unique<Toggle> (state, "cycleGuard", "CYCLE GUARD", parameterTooltip ("cycleGuard", "Cycle Guard"));
     addAndMakeVisible (*guard);
 
@@ -322,6 +420,7 @@ void RoutingPanel::showGraph (bool graph)
 
 void RoutingPanel::applyPreset (int index)
 {
+    const OneUndoStep step (state);
     const auto m = reverb::makeRoutingPreset ((reverb::RoutingPreset) index);
     const auto& table = params::specs();
     auto set = [this] (const juce::String& id, float plain) {

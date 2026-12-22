@@ -4,7 +4,8 @@ Questo documento descrive l'architettura del plug-in così come è implementata.
 [MATHEMATICAL_MODEL.md](MATHEMATICAL_MODEL.md); i dettagli per componente in
 [FDN_THEORY.md](FDN_THEORY.md), [ROUTING.md](ROUTING.md), [MODULATION.md](MODULATION.md),
 [ALGORITHMS.md](ALGORITHMS.md), [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md), [EQ.md](EQ.md),
-[SMART.md](SMART.md), [PARAMETERS.md](PARAMETERS.md);
+[SMART.md](SMART.md), [CHARACTER.md](CHARACTER.md), [ASSISTANT.md](ASSISTANT.md),
+[PARAMETERS.md](PARAMETERS.md); il manuale per l'utente è [USER_MANUAL.md](USER_MANUAL.md) (inglese);
 la base bibliografica in
 [RESEARCH.md](RESEARCH.md).
 
@@ -14,12 +15,15 @@ la base bibliografica in
 |---|---|---|---|
 | Libreria DSP | `Source/DSP` | nessuna (C++20 puro) | tutto il trattamento del segnale, i modelli d'algoritmo, la tabella dei parametri e la loro mappatura sul motore |
 | Plug-in | `Source/Plugin`, `Source/GUI`, `Source/Presets` | JUCE 9 | adattamento host (parametri, tempo, stato, bypass), editor, preset |
-| Strumenti | `Tools` | libreria DSP / plug-in | snapshot dell'interfaccia (con parametri, pagina EQ e analisi della coda), rendering offline (anche con il nodo CONV), CPU (anche del sistema EQ e dei controlli intelligenti), tabella dei parametri |
-| Test | `Tests` | Catch2 | test unitari, di stabilità, di invarianza e real-time della libreria DSP |
+| Strumenti | `Tools` | libreria DSP / plug-in | snapshot dell'interfaccia (parametri, pagina EQ, analisi della coda, finestre a comparsa) e riferimento dei controlli, rendering offline (anche con il nodo CONV), CPU, tabella dei parametri, host VST3 per misure alla pari con altri plug-in |
+| Test | `Tests` | Catch2 | test unitari, di stabilità, di invarianza e real-time della libreria DSP; plug-in; i binari VST3, CLAP e LV2 costruiti, ciascuno in un host del suo formato |
 | Misure | `Research/Python` | NumPy, SciPy | metriche ISO 3382, densità d'eco, correlazione (harness di misura) |
 
 La libreria DSP non conosce JUCE: il plug-in, gli strumenti e i test compilano lo stesso codice, e la
 mappatura parametri → motore è una funzione pura testabile senza host.
+
+**Formati** (v0.5): VST3, CLAP (clap-juce-extensions), LV2, standalone. Sono involucri sullo stesso codice condiviso
+(`zygote_reverb_plugin_shared`): processore, editor e preset sono compilati una volta e identici in tutti.
 
 ## 2. ZUSTE — ZYGOTE Unified Spatial & Temporal Engine
 
@@ -35,7 +39,8 @@ specifica corrispondono a queste parti del codice:
 | Controlli intelligenti (v0.3, specifica §13) | `SmartProcessor`: ducking a banda piena (ingresso o bus sidechain), guardia dei transienti, de-esser del feed, tamer dei medio-bassi e damping adattivo sul bus wet; `analyseTail` + `TailAnalyzer`: analisi delle risonanze della coda fuori dal thread audio; vedi [SMART.md](SMART.md) |
 | Convoluzione e ibrido (v0.2, motori della specifica §5.4) | `ConvolutionNode`: convoluzione partizionata non uniforme a latenza zero (true stereo), IR sintetiche incorporate, analisi delle IR, modalità ibrida IR + coda FDN accordata; vedi [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md) |
 | Effect Interaction Matrix | `InteractionMatrix` (ZUEIM): grafo tra i nodi con analisi di stabilità, vedi [ROUTING.md](ROUTING.md) |
-| Output Reconstruction Engine | dry/wet, larghezza M/S, EQ wet, guadagni, Cycle Guard e protezione d'uscita, meter |
+| Carattere (v0.5) | `VintageConverter` attorno ai nodi EARLY e TAIL, `ReverbGate` sul bus wet; vedi [CHARACTER.md](CHARACTER.md) |
+| Output Reconstruction Engine | dry/wet, larghezza M/S, bassi in mono, EQ wet, guadagni, Cycle Guard e protezione d'uscita, meter |
 
 ### 2.1 Flusso del segnale
 
@@ -51,7 +56,7 @@ input ──► gain ──┬────────────────�
         │  EQ sulle uscite di EARLY, TAIL, DELAY, PING-PONG            │                   │
         │  decay EQ dentro TAIL, feedback EQ dentro DELAY e PING-PONG  │                   │
         │  ducking dei nodi (destinazioni "Reverb" e "Late")           │                   │
-        └── bus wet ──► low/high cut ──► tamer / damping ──► EQ uscita (grafico, par.) ──► ducking wet ──► M/S ┘
+        └── bus wet ─► low/high cut ─► tamer / damping ─► EQ uscita (grafico, par.) ─► gate ─► ducking wet ─► M/S ─► bassi mono ┘
                                          chiave del ducking: ingresso o bus sidechain
 ```
 
@@ -91,10 +96,13 @@ La mappatura parametri → motore si ripete solo quando un parametro o il tempo 
 
 ### 2.4 Motore sonoro e compatibilità
 
-Il parametro *Sound Engine* sceglie fra **Current** e **Classic 0.3**. Classic conserva struttura della
-rete, riflessioni, attacco della coda, bande bilineari e modalità ibrida della v0.3. Le sessioni con
-`stateVersion` 1 e i preset con `schemaVersion` 1 si caricano con Classic: suonano come quando sono stati
-salvati (unica differenza: i segni fissi delle uscite della rete, FDN_THEORY §2).
+Il parametro *Sound Engine* sceglie fra **Current**, **Classic 0.4** e **Classic 0.3**. Ogni Classic conserva struttura della
+rete, riflessioni, attacco della coda, EQ e modalità ibrida della sua versione. Le sessioni si caricano con il motore che le ha
+salvate: `stateVersion` 1 → Classic 0.3, 2 → Classic 0.4, 3 → Current; lo stesso vale per lo `schemaVersion` dei preset utente.
+
+*Classic 0.4* è **identico al bit** alla v0.4.0: uno script rende i 281 preset della v0.4.0 con il programma di allora e con
+quello attuale e confronta i campioni, a ogni passo della v0.5. *Classic 0.3* differisce dalla v0.3 solo nei segni fissi delle
+uscite della rete (FDN_THEORY §2). Le funzioni nuove hanno valori predefiniti neutri.
 
 ### 2.5 Spegnere senza carichi improvvisi (v0.4)
 
@@ -102,6 +110,30 @@ Le memorie dei nodi sono grandi (23 MB a 48 kHz, 92 MB a 192 kHz con tutto acces
 2–10 ms, più di un blocco breve. Un nodo spento, o tutto il motore in bypass, tace subito e viene azzerato a
 fette di 2 kB per campione (`SlicedClear.h`); può suonare di nuovo appena è pulito, al più tardi un quarto di
 secondo dopo a 48 kHz. Fino alla v0.3 l'azzeramento era intero e poteva far saltare l'audio con blocchi brevi.
+
+### 2.6 Un solo percorso audio (v0.5)
+
+`ZygoteReverbProcessor::processBlock` è lo stesso per stereo e surround, nell'ordine: blocchi più lunghi di quelli annunciati
+divisi → copia del sidechain → copia mono → posizione dell'host → picchi → lettura dei parametri e MIDI (anche in bypass e a
+riposo) → bypass → A/B Morph → matrice di modulazione → consegna dell'IR → riposo → mappatura → rendering → dissolvenza del
+bypass → meter.
+
+**Riposo sul silenzio.** Il motore smette di girare (0 % di CPU) quando l'ingresso è sotto −120 dBFS da più di `1,85·T + 0,25 s`
+(T = stima della coda a −60 dB, IR compresa) e l'uscita sta sotto −120 dBFS da 100 ms. Il primo campione sopra la soglia lo
+risveglia nello stesso blocco. Non riposa mai con un freeze tenuto, mentre un controllo si muove o mentre suona un sidechain che
+comanda il ducking. Con un decadimento modulato conta la stima più lunga vista da quando l'ingresso tace.
+
+**Surround** fino a 9.1.6. Il motore gira una volta su un downmix stereo; il dry resta nel suo diffusore; davanti a sinistra e a
+destra va il wet così com'è, agli altri il wet del loro lato attraverso un decorrelatore proprio (6 allpass, ritardi primi da 2 a
+23 ms). L'LFE non riceve riverbero. Nessuna latenza aggiunta. È un motore stereo decorrelato, non un riverbero per diffusore.
+
+### 2.7 Annulla, A/B e morphing (v0.5)
+
+`EditHistory` (lo stesso componente di ZYGOTE COMP) registra i gesti: un passo è un gesto, o un'azione composta racchiusa in
+`OneUndoStep` (preset, preset di routing, decadimento disegnato, FLAT, IR caricata, proposta dell'assistente). L'automazione
+dell'host non è mai un passo. Lo slot inattivo di A/B è salvato con la sessione e arriva al thread audio sotto uno spin lock che il
+thread audio prova soltanto; il morphing muove ogni controllo continuo lungo il proprio intervallo e scatta a metà per scelte e
+interruttori.
 
 ## 3. ZAEA — ZYGOTE Acoustic Evolution Architecture
 
@@ -126,7 +158,9 @@ ZAEA è la parte che governa come il suono evolve nel tempo e nella frequenza. S
 - **Pendenze (v0.4)** — fino a tre velocità di decadimento contemporanee (gruppi di linee), con la curva
   disegnabile nel pannello SHAPE ([FDN_THEORY.md](FDN_THEORY.md) §9).
 
-Pianificato (roadmap): correzione tonale di Jot opzionale, bande decay in dB/s.
+- **v0.5** — bande di decadimento in dB/s, correzione tonale di Jot, Adaptive Decay (il damping adattivo agisce sul tempo di
+  decadimento), movimento della coda senza Doppler, densità modale di un modo per hertz ([EQ.md](EQ.md) §5.1,
+  [FDN_THEORY.md](FDN_THEORY.md) §11, [SMART.md](SMART.md) §5.1).
 
 ## 4. Interfaccia
 
@@ -139,16 +173,21 @@ di modificare le bande trascinandole; il pannello EQ ha una pagina per posizione
 dell'analisi delle risonanze; il pannello SMART mostra i controlli intelligenti con la loro attività. I pannelli dei
 moduli sono generati dalla tabella dei parametri; il pannello ROUTING contiene la matrice delle 72
 mandate, gli interruttori degli 8 nodi, i preset di routing e il Cycle Guard. Il pannello SHAPE (v0.4)
-contiene le pendenze del decadimento con la curva disegnabile e lo shimmer. Il pannello CONVOLUTION
+contiene le pendenze del decadimento con la curva disegnabile, lo shimmer e, dalla v0.5, gate e convertitori d'epoca. Il pannello CONVOLUTION
 (v0.2) ha sorgente IR, morphing verso una seconda IR e controlli della molla (v0.4), caricamento file, cattura del riverbero corrente, modo, e un display dell'IR con
 inviluppo, split ibrido, coda accordata e analisi (T30, EDT, T30 d'ottava, tempo di mixing, correlazione,
 bound di guadagno).
 
+Nella v0.5: finestra ridimensionabile dal 70 al 200 % (disposta a 1200 × 800 e scalata, quindi sempre nitida), display SPECTRUM,
+misuratori di correlazione, pannello MOD, editor grafico del routing, ricerca nei preset e nelle IR, assistente. Tasto destro su un
+controllo: valore predefinito, modulazione, menu dell'host. Le finestre a comparsa sono figlie dell'editor: ne prendono stile e
+scala e spariscono con lui.
+
 ## 5. Stato e preset
 
-Lo stato dell'host è l'albero dei parametri JUCE con l'attributo `stateVersion` (2 dalla v0.4); i
-parametri assenti in stati vecchi prendono il valore di default, tranne `engine` (Classic 0.3 per gli
-stati di versione 1). I preset sono file JSON versionati (`zygote-reverb-preset`,
+Lo stato dell'host è l'albero dei parametri JUCE con l'attributo `stateVersion` (3 dalla v0.5); i
+parametri assenti in stati vecchi prendono il valore di default, tranne `engine` (§2.4). Con lo stato si salvano lo slot A/B
+inattivo, la scala della finestra, Wet Lock e il modo dell'analisi continua. I preset sono file JSON versionati (`zygote-reverb-preset`,
 vedi [PRESETS.md](PRESETS.md)); bypass, Cycle Guard e protezione d'uscita sono impostazioni di sessione
 che i preset non salvano né applicano. Il percorso del file IR dell'utente è un attributo dello stato
 (`convIrFile`) e, nei preset utente con sorgente "User IR File", il campo `irFile`.
@@ -158,11 +197,12 @@ che i preset non salvano né applicano. Il percorso del file IR dell'utente è u
 - ZYGOTE REVERB: **GNU AGPL-3.0-only** (file `LICENSE`).
 - JUCE 9.0.7: usato con l'opzione AGPLv3 (doppia licenza AGPLv3 / EULA commerciale JUCE 9).
 - VST3 SDK 3.8 (incluso in JUCE): licenza MIT.
+- clap-juce-extensions, CLAP e clap-helpers: MIT. LV2 e le librerie lilv/serd/sord/sratom incluse in JUCE: ISC.
 - Catch2 3.16.1: BSL-1.0 (solo test). NumPy/SciPy/Matplotlib: licenze permissive (solo strumenti di
   misura, non distribuiti nel plug-in).
 - FFT: implementazione propria (nessuna dipendenza esterna); FFTW (GPL) deliberatamente evitata.
 - Nessuna risposta all'impulso di terzi è inclusa: le IR del nodo CONV sono generate dal codice (velvet
-  noise, molla). Per eventuali IR future valgono le regole di [RESEARCH.md](RESEARCH.md): solo IR
+  noise, molla, piastra, stanza). Per eventuali IR future valgono le regole di [RESEARCH.md](RESEARCH.md): solo IR
   proprie o con licenza verificata record per record (es. CC BY 4.0), mai IR catturate da unità
   hardware commerciali.
 - Ogni release binaria è accompagnata dal sorgente completo corrispondente (tag Git) e da

@@ -76,6 +76,8 @@ private:
     [[nodiscard]] float yForScale (double s) const noexcept;
     [[nodiscard]] double scaleForY (float y) const noexcept;
     void setParameter (const juce::String& id, float plain);
+    [[nodiscard]] bool bandsInRates() const; // the parametric decay bands work in dB/s (v0.5)
+    void setDecayBand (int band, juce::Point<float> at);
     void beginGesture (const juce::String& id);
     void endGesture (const juce::String& id);
 

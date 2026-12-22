@@ -1,6 +1,6 @@
 # ZYGOTE REVERB — Motore di convoluzione e modalità ibrida
 
-Stato: **implementato** nella v0.2; partizioni lunghe, molla, morphing e nuovo aggancio ibrido nella v0.4. Codice: `Source/DSP/Convolution/` (`ConvolutionKernel`,
+Stato: **implementato** nella v0.2; partizioni lunghe, molla, morphing e aggancio ibrido nella v0.4; aggancio senza calo, piastra e stanza da leggi fisiche, analisi senza rumore di fondo e accordo del riverbero all'IR nella v0.5. Codice: `Source/DSP/Convolution/` (`ConvolutionKernel`,
 `ConvolutionEngine`, `ConvolutionNode`, `IrTools`, `SyntheticIr`) e, lato plug-in,
 `Source/Plugin/ConvolutionManager.*`, `Source/GUI/ConvolutionPanel.*`, `Source/GUI/IrDisplay.*`.
 Test: `Tests/Unit/ConvolutionTests.cpp`, `IrToolsTests.cpp`, `ConvolutionNodeTests.cpp`, i casi
@@ -91,8 +91,19 @@ gli ultimi 2S. Nessun passo calcola una FFT grande intera.
 | Tempo di mixing | densità d'eco normalizzata (Abel & Huang) ≥ 0,9, finestra di Hann di 20 ms, ricerca nei primi 400 ms; se non raggiunta l'IR è dichiarata "sparsa" |
 | Correlazione L/R | coefficiente a ritardo 0 dopo il tempo di mixing (dopo 50 ms se non raggiunto) |
 
-Non implementati rispetto al progetto: troncamento di Lundeby del rumore di fondo (un'IR con rumore di
-fondo alto può allungare il T30 stimato) ed energy decay relief.
+**Rumore di fondo (v0.5).** `findNoiseFloor` segue Lundeby, Vigran, Bietz e Vorländer (1995): incrocio iterativo fra decadimento
+e rumore, cinque intervalli per 10 dB, rumore da 7,5 dB oltre l'incrocio. Se l'ultimo decimo dell'IR scende ancora non c'è
+rumore di fondo e nulla cambia. Altrimenti la curva di Schroeder si tronca all'incrocio e si aggiunge l'energia che il
+decadimento avrebbe portato. Decadimento di 1,2 s con fondo a −50 dB: T30 semplice 1,35 s, compensato 1,215 s.
+
+**Dieci ottave (v0.5).** `IrAnalysis::octaveT60` tiene il decadimento compensato da 31,25 Hz a 16 kHz.
+
+**MATCH REVERB TO IR (v0.5).** `matchDecay` traduce le dieci ottave nei controlli del riverbero algoritmico: *Decay* = T60 a
+1 kHz, decay EQ = T60(f)/Decay in ×0,25…×4. Le ottave senza misura prendono la vicina; se il rapporto fra la più lunga e la più
+corta esce dall'intervallo, *Decay* si sposta sulla loro media geometrica. *Low/High Decay* tornano a ×1, bande parametriche e
+pendenze si spengono.
+
+Non implementato: energy decay relief.
 
 ## 7. IR sintetiche incorporate (`SyntheticIr`)
 
@@ -165,6 +176,56 @@ riflessioni non sono appaiate né spostate. È un'**IR progettata**, non lo spaz
 l'interfaccia lo scrive. Ogni posizione del controllo ricostruisce l'IR fuori dal thread audio (le due
 sorgenti restano in cache) e il cambio è il crossfade di §4.
 
+### 7.3 Piastra d'acciaio (`PhysicalIr`, sorgente *Physical Plate*, v0.5)
+
+Lamiera d'acciaio di 0,5 mm, proporzioni 2:1, lunga 1,0–2,4 m, appoggiata ai bordi e tesa. Per ogni modo (m, n)
+
+    k² = (mπ/L_x)² + (nπ/L_y)²,   ω² = (D/ρh) k⁴ + (T/ρh) k²
+
+(flessione di Kirchhoff più il termine di membrana della tensione, velocità 25 m/s). Tutti i modi fino a 18 kHz: circa
+17 000 alla dimensione predefinita. Ogni modo pesa quanto la sua forma nel punto dell'eccitatore e in quello del pick-up; due
+pick-up danno sinistra e destra (*Pickups* li allontana). Smorzamento `T60(f) = Decay / √(1 + (f/Damping)²)`; passa-alto a 40 Hz.
+
+La somma è **esatta nel tempo**: ogni modo è una ricorsione complessa che avanza di 8 campioni alla volta; un modo si lascia quando
+è sceso di 100 dB. Nessuna riga spettrale troncata, quindi nessun attacco sbavato e nessun pre-eco. Misura: T20 a 200–600 Hz di
+2,07 s contro 1,96 attesi con Decay 2 s e Damping 2 kHz.
+
+È un'**IR calcolata fuori linea** e poi convoluta. Non c'è un banco di filtri modali che elabora l'audio, che è l'oggetto dei
+brevetti segnalati in [RESEARCH.md](RESEARCH.md) (non è un parere legale).
+
+### 7.4 Stanza progettata (`PhysicalIr`, sorgente *Room Designer*, v0.5)
+
+Parallelepipedo di dimensioni date, un materiale per pareti, pavimento e soffitto (dieci, con assorbimento per ottava da tabelle
+pubblicate e un valore tipico di diffusione). Nove ottave, 63 Hz–16 kHz.
+
+1. **Decadimento**: Eyring per ottava, `T60 = 0,161 V / (−S ln(1 − ᾱ) + 4 m V)`, con l'assorbimento dell'aria m (ISO 9613-1).
+2. **Immagini speculari** di ogni ordine (Allen & Berkley): ampiezza `1/(4πr)` per i fattori di riflessione delle superfici colpite
+   e l'aria, per ottava. Ogni urto diffonde una quota s dell'energia, quindi lungo il cammino speculare resta `(1 − s)^(ct/ℓ)`,
+   ℓ = 4V/S cammino libero medio; si seguono finché ne resta lo 0,01 %, o fino a 250 000 immagini con una dissolvenza al bordo. Le
+   immagini oltre il primo ordine sono spostate di pochi centimetri (De Sena et al. 2015): un reticolo perfetto darebbe echi
+   che scivolano in frequenza.
+3. **Suono diffuso**: arrivi casuali di segno casuale con l'energia dell'acustica statistica,
+   `c/(4πV) · 10^(−6t/T60) · (1 − quota speculare)` al secondo, e la densità dei cammini, `4πc³t²/V` al secondo (dieci volte tanto,
+   perché ogni urto ne genera molti). Nulla prima della prima immagine: nessun cammino che tocca una parete è più corto (Fermat). La
+   differenza di cammino fra i due pick-up (50 cm) è uniforme in ±50 cm: è esattamente la coerenza di un campo diffuso,
+   `sin(kd)/(kd)`.
+4. **Ottave**: detta x_b la somma degli arrivi come la sente l'ottava b e L_b il passa-basso al suo bordo superiore, l'uscita è
+   `x_ultima + Σ L_b (x_b − x_(b+1))`: con decadimenti uguali è il segnale stesso, senza colorazione.
+
+Rapporto fra riflessioni e coda, costruzione dell'eco e larghezza stereo seguono dalla stanza; nulla è regolato a orecchio.
+
+| Stanza | T60 a 1 kHz, Eyring → misurato (T20) | Tempo di mixing | L/R |
+|---|---|---|---|
+| 12 × 20 × 8 m, intonaco e legno | 4,45 → 4,30 s | 83 ms | 0,03 |
+| bagno 2,5 × 3,5 × 2,6 m, marmo | 3,88 → 3,75 s | 17 ms | 0,04 |
+| sala 24 × 45 × 17 m, pubblico in platea | 1,83 → 1,81 s | 222 ms | 0,05 |
+| vano scala 3 × 4 × 15 m, cemento | 5,25 → 5,11 s | 36 ms | 0,09 |
+
+La ripetizione massima dopo 200 ms (autocorrelazione del segnale senza decadimento e sbiancato) è 0,06–0,08, come il rumore
+gaussiano: nessun flutter. Costruzione in 0,02–0,4 s su quattro thread, con gli stessi campioni a ogni esecuzione.
+
+Limiti: stanza a scatola, sorgente e microfoni omnidirezionali, nessun modo ondulatorio oltre a quelli delle immagini.
+
 ## 8. Modalità ibrida (`ConvolutionNode`, `prepareConvolution`)
 
 Convoluzione della parte iniziale dell'IR + coda algoritmica accordata all'IR. Dalla v0.4:
@@ -184,12 +245,25 @@ Convoluzione della parte iniziale dell'IR + coda algoritmica accordata all'IR. D
    grafico a 10 bande sulla coda colma la differenza (6 iterazioni sugli spettri).
 5. **Tempo reale**: *Hybrid Decay* (scala dei T60) e *Hybrid Tail Level* agiscono senza ricostruire.
 
+**Aggancio senza calo (v0.5, motore *Current*).** Nella v0.4 la finestra si chiudeva quanto la coda raggiungeva il *proprio*
+esponenziale. All'inizio però le ottave alte, che muoiono prima, alzano il livello a banda larga di entrambi: la finestra era già
+chiusa quando la coda portava metà dell'energia, da cui un calo di 1,9–4,2 dB in 10 ms. Ora la finestra tiene la quota
+dell'energia dell'IR che la coda non porta ancora,
+
+    w²(t) = 1 − E_coda(t) / E_IR(t)
+
+su medie di 5 ms, resa monotona senza cambiarne le somme, chiusa al più tardi 60–90 ms dopo l'arrivo dell'ingresso della coda.
+Finestra e livelli d'ottava si risolvono insieme (tre giri) e i livelli si accordano dove la coda suona da sola. Il diffusore
+d'ingresso della coda è lungo 16 ms (era 3,2) e ogni linea riceve energia in proporzione alla sua lunghezza, così i primi
+passaggi escono già al livello di regime. Attorno allo split il livello resta entro **−1,0…+1,3 dB** dalla convoluzione completa
+(era −4,2…+2,4).
+
 Risultati (VALIDATION §6): **EDT entro il 7 %** della convoluzione completa in 9 casi su 10 (−10 % nel
 decimo; nella v0.3 era più corto del 2–21 %), T30 d'ottava entro il 6 %, C80 entro 0,5 dB (era fino a
-+2 dB), livello dopo lo split entro ±1 dB. Resta un calo di 1–3 dB nei 10 ms in cui la coda comincia. Le IR non esponenziali (gated,
++2 dB), livello dopo lo split entro ±1 dB. Il calo di 1–3 dB nei 10 ms in cui la coda comincia, rimasto nella v0.4, è tolto nella v0.5. Le IR non esponenziali (gated,
 reverse, bloom) si accordano peggio: la modalità ibrida è pensata per decadimenti naturali.
 
-Con il motore *Classic 0.3* restano la coda, l'accordo in tre bande e la finestra di 30 ms della v0.3.
+Con il motore *Classic 0.3* restano la coda, l'accordo in tre bande e la finestra di 30 ms della v0.3; con *Classic 0.4* l'aggancio della v0.4, identico al bit.
 
 ## 9. Nodo CONV nel grafo ZUEIM
 
@@ -249,7 +323,7 @@ lunghezza casuale. CPU e aggancio ibrido in [VALIDATION.md](VALIDATION.md) §1 e
 
 ## 13. Licenze delle IR
 
-Nessuna IR di terzi è inclusa: le 12 IR incorporate e la molla sono generate dal codice. Includibili in futuro solo
+Nessuna IR di terzi è inclusa: le 12 IR incorporate, la molla, la piastra e la stanza sono generate dal codice. Includibili in futuro solo
 IR proprie o con licenza verificata record per record (es. OpenAIR CC BY 4.0 con attribuzione); solo
 riferimento per EchoThief, MIT IR Survey, Voxengo; mai IR catturate da unità hardware commerciali. Le IR
 caricate dall'utente restano sul suo disco e non sono copiate nei preset (solo il percorso).

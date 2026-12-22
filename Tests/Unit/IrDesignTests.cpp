@@ -227,15 +227,11 @@ TEST_CASE ("v0.5 Lundeby truncation: a noise floor no longer lengthens the measu
     }
 }
 
-TEST_CASE ("v0.5 physical plate and room designer: decays from physics", "[ir][physical]")
+namespace
 {
-    // Plate: low band decays with the set time, highs faster with low damping; two different pickups.
-    PlateSettings plate;
-    plate.decayS = 2.0;
-    plate.dampingHz = 2000.0;
-    const auto ir = generatePlateIr (plate, kFs);
-    REQUIRE (ir.channels.size() == 2);
-    auto bandT60 = [&] (const std::vector<float>& x, double lo, double hi) {
+    /** T20 between two frequencies, from the energy decay curve. */
+    double bandT60 (const std::vector<float>& x, double lo, double hi)
+    {
         std::vector<float> y = x;
         zeroPhaseButterworth4 (y, true, lo, kFs);
         zeroPhaseButterworth4 (y, false, hi, kFs);
@@ -249,8 +245,18 @@ TEST_CASE ("v0.5 physical plate and room designer: decays from physics", "[ir][p
                     return (double) i / kFs;
             return (double) edc.size() / kFs;
         };
-        return 3.0 * (at (-25.0) - at (-5.0)); // T20
-    };
+        return 3.0 * (at (-25.0) - at (-5.0));
+    }
+} // namespace
+
+TEST_CASE ("v0.5 physical plate: decays from physics", "[ir][physical]")
+{
+    // Plate: low band decays with the set time, highs faster with low damping; two different pickups.
+    PlateSettings plate;
+    plate.decayS = 2.0;
+    plate.dampingHz = 2000.0;
+    const auto ir = generatePlateIr (plate, kFs);
+    REQUIRE (ir.channels.size() == 2);
     const double low = bandT60 (ir.channels[0], 200.0, 600.0), high = bandT60 (ir.channels[0], 6000.0, 9000.0);
     INFO ("plate T20 low " << low << " s, high " << high << " s");
     CHECK (low == Catch::Approx (2.0 / std::sqrt (1.0 + 0.04)).epsilon (0.15));
@@ -264,18 +270,75 @@ TEST_CASE ("v0.5 physical plate and room designer: decays from physics", "[ir][p
     }
     CHECK (std::abs (cross) / std::sqrt (e0 * e1) < 0.5);
 
-    // Room designer: Eyring per octave; soft materials shorten the decay, the highs above all.
+    REQUIRE (generateIrSource (plateSource(), IrRecipe {}, kFs).channels.size() == 2);
+}
+
+TEST_CASE ("v0.5 room designer: decays of its materials, a dense tail, nothing before the first reflection", "[ir][physical]")
+{
     RoomDesign room; // 12 x 20 x 8 m, plaster walls and ceiling, wood floor
-    const auto hard = designedDecayTimes (room);
+    const auto hard = designedDecayTimes (room); // 63 Hz .. 16 kHz
+    const auto ir = generateDesignedRoomIr (room, kFs);
+    REQUIRE (ir.channels.size() == 2);
+    for (int octave : { 3, 4, 5 }) // 500 Hz, 1 kHz, 2 kHz
+    {
+        const double f = 63.0 * std::pow (2.0, octave), t = bandT60 (ir.channels[0], f / 1.35, f * 1.35);
+        INFO (f << " Hz: Eyring " << hard[(std::size_t) octave] << " s, T20 " << t << " s");
+        CHECK (t == Catch::Approx (hard[(std::size_t) octave]).epsilon (0.10));
+    }
+    const auto a = analyseImpulseResponse (ir);
+    INFO ("mixing time " << a.mixingTimeS << " s, L/R " << a.correlation);
+    CHECK (a.mixingReached);
+    CHECK ((a.mixingTimeS > 0.03 && a.mixingTimeS < 0.15)); // sqrt(V) = 44 ms
+    CHECK (std::abs (a.correlation) < 0.25);
+    // The shortest way over a surface is the floor bounce, 1.07 m (3.1 ms) longer than the direct sound.
+    double before = 0.0, all = 0.0;
+    for (std::size_t i = 0; i < ir.channels[0].size(); ++i)
+    {
+        const double e = (double) ir.channels[0][i] * ir.channels[0][i];
+        all += e;
+        if (i < (std::size_t) (0.0028 * kFs))
+            before += e;
+    }
+    CHECK (before < 1.0e-5 * all);
+    REQUIRE (generateDesignedRoomIr (room, kFs).channels == ir.channels); // the same samples on every run
+
+    // Soft materials shorten the decay, the highs above all; a larger room of the same materials rings longer.
     room.floor = 5; // carpet
     const auto soft = designedDecayTimes (room);
-    INFO ("hard 1k " << hard[3] << " s, carpet 1k " << soft[3] << " s, 4k " << soft[5] << " s");
-    CHECK (soft[3] < hard[3]);
-    CHECK (soft[5] < soft[1]);
+    INFO ("hard 1k " << hard[4] << " s, carpet 1k " << soft[4] << " s, 4k " << soft[6] << " s");
+    CHECK (soft[4] < hard[4]);
+    CHECK (soft[6] < soft[2]);
     room.width *= 2.0;
     room.length *= 2.0;
     room.height *= 2.0;
-    CHECK (designedDecayTimes (room)[3] > soft[3]);
-    REQUIRE (generateIrSource (roomSource(), IrRecipe {}, kFs).channels.size() >= 2);
-    REQUIRE (generateIrSource (plateSource(), IrRecipe {}, kFs).channels.size() == 2);
+    CHECK (designedDecayTimes (room)[4] > soft[4]);
+    REQUIRE (generateIrSource (roomSource(), IrRecipe {}, kFs).channels == ir.channels);
+}
+
+TEST_CASE ("v0.5 decay match: decay and octaves of the decay EQ that ring like a response", "[ir][decay]")
+{
+    // Three decay rates: long lows, short highs; the noise bands meet at 250 Hz and 4 kHz.
+    SyntheticIrSpec spec;
+    spec.t60Low = 3.0;
+    spec.t60Mid = 2.0;
+    spec.t60High = 0.8;
+    const auto a = analyseImpulseResponse (generateSyntheticIr (spec, kFs));
+    const auto m = matchDecay (a);
+    REQUIRE (m.valid());
+    INFO ("decay " << m.decayS << " s; x" << m.scale[1] << " at 63 Hz, x" << m.scale[5] << " at 1 kHz, x" << m.scale[9] << " at 16 kHz");
+    CHECK (m.decayS == Catch::Approx (2.0).epsilon (0.05));
+    CHECK (m.scale[5] == Catch::Approx (1.0).epsilon (0.01));
+    CHECK (m.scale[1] == Catch::Approx (1.5).epsilon (0.12));
+    CHECK (m.scale[2] == Catch::Approx (1.5).epsilon (0.12));
+    CHECK (m.scale[9] == Catch::Approx (0.4).epsilon (0.12));
+    // Octaves out of reach take the neighbour's; a spread beyond the range of the EQ moves the decay.
+    IrAnalysis wide;
+    wide.valid = true;
+    wide.octaveT60 = { 0, 0, 10, 8, 4, 2, 1, 1, 0.8, 0 };
+    const auto w = matchDecay (wide);
+    CHECK (w.decayS == Catch::Approx (std::sqrt (8.0)));
+    CHECK (w.scale[0] == w.scale[2]);
+    CHECK (w.scale[9] == w.scale[8]);
+    CHECK (w.scale[2] * w.decayS == Catch::Approx (10.0));
+    CHECK_FALSE (matchDecay (IrAnalysis {}).valid());
 }

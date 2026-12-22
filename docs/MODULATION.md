@@ -12,6 +12,10 @@ nessuno stato interno (niente transitori di commutazione, a differenza dell'allp
 guadagno ≤ 0 dB a ogni frequenza (sicura nei cicli di feedback), perdita a 10 kHz molto inferiore alla
 lineare.
 
+*Delay Interpolation* (v0.5) offre per delay e ping-pong anche la lettura **Lagrange** del terzo ordine: più piatta negli
+acuti per ripetizioni ferme fra due campioni. Hermite resta il default (nessuna discontinuità della derivata quando il
+tempo si muove).
+
 ## 2. LFO
 
 Forme: sinusoide, triangolo, dente di sega, random liscio (bersagli casuali interpolati con il coseno,
@@ -66,6 +70,19 @@ vale dal pezzo successivo: cambiare tempo non produce mai click.
 La struttura a memorie separate è una scelta (US 9,899,013 rivendica segmenti avanti e indietro
 sovrapposti nello stesso buffer; vedi [RESEARCH.md](RESEARCH.md), addendum v0.4).
 
+### 3.4 Ripetizioni intonate (*Repeat Pitch*, v0.5)
+
+Il traspositore passivo dello shimmer ([FDN_THEORY.md](FDN_THEORY.md) §10, grano di 60 ms) prende il posto della lettura:
+
+    r'_c = P( read_c(τ_c − g/2) ),   g = grano
+
+sia in uscita sia nel percorso di feedback, quindi la prima ripetizione è trasposta una volta, la seconda due… Legge la linea
+in anticipo del proprio ritardo medio (30 ms): le ripetizioni restano **a tempo** per tempi oltre 30 ms (test: centro
+dell'energia entro 20 ms). `‖P‖ ≤ 1`: l'anello resta una contrazione con qualunque intervallo (test: −24…+24 semitoni a
+feedback 0,98). Con *Reverse* anche ciò che suona all'indietro è trasposto, con voci proprie. Durante il *Freeze* l'anello
+ricircola la lettura **non** trasposta, altrimenti la coda tenuta salirebbe fino a spegnersi. I tap del Multi-Tap tengono
+l'intonazione. A 0 semitoni il percorso è quello di prima, campione per campione.
+
 ## 4. Ping-pong
 
 Anello di K stadi (2–4) con guadagno `fb` per salto: `u_k = fb F_k(r_{k−1}) + i_k`. Un giro completo ha
@@ -117,3 +134,26 @@ Dalla v0.4 nessun controllo di questi nodi fa saltare il segnale (misure in [VAL
   stadio che entra parte vuoto (nella v0.3 ripeteva audio rimasto nella sua linea).
 
 I tempi di delay e ping-pong seguono le leggi del §3.2.
+
+## 8. Matrice di modulazione (v0.5)
+
+Codice: `ModSources.h`, `ZygoteReverbProcessor::applyModulation`, `ModulationPanel`.
+
+**Sorgenti.** Due LFO (sinusoide, triangolo, dente di sega su e giù, quadra, random liscio, sample & hold) a frequenza libera
+0,01–20 Hz o in divisioni di nota; con l'host in riproduzione la fase è la **posizione in battute**, quindi un bounce ripete
+esattamente. L'inviluppo dell'ingresso va da 0 a −60 dBFS a 1 a 0 dBFS, con attacco e rilascio.
+
+**Slot.** Sei: sorgente, bersaglio, quantità q in −100…+100 %. Il valore normalizzato n del bersaglio diventa
+`clamp(n + q·s, 0, 1)` lungo il **suo** intervallo (con la sua curva), una volta per blocco dell'host; i livellamenti del
+motore rendono il movimento continuo. Il controllo sullo schermo non si muove. Gli slot si sommano.
+
+**Bersagli.** Ogni controllo continuo o intero, comprese le bande degli EQ parametrici e i cursori dei grafici: l'elenco
+numerato è in [PARAMETERS.md](PARAMETERS.md). La lista cresce solo in fondo, quindi i numeri salvati restano validi. Il
+bersaglio è una regolazione, non una corsia d'automazione.
+
+**A/B Morph.** L'ordine è valori dell'host → MIDI → morphing → matrice. Se un bersaglio è *A/B Morph* la sorgente ha un blocco di
+ritardo: la matrice può così muovere un'intera regolazione verso l'altro slot.
+
+**Dal controllo.** Tasto destro su un controllo → *Modulate with* → una sorgente: prende il primo slot libero al 25 %, in un solo
+passo di annulla. Gli slot che già muovono il controllo si spengono dallo stesso menu.
+

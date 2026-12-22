@@ -78,7 +78,8 @@ juce_add_plugin(ZygoteReverb
     PLUGIN_NAME                 "ZYGOTE REVERB"
     DESCRIPTION                 "Unified reverb, delay, ping-pong, chorus and flanger processor"
     VERSION                     "${PROJECT_VERSION}"
-    FORMATS                     VST3 Standalone
+    FORMATS                     VST3 LV2 Standalone
+    LV2URI                      "https://github.com/ZygoteCode/ZYGOTE-REVERB"
     VST3_CATEGORIES             Fx Reverb
     IS_SYNTH                    FALSE
     NEEDS_MIDI_INPUT            TRUE
@@ -90,4 +91,14 @@ juce_add_plugin(ZygoteReverb
 )
 
 target_link_libraries(ZygoteReverb PRIVATE zygote_reverb_plugin_shared)
+
+# CLAP (v0.5): clap-juce-extensions (MIT), fetched into External/ by scripts/fetch_dependencies.ps1.
+if (EXISTS "${ZYGOTE_CLAP_DIR}/CMakeLists.txt")
+    add_subdirectory("${ZYGOTE_CLAP_DIR}" "${CMAKE_BINARY_DIR}/External/clap-juce-extensions" EXCLUDE_FROM_ALL)
+    clap_juce_extensions_plugin(TARGET ZygoteReverb
+        CLAP_ID "com.zygotecode.zygote-reverb"
+        CLAP_FEATURES audio-effect reverb delay chorus flanger multi-effects mixing mono stereo surround)
+else()
+    message(WARNING "clap-juce-extensions not found in ${ZYGOTE_CLAP_DIR}: no CLAP build. Run scripts/fetch_dependencies.ps1.")
+endif()
 set_target_properties(ZygoteReverb PROPERTIES FOLDER "ZYGOTE")

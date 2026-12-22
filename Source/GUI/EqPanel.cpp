@@ -91,7 +91,10 @@ namespace
             qAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, id (F::Q), q);
             for (auto [sl, f] : { std::pair { &freq, F::Freq }, std::pair { &gain, F::Gain }, std::pair { &q, F::Q } })
                 if (auto* p = state.getParameter (id (f)))
+                {
                     sl->setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+                    sl->setParameterMenu (state, id (f));
+                }
 
             fillChoices (state, id (F::Stereo), stereo);
             stereo.setTooltip ("What the band acts on: both channels, the mid or side component, or one channel.");
@@ -138,7 +141,7 @@ namespace
         juce::Label number;
         juce::ToggleButton on;
         juce::ComboBox type, stereo;
-        juce::Slider freq, gain, q;
+        ParameterSlider freq, gain, q;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAttachment, stereoAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> freqAttachment, gainAttachment, qAttachment;
@@ -214,7 +217,7 @@ namespace
             for (int k = 0; k < reverb::DecaySpec::kGraphicBands; ++k)
             {
                 const juce::String id = juce::String ("decEq") + (k < 9 ? "0" : "") + juce::String (k + 1);
-                auto* sl = sliders.add (new juce::Slider (juce::Slider::LinearVertical, juce::Slider::TextBoxBelow));
+                auto* sl = sliders.add (new ParameterSlider (juce::Slider::LinearVertical, juce::Slider::TextBoxBelow));
                 sl->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 48, 16);
                 sl->setColour (juce::Slider::trackColourId, colour.withAlpha (0.6f));
                 sl->setColour (juce::Slider::thumbColourId, colour);
@@ -222,6 +225,7 @@ namespace
                                 + " Hz as a multiple of the decay set in the Reverb panel (x1 = unchanged). "
                                   "Changes how long the band rings inside the late network, not its level.");
                 sl->setTitle ("Decay " + frequencyText (reverb::DecaySpec::kGraphicCentres[k]) + " Hz");
+                sl->setParameterMenu (state, id);
                 addAndMakeVisible (sl);
                 attachments.add (new juce::AudioProcessorValueTreeState::SliderAttachment (state, id, *sl));
                 sl->setDoubleClickReturnValue (true, 1.0);
@@ -245,8 +249,9 @@ namespace
                                        "positive = dies faster). Keeps its effect when Decay changes." };
                 for (int f = 0; f < 4; ++f)
                 {
-                    auto* sl = bandSliders.add (new juce::Slider());
+                    auto* sl = bandSliders.add (new ParameterSlider());
                     styleBar (*sl, colour, tips[f]);
+                    sl->setParameterMenu (state, base + fields[f]);
                     addChildComponent (sl);
                     attachments.add (new juce::AudioProcessorValueTreeState::SliderAttachment (state, base + fields[f], *sl));
                 }
@@ -322,7 +327,7 @@ namespace
 
     private:
         juce::AudioProcessorValueTreeState& state;
-        juce::OwnedArray<juce::Slider> sliders, bandSliders;
+        juce::OwnedArray<ParameterSlider> sliders, bandSliders;
         juce::OwnedArray<juce::Label> labels;
         juce::OwnedArray<juce::ToggleButton> bandOn;
         juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> attachments;
@@ -353,12 +358,13 @@ namespace
             const auto& iso = reverb::GraphicEq::isoCentres();
             for (int i = 0; i < reverb::GraphicEq::kSlots; ++i)
             {
-                auto* sl = sliders.add (new juce::Slider (juce::Slider::LinearVertical, juce::Slider::NoTextBox));
+                auto* sl = sliders.add (new ParameterSlider (juce::Slider::LinearVertical, juce::Slider::NoTextBox));
                 sl->setColour (juce::Slider::trackColourId, colour.withAlpha (0.5f));
                 sl->setColour (juce::Slider::thumbColourId, colour);
                 sl->setPopupDisplayEnabled (true, true, this);
                 sl->textFromValueFunction = [this] (double v) { return juce::String (v / 100.0 * rangeDb(), 1) + " dB"; };
                 sl->setTitle (frequencyText (iso[(std::size_t) i]) + " Hz");
+                sl->setParameterMenu (state, specId (params::geqSliderIndex (slot, i)));
                 sl->setTooltip (frequencyText (iso[(std::size_t) i]) + " Hz band. The bands are designed together, so the drawn curve "
                                 "follows the sliders closely (within about 1 dB at +-12 dB).");
                 addAndMakeVisible (sl);
@@ -373,6 +379,7 @@ namespace
             }
             flatButton.setTooltip ("Sets every slider of this graphic EQ to 0 dB.");
             flatButton.onClick = [this] {
+                const OneUndoStep step (state);
                 for (int i = 0; i < reverb::GraphicEq::kSlots; ++i)
                     if (auto* p = state.getParameter (specId (params::geqSliderIndex (slot, i))))
                     {
@@ -439,7 +446,7 @@ namespace
         int slot;
         ChoiceBox bandsBox, rangeBox, stereoBox;
         juce::TextButton flatButton { "FLAT" };
-        juce::OwnedArray<juce::Slider> sliders;
+        juce::OwnedArray<ParameterSlider> sliders;
         juce::OwnedArray<juce::Label> labels;
         juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> attachments;
     };
@@ -672,6 +679,7 @@ namespace
                 repaint();
                 return;
             }
+            const OneUndoStep step (state);
             const double gain = -std::clamp (0.5 * r.intensityDb, 3.0, 12.0);
             const double q = std::clamp (r.freqHz / std::max (r.widthHz, 1.0), 2.0, 16.0);
             setParameter (specId (params::eqBandIndex (slot, band, F::Type)), (float) (int) reverb::EqBandType::Bell);
@@ -701,6 +709,7 @@ namespace
                 repaint();
                 return;
             }
+            const OneUndoStep step (state);
             const double scale = std::clamp (r.neighbourT60s / std::max (r.t60s, 1.0e-3), 0.1, 1.0);
             const double q = std::clamp (r.freqHz / std::max (2.0 * r.widthHz, 1.0), 1.0, 12.0);
             const juce::String base = "decB" + juce::String (band + 1);

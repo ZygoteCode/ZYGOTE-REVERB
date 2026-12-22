@@ -171,6 +171,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     static constexpr TimeChange kChanges[] = { TimeChange::Crossfade, TimeChange::Glide, TimeChange::Tape, TimeChange::Jump, TimeChange::Hold };
     d.timeChange = kChanges[std::clamp (choice (v, dlyTimeMode), 0, 4)];
     d.reverse = on (v, dlyReverse);
+    d.pitchSemitones = (double) v[dlyPitch];
     d.freeze = on (v, dlyFreeze);
     d.tapLevel = { pct (v, dlyTap1), pct (v, dlyTap2), pct (v, dlyTap3), pct (v, dlyTap4) };
 

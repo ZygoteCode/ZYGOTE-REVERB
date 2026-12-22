@@ -87,12 +87,31 @@ loro intervento è sempre visibile. Test: un grafo volutamente instabile (DELAY 
 | Reverb Into Delay | coda → delay (0,6) |
 | Delay Into Reverb | delay → coda (0,7) |
 | Modulated Reverb | coda → chorus (1,0), early → chorus (0,3) |
-| Stereo Feedback | ping-pong → coda (0,3) e coda → ping-pong (0,05): ciclo garantito stabile ai valori di default |
+| Stereo Feedback | ping-pong → coda (0,3) e coda → ping-pong (0,04): ciclo garantito stabile ai valori di default |
 | Diffused Delay | delay → diffusore → uscita, diffusore → coda (0,3) |
-| Experimental Network | early → flanger → coda, coda → chorus → delay → coda (0,04): ciclo garantito stabile ai default (ρ ≈ 0,88) |
+| Experimental Network | early → flanger → coda, coda → chorus → delay → coda (0,02): ciclo garantito stabile ai valori di default |
 | Convolution Space (v0.2) | input → CONV → uscita |
 | Convolution Into Tail (v0.2) | input → CONV → uscita, CONV → coda (0,3), input → coda (0,2), coda → uscita (0,6) |
 
-Il preset "Experimental" aveva inizialmente una mandata delay → coda di 0,08: il display GRAPH lo
-segnalava come non garantito (ρ = 1,105) perché il bound della coda è dominato dalla linea più corta.
-La mandata è stata ridotta a 0,04.
+Un test controlla che ogni preset di routing, con le regolazioni predefinite e con ciascun motore sonoro, sia senza cicli o
+garantito stabile con almeno 0,5 dB di margine. È nato da un difetto: dalla v0.4 il limite della coda è più alto (prese multiple)
+e *Experimental Network* non era più garantito, benché dichiarato tale; con il motore della v0.5 non lo era nemmeno *Stereo
+Feedback*. Le mandate di ritorno sono scese da 0,05 a 0,04 e da 0,04 a 0,02.
+
+## 6. Editor grafico (v0.5)
+
+`RoutingGraphEditor`, vista *GRAPH* del pannello ROUTING. Ingresso a sinistra, uscita a destra, gli otto nodi su due archi; ogni
+mandata sopra zero è una curva con la freccia, spessa quanto il livello.
+
+| Gesto | Effetto |
+|---|---|
+| trascinare da un nodo a un altro | mandata al 100 %; accende il nodo d'arrivo se era spento |
+| clic su una curva, poi rotella o trascinamento verticale | livello della mandata |
+| doppio clic su una curva | la toglie |
+| tasto destro su una curva | 25 / 50 / 75 / 100 %, elimina |
+| doppio clic su un nodo | lo accende o lo spegne |
+
+Tutto passa dai parametri: automatizzabile e annullabile (collegare un nodo spento, o caricare un preset di routing, è un solo
+passo). Con *Vintage Digital* i limiti dei nodi Early e Tail comprendono quello dei convertitori ([CHARACTER.md](CHARACTER.md)
+§2.5).
+

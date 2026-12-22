@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <functional>
 #include <set>
 
 using zygote::reverb::plugin::kMaxParameters;
@@ -214,7 +215,7 @@ TEST_CASE ("Factory library: valid, uniquely named presets in every category", "
             REQUIRE (info.intendedResult.isNotEmpty());
             REQUIRE (info.limitations.isNotEmpty());
         }
-    REQUIRE (factory >= 330);
+    REQUIRE (factory >= 335);
     REQUIRE (categories.size() == 17);
 }
 
@@ -254,7 +255,12 @@ TEST_CASE ("v0.5 preset tags follow what a preset uses; the search needs every w
     CHECK (manager.allTags().contains ("vintage"));
 }
 
-TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing", "[presets][regression]")
+namespace
+{
+constexpr int kPresetSlices = 8; // one test case each: ctest runs them side by side
+
+/** Every kPresetSlices-th factory preset, starting with preset `slice`. */
+void renderFactoryPresets (int slice)
 {
     juce::ScopedJuceInitialiser_GUI juce;
     TempPresetRoot root;
@@ -266,7 +272,7 @@ TEST_CASE ("Every factory preset renders finite, bounded audio with a stable rou
     // The only factory preset allowed to rely on the Cycle Guard (it says so in its limitations).
     const std::set<juce::String> declaredUnstable { "Chaotic Feedback" };
     int checked = 0;
-    for (int i = 0; i < (int) presets.size(); ++i)
+    for (int i = slice; i < (int) presets.size(); i += kPresetSlices)
     {
         if (! presets[(std::size_t) i].factory)
             continue;
@@ -285,7 +291,46 @@ TEST_CASE ("Every factory preset renders finite, bounded audio with a stable rou
             CHECK (status != 2); // acyclic or guaranteed stable by the small-gain bound (CHECK: names every one that is not)
         ++checked;
     }
-    REQUIRE (checked >= 200);
+    REQUIRE (checked >= 40);
+}
+} // namespace
+
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing (1/8)", "[presets][regression]") { renderFactoryPresets (0); }
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing (2/8)", "[presets][regression]") { renderFactoryPresets (1); }
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing (3/8)", "[presets][regression]") { renderFactoryPresets (2); }
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing (4/8)", "[presets][regression]") { renderFactoryPresets (3); }
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing (5/8)", "[presets][regression]") { renderFactoryPresets (4); }
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing (6/8)", "[presets][regression]") { renderFactoryPresets (5); }
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing (7/8)", "[presets][regression]") { renderFactoryPresets (6); }
+TEST_CASE ("Every factory preset renders finite, bounded audio with a stable routing (8/8)", "[presets][regression]") { renderFactoryPresets (7); }
+
+TEST_CASE ("v0.5 undo: an action that changes many controls is one step", "[plugin][undo]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    p.prepareToPlay (48000.0, 480);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditorAndMakeActive());
+    REQUIRE (editor != nullptr);
+    std::function<juce::ComboBox*(juce::Component&)> presetBox = [&] (juce::Component& parent) -> juce::ComboBox* {
+        for (auto* child : parent.getChildren())
+        {
+            if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getTextWhenNothingSelected() == "Routing presets...")
+                return box;
+            if (auto* found = presetBox (*child))
+                return found;
+        }
+        return nullptr;
+    };
+    auto* box = presetBox (*editor);
+    REQUIRE (box != nullptr);
+    auto& history = p.getEditHistory();
+    history.clear();
+    box->setSelectedId (3, juce::sendNotificationSync); // Reverb Into Delay: sends and switches
+    REQUIRE (getPlain (p, "onDelay") >= 0.5f);
+    CHECK (history.getNumUndoSteps() == 1);
+    history.undo();
+    CHECK (getPlain (p, "onDelay") < 0.5f);
+    CHECK_FALSE (history.canUndo());
 }
 
 TEST_CASE ("Convolution node: built-in IR built off the audio thread and convolved", "[plugin][convolution]")

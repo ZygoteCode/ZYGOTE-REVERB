@@ -10,10 +10,14 @@
 // runs the tail analysis of the setting first (EQ panel, TAIL page); uiScale=S sizes the editor
 // (0.7 .. 2, relative to 1200 x 800); callOut=N opens a call-out: 1 preset search, 2 IR browser
 // (CONVOLUTION panel), 3 assistant with what it says about a synthetic drum loop.
+//
+// With an output file that ends in .md it writes docs/CONTROL_REFERENCE.md instead: every control of
+// every panel with its range, default and the help text shown in the plug-in.
 
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PluginProcessor.h"
 #include "GUI/AssistantPanel.h"
+#include "GUI/Panels.h"
 
 #include "DSP/Routing/InteractionMatrix.h"
 
@@ -46,6 +50,82 @@ namespace
                 return found;
         }
         return nullptr;
+    }
+
+    /** docs/CONTROL_REFERENCE.md, from the parameters and the tooltips themselves. */
+    juce::String controlReference (juce::AudioProcessorValueTreeState& state)
+    {
+        namespace params = zygote::reverb::params;
+        struct Panel
+        {
+            const char* group;
+            const char* title;
+        };
+        const Panel panels[] = { { "Reverb", "REVERB (with Algorithm, Density and FREEZE above)" },
+                                 { "Shape", "SHAPE" }, { "Early", "EARLY" }, { "Delay", "DELAY" }, { "PingPong", "PING-PONG" }, { "Chorus", "CHORUS" },
+                                 { "Flanger", "FLANGER" }, { "Diffusion", "DIFFUSER" }, { "Convolution", "CONVOLUTION" }, { "DecayEq", "EQ: DECAY page" },
+                                 { "Smart", "SMART" }, { "Modulation", "MOD (and EQ: MODULATION page)" }, { "Output", "OUTPUT and the levels beside the display" },
+                                 { "Routing", "ROUTING" } };
+        juce::String out;
+        out << "# ZYGOTE REVERB - Control reference\n\n"
+               "Every control, with its range, its default and the help text shown in the plug-in. Written by "
+               "`zygote_reverb_ui_snapshot docs/CONTROL_REFERENCE.md` from the plug-in itself. How to use them is in the "
+               "[user manual](USER_MANUAL.md); the identifiers for hosts and preset files are in [PARAMETERS.md](PARAMETERS.md).\n\n"
+               "On its own panel an effect's name is left out of the labels: *Delay Feedback* is *FEEDBACK* there.\n";
+        const auto text = [] (const juce::RangedAudioParameter& p, float normalised) { return p.getText (normalised, 64).trim(); };
+        const auto cell = [] (const juce::String& s) { return s.replace ("|", "\\|").replace ("\n", " "); };
+        for (const auto& panel : panels)
+        {
+            out << "\n## " << panel.title << "\n\n| Control | Range | Default | What it does |\n|---|---|---|---|\n";
+            for (const auto& s : params::specs())
+            {
+                const juce::String id (s.id);
+                if (juce::String (s.group) != panel.group || id.startsWith ("snd_"))
+                    continue;
+                const auto* p = state.getParameter (id);
+                if (p == nullptr)
+                    continue;
+                juce::String range, standard = text (*p, p->getDefaultValue());
+                if (id.startsWith ("mod") && id.endsWith ("Dst"))
+                {
+                    range = "any continuous control";
+                    standard = "none";
+                }
+                else if (const auto* choice = dynamic_cast<const juce::AudioParameterChoice*> (p))
+                    range = choice->choices.contains ("1/8D") ? juce::String ("note values, 1/64 to 2/1") : choice->choices.joinIntoString (", ");
+                else if (dynamic_cast<const juce::AudioParameterBool*> (p) != nullptr)
+                {
+                    range = "off, on";
+                    standard = p->getDefaultValue() >= 0.5f ? "on" : "off";
+                }
+                else
+                    range = text (*p, 0.0f) + " to " + text (*p, 1.0f);
+                const juce::String name (s.name);
+                auto help = zygote::ui::parameterTooltip (id, name);
+                if (help == name)
+                    help = {};
+                out << "| **" << cell (name) << "** | " << cell (range) << " | " << cell (standard) << " | " << cell (help) << " |\n";
+            }
+        }
+        out << "\n**Sends.** 72 controls *Send ... > ...*, 0 to 100 %: from the input or any effect to any other effect or to the output.\n"
+               "\n## EQ: parametric pages\n\nINPUT, EARLY, LATE, DELAY (delay and ping-pong) and OUTPUT have eight bands each, FEEDBACK three. Every page has an "
+               "**EQ ON** switch, every band:\n\n| Control | Range | Default |\n|---|---|---|\n";
+        for (const char* field : { "On", "Type", "Freq", "Gain", "Q", "Stereo" })
+            if (const auto* p = state.getParameter (juce::String ("eqInB1") + field))
+            {
+                juce::String range = text (*p, 0.0f) + " to " + text (*p, 1.0f), standard = text (*p, p->getDefaultValue());
+                if (const auto* choice = dynamic_cast<const juce::AudioParameterChoice*> (p))
+                    range = choice->choices.joinIntoString (", ");
+                else if (dynamic_cast<const juce::AudioParameterBool*> (p) != nullptr)
+                {
+                    range = "off, on";
+                    standard = "off";
+                }
+                out << "| **" << p->getName (64).fromLastOccurrenceOf (" ", false, false) << "** | " << range << " | " << standard << " |\n";
+            }
+        out << "\nThe default frequency differs from band to band.\n\n## EQ: GRAPHIC IN and GRAPHIC OUT\n\n**Bands** off, 10, 15 or 31; **Range** +-6, +-12 or +-18 dB; "
+               "**Stereo** as above; one slider per band, from minus to plus the range. **FLAT** sets them all to 0 dB.\n";
+        return out;
     }
 
     std::vector<float> drumLoop (double fs)
@@ -95,6 +175,13 @@ int main (int argc, char** argv)
         if (auto* p = state.getParameter (id))
             p->setValueNotifyingHost (p->convertTo0to1 (plain));
     };
+    if (out.hasFileExtension ("md"))
+    {
+        if (! out.replaceWithText (controlReference (state), false, false, "\n"))
+            return 1;
+        std::printf ("wrote %s\n", out.getFullPathName().toRawUTF8());
+        return 0;
+    }
     if (routingPreset >= 0)
     {
         const auto m = zygote::reverb::makeRoutingPreset ((zygote::reverb::RoutingPreset) routingPreset);

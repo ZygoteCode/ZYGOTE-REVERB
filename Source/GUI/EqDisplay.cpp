@@ -399,6 +399,22 @@ void EqDisplay::setParameter (const juce::String& id, float plain)
         p->setValueNotifyingHost (p->convertTo0to1 (plain));
 }
 
+bool EqDisplay::bandsInRates() const
+{
+    const auto* unit = state.getRawParameterValue ("decBandUnit");
+    return unit != nullptr && unit->load() >= 0.5f;
+}
+
+void EqDisplay::setDecayBand (int band, juce::Point<float> at)
+{
+    const double f = juce::jlimit (20.0, 16000.0, freqForX (at.x)), scale = juce::jlimit (0.1, 4.0, scaleForY (at.y));
+    setParameter (decayBandId (band, "Freq"), (float) f);
+    if (bandsInRates()) // the rate that gives this multiple of the decay time (the inverse of params::mapToEngine)
+        setParameter (decayBandId (band, "Rate"), (float) juce::jlimit (-60.0, 240.0, 60.0 / model.settings.late.decay.baseTime (f) * (1.0 / scale - 1.0)));
+    else
+        setParameter (decayBandId (band, "Scale"), (float) scale);
+}
+
 void EqDisplay::beginGesture (const juce::String& id)
 {
     if (auto* p = state.getParameter (id))
@@ -450,7 +466,7 @@ void EqDisplay::mouseDown (const juce::MouseEvent& e)
     else if (dragging.decayBand)
     {
         beginGesture (decayBandId (dragging.band, "Freq"));
-        beginGesture (decayBandId (dragging.band, "Scale"));
+        beginGesture (decayBandId (dragging.band, bandsInRates() ? "Rate" : "Scale"));
     }
     else
     {
@@ -467,8 +483,7 @@ void EqDisplay::mouseDrag (const juce::MouseEvent& e)
         setParameter (decayGraphicId (dragging.band), (float) scaleForY (e.position.y));
     else if (dragging.decayBand)
     {
-        setParameter (decayBandId (dragging.band, "Freq"), (float) juce::jlimit (20.0, 16000.0, freqForX (e.position.x)));
-        setParameter (decayBandId (dragging.band, "Scale"), (float) juce::jlimit (0.1, 4.0, scaleForY (e.position.y)));
+        setDecayBand (dragging.band, e.position);
     }
     else
     {
@@ -507,10 +522,9 @@ void EqDisplay::mouseDoubleClick (const juce::MouseEvent& e)
         for (int b = 0; b < reverb::DecaySpec::kParametricBands; ++b)
             if (! model.settings.late.decay.bands[(std::size_t) b].on)
             {
-                for (const char* f : { "On", "Freq", "Scale" })
+                for (const char* f : { "On", "Freq", bandsInRates() ? "Rate" : "Scale" })
                     beginGesture (decayBandId (b, f));
-                setParameter (decayBandId (b, "Freq"), (float) juce::jlimit (20.0, 16000.0, freqForX (e.position.x)));
-                setParameter (decayBandId (b, "Scale"), (float) juce::jlimit (0.1, 4.0, scaleForY (e.position.y)));
+                setDecayBand (b, e.position);
                 setParameter (decayBandId (b, "On"), 1.0f);
                 for (const auto& id : dragIds)
                     endGesture (id);
