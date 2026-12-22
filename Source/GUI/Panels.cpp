@@ -275,6 +275,30 @@ RoutingPanel::RoutingPanel (juce::AudioProcessorValueTreeState& s) : state (s)
         presetBox.setSelectedId (0, juce::dontSendNotification);
     };
     addAndMakeVisible (presetBox);
+    // v0.5: the same sends drawn as a graph that can be edited with the mouse.
+    graphEditor = std::make_unique<RoutingGraphEditor> (state);
+    addChildComponent (*graphEditor);
+    for (auto* b : { &matrixView, &graphView })
+    {
+        b->setClickingTogglesState (false);
+        addAndMakeVisible (b);
+    }
+    matrixView.setTooltip ("The sends as a matrix of knobs (rows: sources, columns: destinations).");
+    graphView.setTooltip ("The sends as a graph: drag from node to node to connect, click a connection to set its level.");
+    matrixView.onClick = [this] { showGraph (false); };
+    graphView.onClick = [this] { showGraph (true); };
+    showGraph (true);
+}
+
+void RoutingPanel::showGraph (bool graph)
+{
+    graphShown = graph;
+    graphEditor->setVisible (graph);
+    for (auto& c : cells)
+        c.slider->setVisible (! graph);
+    matrixView.setToggleState (! graph, juce::dontSendNotification);
+    graphView.setToggleState (graph, juce::dontSendNotification);
+    repaint();
 }
 
 void RoutingPanel::applyPreset (int index)
@@ -304,13 +328,23 @@ void RoutingPanel::resized()
 {
     auto r = getLocalBounds().reduced (10, 8);
     auto side = r.removeFromRight (190);
+    {
+        auto views = side.removeFromTop (24);
+        matrixView.setBounds (views.removeFromLeft (views.getWidth() / 2 - 2));
+        views.removeFromLeft (4);
+        graphView.setBounds (views);
+        side.removeFromTop (6);
+    }
     presetBox.setBounds (side.removeFromTop (28));
     side.removeFromTop (8);
     guard->setBounds (side.removeFromTop (24));
     side.removeFromTop (8);
+    const int switchH = juce::jmin (22, side.getHeight() / reverb::kNumNodes); // (the same height for all)
     for (auto* t : switches)
-        t->setBounds (side.removeFromTop (juce::jmin (22, side.getHeight() / reverb::kNumNodes)));
+        t->setBounds (side.removeFromTop (switchH));
 
+    if (graphEditor != nullptr)
+        graphEditor->setBounds (r.withTrimmedRight (8));
     matrixArea = r.withTrimmedLeft (70).withTrimmedTop (18);
     const int cw = matrixArea.getWidth() / kMatrix, ch = matrixArea.getHeight() / kMatrix;
     for (auto& c : cells)
@@ -330,7 +364,7 @@ void RoutingPanel::resized()
 void RoutingPanel::paint (juce::Graphics& g)
 {
     drawPanel (g, getLocalBounds().toFloat());
-    if (matrixArea.isEmpty())
+    if (matrixArea.isEmpty() || graphShown)
         return;
     const int cw = matrixArea.getWidth() / kMatrix, ch = matrixArea.getHeight() / kMatrix;
     g.setFont (font (10.0f, true));

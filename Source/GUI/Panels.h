@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GUI/Controls.h"
+#include "GUI/RoutingGraphEditor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -33,8 +34,12 @@ public:
 
 private:
     void applyPreset (int index);
+    void showGraph (bool graph);
 
     juce::AudioProcessorValueTreeState& state;
+    std::unique_ptr<RoutingGraphEditor> graphEditor; // v0.5
+    juce::TextButton matrixView { "MATRIX" }, graphView { "GRAPH" };
+    bool graphShown = false;
     struct Cell
     {
         int source, destination;
