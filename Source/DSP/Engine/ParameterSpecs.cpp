@@ -35,6 +35,8 @@ namespace
             case dlyInterp:   return { "Hermite", "Lagrange" };
             case decBandUnit: return { "Multiplier", "Decay Rate" };
             case adMode:      return { "Wet EQ", "Decay" };
+            case midiFreeze:  return { "Off", "Hold (any note)", "Toggle (any note)" };
+            case midiMorphCc: return { "Off", "CC1 Mod Wheel", "CC2 Breath", "CC4 Foot", "CC11 Expression", "CC64 Sustain" };
             case ppInput:     return { "Left First", "Right First", "Stereo" };
             case choShape:
             case flaShape:    return lfoShapes();

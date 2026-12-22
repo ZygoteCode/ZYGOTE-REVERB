@@ -43,7 +43,8 @@ namespace
 
 bool isExcludedFromPresets (const juce::String& id)
 {
-    return id == "bypass" || id == "cycleGuard" || id == "protection";
+    // Session settings: the bypass, the safety switches, and (v0.5) the A/B morph and MIDI control.
+    return id == "bypass" || id == "cycleGuard" || id == "protection" || id == "abMorph" || id == "midiFreeze" || id == "midiMorphCc";
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()

@@ -31,6 +31,10 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress& key) override;
+
+    /** v0.5: the layout is drawn at this size and scaled to the window (fixed proportions). */
+    static constexpr int kBaseWidth = 1200, kBaseHeight = 800;
 
     /** Selects the analysis display (0 decay, 1 early, 2 graph, 3 EQ) and the module panel (tab
         order: reverb, shape, early, delay, ping-pong, chorus, flanger, diffuser, convolution, EQ, smart,
@@ -67,6 +71,7 @@ public:
 private:
     void timerCallback() override;
     void refreshModel (bool force);
+    void refreshEditButtons();
     void showDisplay (int index);
     void showPanel (int index);
 
@@ -75,6 +80,12 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
 
     ui::PresetBar presetBar;
+    // v0.5 undo / redo, A/B compare and the morph between the two slots
+    juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, slotA { "A" }, slotB { "B" }, copyButton { "A > B" };
+    juce::Slider morphSlider;
+    juce::Label morphLabel { {}, "MORPH" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> morphAttachment;
+    int seenHistory = -1;
     ui::SegmentedSelector algorithmSelector;
     ui::ChoiceBox densityBox;
     ui::Toggle freezeToggle, bypassToggle;

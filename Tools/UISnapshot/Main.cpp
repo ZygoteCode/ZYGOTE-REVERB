@@ -7,7 +7,8 @@
 // Arguments of the form id=value (plain parameter values) are applied after the positional ones,
 // e.g. eqOutOn=1 eqOutB3On=1 eqOutB3Gain=6. Positional arguments may be given as -1 to skip.
 // eqPage=N (not a parameter) opens page N of the EQ panel (0..10, EqPanel::PageIndex); analyse=1
-// runs the tail analysis of the setting first (EQ panel, TAIL page).
+// runs the tail analysis of the setting first (EQ panel, TAIL page); uiScale=S sizes the editor
+// (0.7 .. 2, relative to 1200 x 800).
 
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PluginProcessor.h"
@@ -81,6 +82,11 @@ int main (int argc, char** argv)
         if (id == "analyse")
         {
             analyse = value > 0.5f;
+            continue;
+        }
+        if (id == "uiScale") // v0.5: editor size relative to 1200 x 800
+        {
+            processor.setUiScale (value);
             continue;
         }
         if (state.getParameter (id) == nullptr)

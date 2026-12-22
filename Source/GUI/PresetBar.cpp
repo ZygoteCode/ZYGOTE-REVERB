@@ -84,8 +84,11 @@ void PresetBar::update()
 
 void PresetBar::loadIndex (int index)
 {
-    if (manager.load (index))
-        snapshotValues();
+    {
+        const reverb::plugin::EditHistory::ScopedAction step (history); // one undo step (v0.5)
+        if (manager.load (index))
+            snapshotValues();
+    }
     update();
 }
 

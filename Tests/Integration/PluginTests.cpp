@@ -600,3 +600,82 @@ TEST_CASE ("Tail analysis of a rendered setting runs off the audio thread and re
     changed[0] += 1.0f;
     CHECK (TailAnalyzer::hashValues (changed) != TailAnalyzer::hashValues (values));
 }
+
+TEST_CASE ("v0.5 undo / redo of gestures, A/B compare kept with the session, A/B Morph", "[plugin][state][undo]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor a;
+    auto& history = a.getEditHistory();
+    auto* decay = a.getValueTreeState().getParameter ("decay");
+    auto gesture = [] (juce::RangedAudioParameter* param, float plain) {
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (param->convertTo0to1 (plain));
+        param->endChangeGesture();
+    };
+    const float before = getPlain (a, "decay");
+    gesture (decay, 6.0f);
+    REQUIRE (history.canUndo());
+    REQUIRE (history.undo());
+    REQUIRE (std::abs (getPlain (a, "decay") - before) < 0.01f);
+    REQUIRE (history.redo());
+    REQUIRE (std::abs (getPlain (a, "decay") - 6.0f) < 0.01f);
+
+    // A holds decay 6 s; B gets 1 s. Switching swaps them; the session keeps the other slot.
+    history.copyToOtherSlot();
+    history.selectSlot (1);
+    gesture (decay, 1.0f);
+    REQUIRE (history.getActiveSlot() == 1);
+    history.selectSlot (0);
+    REQUIRE (std::abs (getPlain (a, "decay") - 6.0f) < 0.01f);
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+
+    ZygoteReverbProcessor b;
+    b.setStateInformation (state.getData(), (int) state.getSize());
+    REQUIRE (std::abs (getPlain (b, "decay") - 6.0f) < 0.01f);
+    b.getEditHistory().selectSlot (1);
+    REQUIRE (std::abs (getPlain (b, "decay") - 1.0f) < 0.01f);
+    b.getEditHistory().selectSlot (0);
+
+    // Morph half way: the engine runs a decay between the two (on the skewed range), the parameter
+    // itself stays at slot A.
+    b.prepareToPlay (48000.0, 480);
+    b.refreshMorphTarget();
+    setPlain (b, "abMorph", 50.0f);
+    bool finite = true;
+    (void) renderBurst (b, 0.05, finite);
+    REQUIRE (finite);
+    REQUIRE (std::abs (getPlain (b, "decay") - 6.0f) < 0.01f);
+}
+
+TEST_CASE ("v0.5 MIDI notes freeze the tail (hold and toggle)", "[plugin][midi]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    p.prepareToPlay (48000.0, 480);
+    setPlain (p, "midiFreeze", 1.0f); // hold
+    juce::AudioBuffer<float> buffer (2, 480);
+    buffer.clear();
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+    p.processBlock (buffer, midi);
+    REQUIRE (p.isMidiFreezing());
+    midi.clear();
+    midi.addEvent (juce::MidiMessage::noteOff (1, 60), 10);
+    p.processBlock (buffer, midi);
+    REQUIRE_FALSE (p.isMidiFreezing());
+    setPlain (p, "midiFreeze", 2.0f); // toggle
+    midi.clear();
+    midi.addEvent (juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100), 0);
+    p.processBlock (buffer, midi);
+    REQUIRE (p.isMidiFreezing());
+    midi.clear();
+    midi.addEvent (juce::MidiMessage::noteOff (1, 62), 0);
+    p.processBlock (buffer, midi);
+    REQUIRE (p.isMidiFreezing()); // still on until the next note
+    setPlain (p, "midiMorphCc", 1.0f); // mod wheel
+    midi.clear();
+    midi.addEvent (juce::MidiMessage::controllerEvent (1, 1, 64), 0);
+    p.processBlock (buffer, midi);
+    REQUIRE (std::abs (p.getMidiMorph() - 64.0f / 127.0f) < 1.0e-6f);
+}

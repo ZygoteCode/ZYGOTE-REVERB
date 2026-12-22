@@ -22,6 +22,7 @@ target_sources(zygote_reverb_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/ParameterLayout.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/ConvolutionManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/TailAnalyzer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Plugin/EditHistory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Presets/PresetManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/ZygoteLookAndFeel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Controls.cpp"
@@ -74,7 +75,7 @@ juce_add_plugin(ZygoteReverb
     FORMATS                     VST3 Standalone
     VST3_CATEGORIES             Fx Reverb
     IS_SYNTH                    FALSE
-    NEEDS_MIDI_INPUT            FALSE
+    NEEDS_MIDI_INPUT            TRUE
     NEEDS_MIDI_OUTPUT           FALSE
     IS_MIDI_EFFECT              FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE

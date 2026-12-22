@@ -2,6 +2,7 @@
 
 #include "Presets/PresetManager.h"
 #include "GUI/Theme.h"
+#include "Plugin/EditHistory.h"
 
 namespace zygote::ui
 {
@@ -18,6 +19,8 @@ public:
 
     /** Called periodically by the editor: refreshes the name and the "modified" marker. */
     void update();
+    /** v0.5: preset changes become one undo step each (null: none). */
+    void setEditHistory (reverb::plugin::EditHistory* h) noexcept { history = h; }
 
 private:
     void showPresetMenu();
@@ -35,6 +38,7 @@ private:
     std::vector<float> loadedValues;
     juce::String shownName;
     bool modified = false;
+    reverb::plugin::EditHistory* history = nullptr;
 };
 
 } // namespace zygote::ui

@@ -61,6 +61,11 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "earlyDistance", "Source distance from the listener inside the room." },
         { "earlySpread", "Spacing of the two virtual microphones: stereo width of the early reflections." },
         { "earlyDamping", "High-frequency absorption of the walls (stronger for later reflections)." },
+        { "abMorph", "Moves continuously from the slot you are editing (0 %) to the other A/B slot (100 %): every continuous "
+                     "control glides along its own range, choices and switches change half way. Automatable; MIDI can drive it." },
+        { "midiFreeze", "MIDI notes freeze the tail. Hold: frozen while any note is down. Toggle: each note switches the freeze. "
+                        "The FREEZE button is unaffected (either one freezes)." },
+        { "midiMorphCc", "A MIDI controller that drives the A/B Morph (0..127 -> 0..100 %), e.g. the mod wheel." },
         { "toneCorrection", "Jot's tonal correction: the tail's energy becomes flat over frequency, so a band that rings longer "
                             "(Low Decay above 1, decay EQ boosts) no longer sounds louder too. Changes the colour, not the decay." },
         { "motion", "Movement of the tail without detuning: the feedback matrix turns slowly (speed: Mod Rate), so the "

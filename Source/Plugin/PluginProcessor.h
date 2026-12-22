@@ -8,6 +8,7 @@
 #include "Plugin/ParameterLayout.h"
 #include "Plugin/TailAnalyzer.h"
 #include "Presets/PresetManager.h"
+#include "Plugin/EditHistory.h"
 
 namespace zygote::reverb::plugin
 {
@@ -55,7 +56,7 @@ public:
 
     bool hasEditor() const override { return true; }
     const juce::String getName() const override;
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; } // v0.5: MIDI freeze and morph
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override;
@@ -83,6 +84,18 @@ public:
     /** Created on first use, on the message thread (it reads preset files). */
     presets::PresetManager& getPresetManager();
 
+    /** v0.5 undo / redo and A/B compare of the user's edits (message thread). */
+    EditHistory& getEditHistory() noexcept { return *history; }
+    /** Message thread: hands the inactive A/B slot to the audio thread for the A/B Morph control
+        (called after every A/B change and when a session is restored). */
+    void refreshMorphTarget();
+    /** Message thread: whether MIDI currently holds the freeze, and the morph MIDI asks for (-1: none). */
+    bool isMidiFreezing() const noexcept { return midiFreezeOn.load (std::memory_order_relaxed); }
+    /** v0.5: size of the editor relative to its base size (kept with the session). */
+    float getUiScale() const noexcept { return uiScale.load (std::memory_order_relaxed); }
+    void setUiScale (float s) noexcept { uiScale.store (s, std::memory_order_relaxed); }
+    float getMidiMorph() const noexcept { return midiMorph.load (std::memory_order_relaxed); }
+
     /** Background builder of the convolution node's IR data. */
     ConvolutionManager& getConvolutionManager() noexcept { return *convolution; }
     /** Background analysis of the tail of the current setting (EQ panel, TAIL page). */
@@ -96,6 +109,8 @@ protected:
 private:
     juce::AudioProcessorEditor* createEditor() override;
     void publishMeters() noexcept;
+    void handleMidi (const juce::MidiBuffer& midi) noexcept;
+    void applyMorph (std::array<float, kMaxParameters>& values) noexcept;
 
     juce::AudioProcessorValueTreeState state;
     ParameterReader reader;
@@ -119,6 +134,22 @@ private:
     bool engineIdle = false;
 
     std::atomic<double> lastTempo { 120.0 }, currentSampleRate { 48000.0 };
+
+    // v0.5 undo / A/B and the A/B Morph: the inactive slot as plain values (specs order), handed to
+    // the audio thread under a spin lock it only ever tries (a busy lock keeps the last copy).
+    std::unique_ptr<EditHistory> history;
+    std::vector<juce::RangedAudioParameter*> ranged;  // specs order
+    std::vector<unsigned char> morphKind;            // 0 not morphed, 1 continuous, 2 switched at half way
+    juce::SpinLock morphLock;
+    std::array<float, kMaxParameters> morphTargetShared {}, morphTarget {};
+    bool morphTargetValidShared = false, morphTargetValid = false;
+    // MIDI (audio thread state; atomics for the editor)
+    int heldNotes = 0, lastFreezeMode = 0;
+    bool midiToggle = false;
+    float midiMorphValue = -1.0f;                    // 0 .. 1 once a CC arrived
+    std::atomic<bool> midiFreezeOn { false };
+    std::atomic<float> uiScale { 1.0f };
+    std::atomic<float> midiMorph { -1.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteReverbProcessor)
 };

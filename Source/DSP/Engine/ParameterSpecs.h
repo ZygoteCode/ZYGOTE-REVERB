@@ -233,7 +233,11 @@ struct Spec
     X (decB1Rate,      "decB1Rate",      "Decay Band 1 Rate",Float,  -60.0f, 240.0f,    0.0f,   0.0f, "dB/s", "DecayEq") \
     X (decB2Rate,      "decB2Rate",      "Decay Band 2 Rate",Float,  -60.0f, 240.0f,    0.0f,   0.0f, "dB/s", "DecayEq") \
     /* v0.5: Adaptive Decay (the damping shortens the decay of its band inside the network) */ \
-    X (adMode,         "adMode",         "Damping Mode",     Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Smart")
+    X (adMode,         "adMode",         "Damping Mode",     Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Smart") \
+    /* v0.5: A/B morph (towards the other compare slot) and MIDI control (session settings, not in presets) */ \
+    X (abMorph,        "abMorph",        "A/B Morph",        Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Output") \
+    X (midiFreeze,     "midiFreeze",     "MIDI Freeze",      Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Output") \
+    X (midiMorphCc,    "midiMorphCc",    "MIDI Morph CC",    Choice,   0.0f,   5.0f,    0.0f,   0.0f, "",    "Output")
 // clang-format on
 
 enum Index : int

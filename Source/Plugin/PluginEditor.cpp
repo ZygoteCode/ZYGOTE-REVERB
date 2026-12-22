@@ -181,18 +181,87 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
     };
     eqDisplay.setSelected (ui::EqView::Output);
 
+    // v0.5 undo / redo and A/B compare.
+    {
+        auto& history = processor.getEditHistory();
+        presetBar.setEditHistory (&history);
+        undoButton.setTooltip ("Undo the last edit (Ctrl+Z). Presets, A/B switches and every knob move are steps.");
+        redoButton.setTooltip ("Redo (Ctrl+Y or Ctrl+Shift+Z).");
+        slotA.setTooltip ("A/B compare: slot A. The other slot is kept with the session.");
+        slotB.setTooltip ("A/B compare: slot B.");
+        copyButton.setTooltip ("Copies the slot you are editing to the other one.");
+        undoButton.onClick = [this] { processor.getEditHistory().undo(); refreshEditButtons(); };
+        redoButton.onClick = [this] { processor.getEditHistory().redo(); refreshEditButtons(); };
+        slotA.onClick = [this] { processor.getEditHistory().selectSlot (0); refreshEditButtons(); };
+        slotB.onClick = [this] { processor.getEditHistory().selectSlot (1); refreshEditButtons(); };
+        copyButton.onClick = [this] { processor.getEditHistory().copyToOtherSlot(); refreshEditButtons(); };
+        for (auto* b : { &undoButton, &redoButton, &slotA, &slotB, &copyButton })
+            addAndMakeVisible (b);
+        slotA.setClickingTogglesState (false);
+        slotB.setClickingTogglesState (false);
+        morphSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        morphSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 18);
+        morphSlider.setTooltip (ui::parameterTooltip ("abMorph", "A/B Morph"));
+        addAndMakeVisible (morphSlider);
+        morphLabel.setFont (ui::font (10.0f, true));
+        morphLabel.setColour (juce::Label::textColourId, c::textMuted);
+        morphLabel.setJustificationType (juce::Justification::centredRight);
+        addAndMakeVisible (morphLabel);
+        morphAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.getValueTreeState(), "abMorph", morphSlider);
+    }
+
     // Look-and-feel after the children exist, so every child picks it up.
     setLookAndFeel (&lookAndFeel);
     showDisplay (0);
     showPanel (0);
-    setSize (1200, 800);
+    // v0.5: resizable with fixed proportions, from 70 % to 200 %; the size is kept with the session.
+    const float scale = juce::jlimit (0.7f, 2.0f, processor.getUiScale()); // (read before the limits resize us)
+    setResizable (true, true);
+    setResizeLimits (kBaseWidth * 7 / 10, kBaseHeight * 7 / 10, kBaseWidth * 2, kBaseHeight * 2);
+    if (auto* sizeRule = getConstrainer())
+        sizeRule->setFixedAspectRatio ((double) kBaseWidth / kBaseHeight);
+    setSize (juce::roundToInt (kBaseWidth * scale), juce::roundToInt (kBaseHeight * scale));
     refreshModel (true);
+    refreshEditButtons();
     startTimerHz (30);
+}
+
+void ZygoteReverbEditor::refreshEditButtons()
+{
+    auto& history = processor.getEditHistory();
+    undoButton.setEnabled (history.canUndo());
+    redoButton.setEnabled (history.canRedo());
+    const int slot = history.getActiveSlot();
+    slotA.setToggleState (slot == 0, juce::dontSendNotification);
+    slotB.setToggleState (slot == 1, juce::dontSendNotification);
+    copyButton.setButtonText (slot == 0 ? "A > B" : "B > A");
+    seenHistory = history.getChangeCount();
+    processor.refreshMorphTarget();
+}
+
+bool ZygoteReverbEditor::keyPressed (const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() && key.getKeyCode() == 'Z')
+    {
+        mods.isShiftDown() ? processor.getEditHistory().redo() : processor.getEditHistory().undo();
+        refreshEditButtons();
+        return true;
+    }
+    if (mods.isCommandDown() && key.getKeyCode() == 'Y')
+    {
+        processor.getEditHistory().redo();
+        refreshEditButtons();
+        return true;
+    }
+    return false;
 }
 
 ZygoteReverbEditor::~ZygoteReverbEditor()
 {
     stopTimer();
+    processor.getEditHistory().commitOpenActions();
+    presetBar.setEditHistory (nullptr);
     processor.getTailRecorder().setEnabled (false); // nobody reads the recordings any more
     setLookAndFeel (nullptr);
 }
@@ -273,6 +342,8 @@ void ZygoteReverbEditor::timerCallback()
         smartPanel->setActivity (a, dt);
     }
 
+    if (processor.getEditHistory().getChangeCount() != seenHistory)
+        refreshEditButtons();
     if (++ticks % 3 == 0)
     {
         refreshModel (false);
@@ -297,10 +368,11 @@ void ZygoteReverbEditor::timerCallback()
 void ZygoteReverbEditor::paint (juce::Graphics& g)
 {
     g.fillAll (c::background);
-    juce::ColourGradient vignette (juce::Colour (0xff1b1e23), (float) getWidth() * 0.5f, 0.0f, c::background, (float) getWidth() * 0.5f,
-                                   (float) getHeight(), false);
+    g.addTransform (juce::AffineTransform::scale ((float) getWidth() / kBaseWidth)); // v0.5: drawn at the base size
+    juce::ColourGradient vignette (juce::Colour (0xff1b1e23), (float) kBaseWidth * 0.5f, 0.0f, c::background, (float) kBaseWidth * 0.5f,
+                                   (float) kBaseHeight, false);
     g.setGradientFill (vignette);
-    g.fillRect (getLocalBounds());
+    g.fillRect (juce::Rectangle<int> (kBaseWidth, kBaseHeight));
 
     auto h = headerArea.toFloat();
     g.setColour (c::textPrimary);
@@ -312,14 +384,20 @@ void ZygoteReverbEditor::paint (juce::Graphics& g)
     g.drawText (juce::String (juce::CharPointer_UTF8 ("SPATIAL & TEMPORAL ENGINE  \xc2\xb7  ZUSTE")), h.withTrimmedLeft (30.0f + titleW),
                 juce::Justification::centredLeft);
     g.setColour (c::panelEdge);
-    g.drawHorizontalLine (headerArea.getBottom(), 0.0f, (float) getWidth());
+    g.drawHorizontalLine (headerArea.getBottom(), 0.0f, (float) kBaseWidth);
 
     ui::drawPanel (g, mainArea.toFloat());
 }
 
 void ZygoteReverbEditor::resized()
 {
-    auto r = getLocalBounds();
+    // v0.5: every child is laid out at the base size and scaled with the window.
+    const float scale = (float) getWidth() / kBaseWidth;
+    processor.setUiScale (scale);
+    for (auto* child : getChildren())
+        if (dynamic_cast<juce::ResizableCornerComponent*> (child) == nullptr && dynamic_cast<juce::TooltipWindow*> (child) == nullptr)
+            child->setTransform (juce::AffineTransform::scale (scale));
+    auto r = juce::Rectangle<int> (kBaseWidth, kBaseHeight);
     headerArea = r.removeFromTop (56);
     {
         auto h = headerArea.reduced (12, 12);
@@ -334,6 +412,23 @@ void ZygoteReverbEditor::resized()
     selectorRow.removeFromRight (10);
     densityBox.setBounds (selectorRow.removeFromRight (190));
     selectorRow.removeFromRight (16);
+    {
+        // v0.5 edit controls: undo, redo, A, B, copy, morph.
+        auto edit = selectorRow.removeFromRight (400).reduced (0, 4);
+        undoButton.setBounds (edit.removeFromLeft (52));
+        edit.removeFromLeft (4);
+        redoButton.setBounds (edit.removeFromLeft (52));
+        edit.removeFromLeft (12);
+        slotA.setBounds (edit.removeFromLeft (30));
+        edit.removeFromLeft (2);
+        slotB.setBounds (edit.removeFromLeft (30));
+        edit.removeFromLeft (4);
+        copyButton.setBounds (edit.removeFromLeft (52));
+        edit.removeFromLeft (6);
+        morphLabel.setBounds (edit.removeFromLeft (46));
+        morphSlider.setBounds (edit);
+        selectorRow.removeFromRight (12);
+    }
     algorithmSelector.setBounds (selectorRow);
     r.removeFromTop (8);
 

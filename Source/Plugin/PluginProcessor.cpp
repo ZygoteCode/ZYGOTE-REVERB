@@ -29,6 +29,20 @@ ZygoteReverbProcessor::ZygoteReverbProcessor()
     (void) params::defaultSend (0, 0);
     state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
     convolution = std::make_unique<ConvolutionManager> (reader, [this] (const PreparedConvolution* p) { return engine.isConvolutionInUse (p); });
+
+    // v0.5 undo / redo and A/B: bypass is never recorded; A/B leaves the session settings alone.
+    history = std::make_unique<EditHistory> (
+        *this, [] (const juce::String& id) { return id == "bypass"; },
+        [] (const juce::String& id) { return isExcludedFromPresets (id) && id != "bypass"; });
+    // A/B Morph: which parameters move continuously, which switch half way, which stay.
+    const auto& table = params::specs();
+    for (std::size_t i = 0; i < table.size() && i < (std::size_t) kMaxParameters; ++i)
+    {
+        auto* p = dynamic_cast<juce::RangedAudioParameter*> (state.getParameter (juce::String (table[i].id)));
+        ranged.push_back (p);
+        const bool fixed = p == nullptr || isExcludedFromPresets (juce::String (table[i].id));
+        morphKind.push_back (fixed ? 0 : (table[i].kind == params::Kind::Float ? 1 : 2));
+    }
 }
 
 ZygoteReverbProcessor::~ZygoteReverbProcessor() = default;
@@ -76,7 +90,97 @@ void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpecte
 
 void ZygoteReverbProcessor::releaseResources() {}
 
-void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void ZygoteReverbProcessor::handleMidi (const juce::MidiBuffer& midi) noexcept
+{
+    // MIDI Freeze: Hold keeps the tail frozen while any note is down; Toggle flips it at each note-on.
+    // MIDI Morph CC: the chosen controller drives the A/B Morph (0 .. 127 -> 0 .. 100 %).
+    const int freezeMode = (int) std::lround (snapshot[(std::size_t) params::midiFreeze]);
+    constexpr int kCc[6] = { -1, 1, 2, 4, 11, 64 };
+    const int cc = kCc[std::clamp ((int) std::lround (snapshot[(std::size_t) params::midiMorphCc]), 0, 5)];
+    if (freezeMode != lastFreezeMode)
+    {
+        heldNotes = 0; // a new mode starts unfrozen
+        midiToggle = false;
+        lastFreezeMode = freezeMode;
+    }
+    for (const auto metadata : midi)
+    {
+        const auto m = metadata.getMessage();
+        if (m.isNoteOn())
+        {
+            ++heldNotes;
+            if (freezeMode == 2)
+                midiToggle = ! midiToggle;
+        }
+        else if (m.isNoteOff())
+            heldNotes = std::max (0, heldNotes - 1);
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+            heldNotes = 0;
+        else if (cc >= 0 && m.isController() && m.getControllerNumber() == cc)
+            midiMorphValue = (float) m.getControllerValue() / 127.0f;
+    }
+    if (freezeMode == 0)
+    {
+        heldNotes = 0;
+        midiToggle = false;
+    }
+    if (cc < 0)
+        midiMorphValue = -1.0f;
+    const bool freezing = freezeMode == 1 ? heldNotes > 0 : (freezeMode == 2 && midiToggle);
+    midiFreezeOn.store (freezing, std::memory_order_relaxed);
+    midiMorph.store (midiMorphValue, std::memory_order_relaxed);
+    if (freezing)
+        snapshot[(std::size_t) params::freeze] = 1.0f;
+    if (midiMorphValue >= 0.0f)
+        snapshot[(std::size_t) params::abMorph] = 100.0f * midiMorphValue;
+}
+
+void ZygoteReverbProcessor::applyMorph (std::array<float, kMaxParameters>& values) noexcept
+{
+    {
+        const juce::SpinLock::ScopedTryLockType lock (morphLock);
+        if (lock.isLocked())
+        {
+            morphTarget = morphTargetShared;
+            morphTargetValid = morphTargetValidShared;
+        }
+    }
+    const float m = std::clamp (values[(std::size_t) params::abMorph] * 0.01f, 0.0f, 1.0f);
+    if (m <= 0.0f || ! morphTargetValid)
+        return;
+    // Continuous parameters move along their own (skewed) range; choices, switches and integers
+    // take the other slot's value from half way on.
+    for (std::size_t i = 0; i < morphKind.size(); ++i)
+    {
+        if (morphKind[i] == 0)
+            continue;
+        const float a = values[i], b = morphTarget[i];
+        if (a == b)
+            continue;
+        if (morphKind[i] == 2)
+            values[i] = m >= 0.5f ? b : a;
+        else
+        {
+            const float na = ranged[i]->convertTo0to1 (a), nb = ranged[i]->convertTo0to1 (b);
+            values[i] = ranged[i]->convertFrom0to1 (na + m * (nb - na));
+        }
+    }
+}
+
+void ZygoteReverbProcessor::refreshMorphTarget()
+{
+    const auto other = history->getOtherSlotValues(); // normalised, parameter order (= specs order)
+    std::array<float, kMaxParameters> plain {};
+    const bool valid = ! other.empty();
+    for (std::size_t i = 0; valid && i < ranged.size() && i < other.size(); ++i)
+        if (ranged[i] != nullptr)
+            plain[i] = ranged[i]->convertFrom0to1 (other[i]);
+    const juce::SpinLock::ScopedLockType lock (morphLock);
+    morphTargetShared = plain;
+    morphTargetValidShared = valid;
+}
+
+void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
@@ -145,6 +249,8 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             convolution->acknowledge (prepared);
         }
     reader.read (snapshot);
+    handleMidi (midi);    // v0.5: MIDI freeze and morph override the values read
+    applyMorph (snapshot); // v0.5: A/B Morph towards the other compare slot
     if (const double tempo = lastTempo.load (std::memory_order_relaxed); tempo != mappedTempo || snapshot != mappedValues)
     {
         mappedSettings = params::mapToEngine (snapshot.data(), tempo, getSampleRate());
@@ -219,6 +325,8 @@ void ZygoteReverbProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto copy = state.copyState();
     copy.setProperty (kStateVersionProperty, kStateVersion, nullptr);
     copy.setProperty (kIrFileProperty, convolution->getUserIrFile(), nullptr);
+    copy.appendChild (history->saveCompareState(), nullptr); // v0.5: the other A/B slot
+    copy.setProperty ("uiScale", (double) uiScale.load (std::memory_order_relaxed), nullptr);
     if (auto xml = copy.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -229,6 +337,8 @@ void ZygoteReverbProcessor::setStateInformation (const void* data, int sizeInByt
         if (xml->hasTagName (state.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml (*xml);
+            const auto compare = tree.getChildWithName (EditHistory::kCompareType).createCopy();
+            tree.removeChild (tree.getChildWithName (EditHistory::kCompareType), nullptr);
             // Parameters an older state does not know get their defaults, whatever this instance
             // was set to before; sessions saved before v0.4 keep the sound engine they were made with,
             // and so do sessions of v0.4 made with its "Current" engine (now Classic 0.4).
@@ -239,18 +349,21 @@ void ZygoteReverbProcessor::setStateInformation (const void* data, int sizeInByt
                     if ((int) std::lround ((double) engineParam.getProperty ("value", 0.0)) == 0)
                         engineParam.setProperty ("value", 2.0f, nullptr);
             for (auto* p : getParameters())
-                if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
-                    if (const auto id = ranged->getParameterID(); ! tree.getChildWithProperty ("id", id).isValid())
+                if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (p))
+                    if (const auto id = param->getParameterID(); ! tree.getChildWithProperty ("id", id).isValid())
                     {
                         juce::ValueTree missing ("PARAM");
                         missing.setProperty ("id", id, nullptr);
                         const bool classic = beforeEngines && id == "engine";
-                        missing.setProperty ("value", classic ? 1.0f : ranged->convertFrom0to1 (ranged->getDefaultValue()), nullptr);
+                        missing.setProperty ("value", classic ? 1.0f : param->convertFrom0to1 (param->getDefaultValue()), nullptr);
                         tree.appendChild (missing, nullptr);
                     }
             state.replaceState (tree);
             state.state.setProperty (kStateVersionProperty, kStateVersion, nullptr);
             convolution->setUserIrFile (tree.getProperty (kIrFileProperty).toString());
+            history->restoreCompareState (compare); // clears the undo steps too
+            refreshMorphTarget();
+            uiScale.store ((float) juce::jlimit (0.7, 2.0, (double) tree.getProperty ("uiScale", 1.0)), std::memory_order_relaxed);
         }
 }
 
