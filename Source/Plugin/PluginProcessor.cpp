@@ -87,6 +87,7 @@ void ZygoteReverbProcessor::prepareToPlay (double sampleRate, int maximumExpecte
     bypassMix = (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;
     engineIdle = bypassMix >= 1.0;
     tailRecorder.prepare (sampleRate);
+    modSources.prepare (sampleRate);
     setLatencySamples (engine->getLatencySamples());
 }
 
@@ -169,6 +170,46 @@ void ZygoteReverbProcessor::applyMorph (std::array<float, kMaxParameters>& value
     }
 }
 
+void ZygoteReverbProcessor::applyModulation (std::array<float, kMaxParameters>& v, int samples, float inputPeak) noexcept
+{
+    // Sources move every block (their phase stays continuous whether a slot uses them or not).
+    ModSources::LfoSettings lfo[2];
+    constexpr int kShape[2] = { params::lfo1Shape, params::lfo2Shape }, kRate[2] = { params::lfo1Rate, params::lfo2Rate };
+    constexpr int kSync[2] = { params::lfo1Sync, params::lfo2Sync }, kDiv[2] = { params::lfo1Div, params::lfo2Div };
+    for (int k = 0; k < 2; ++k)
+    {
+        lfo[k].shape = (int) std::lround (v[(std::size_t) kShape[k]]);
+        lfo[k].rateHz = v[(std::size_t) kRate[k]];
+        lfo[k].sync = v[(std::size_t) kSync[k]] >= 0.5f;
+        lfo[k].beats = params::noteDivisionBeats ((int) std::lround (v[(std::size_t) kDiv[k]]));
+    }
+    modSources.advance (lfo, v[(std::size_t) params::envAttack] * 1.0e-3, v[(std::size_t) params::envRelease] * 1.0e-3, inputPeak, samples,
+                        lastTempo.load (std::memory_order_relaxed), hostPpq);
+    const double source[4] = { 0.0, modSources.lfo (0), modSources.lfo (1), modSources.env() };
+    for (int k = 0; k < 3; ++k)
+        sourceShown[(std::size_t) k].store ((float) source[k + 1], std::memory_order_relaxed);
+    // Each slot moves its target along the target's own (skewed) range by amount x source.
+    const auto& targets = params::modulationTargets();
+    for (int s = 0; s < params::kModSlots; ++s)
+    {
+        const int src = juce::jlimit (0, 3, (int) std::lround (v[(std::size_t) params::modSourceIndex (s)]));
+        const float amount = v[(std::size_t) params::modAmountIndex (s)] * 0.01f;
+        const int target = (int) std::lround (v[(std::size_t) params::modTargetIndex (s)]);
+        float shown = 0.0f;
+        if (src > 0 && amount != 0.0f && target >= 0 && target < (int) targets.size())
+        {
+            const auto p = (std::size_t) targets[(std::size_t) target];
+            if (p < ranged.size() && ranged[p] != nullptr)
+            {
+                shown = (float) (amount * source[src]);
+                const float n = juce::jlimit (0.0f, 1.0f, ranged[p]->convertTo0to1 (v[p]) + shown);
+                v[p] = ranged[p]->convertFrom0to1 (n);
+            }
+        }
+        modShown[(std::size_t) s].store (shown, std::memory_order_relaxed);
+    }
+}
+
 void ZygoteReverbProcessor::refreshMorphTarget()
 {
     const auto other = history->getOtherSlotValues(); // normalised, parameter order (= specs order)
@@ -237,10 +278,15 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     if (inChannels == 1)
         buffer.copyFrom (1, 0, buffer, 0, 0, n); // mono in: both engine inputs get the signal
 
+    hostPpq = -1.0;
     if (auto* head = getPlayHead())
         if (auto pos = head->getPosition())
+        {
             if (auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0)
                 lastTempo.store (*bpm, std::memory_order_relaxed);
+            if (auto ppq = pos->getPpqPosition(); ppq.hasValue() && pos->getIsPlaying())
+                hostPpq = *ppq; // (v0.5: synchronised LFOs follow the beat)
+        }
 
     float loudestInput = 0.0f;
     for (int c = 0; c < 2; ++c)
@@ -281,6 +327,7 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     reader.read (snapshot);
     handleMidi (midi);    // v0.5: MIDI freeze and morph override the values read
     applyMorph (snapshot); // v0.5: A/B Morph towards the other compare slot
+    applyModulation (snapshot, n, loudestInput); // v0.5 modulation matrix
     if (const double tempo = lastTempo.load (std::memory_order_relaxed); tempo != mappedTempo || snapshot != mappedValues)
     {
         mappedSettings = params::mapToEngine (snapshot.data(), tempo, getSampleRate());

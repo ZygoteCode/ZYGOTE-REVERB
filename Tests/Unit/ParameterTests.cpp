@@ -1,4 +1,5 @@
 // Parameter model and mapping to the engine (docs/PARAMETERS.md).
+#include "DSP/Engine/ModSources.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ParameterSpecs.h"
 #include "Support/AllocationCounter.h"
@@ -175,4 +176,46 @@ TEST_CASE ("v0.5 pre-delay follows the tempo when synchronised", "[params]")
     REQUIRE (mapToEngine (v.data(), 120.0, 48000.0).preDelayS == Catch::Approx (0.5));
     v[preDelaySync] = 0.0f;
     REQUIRE (mapToEngine (v.data(), 120.0, 48000.0).preDelayS == Catch::Approx (v[preDelay] * 1.0e-3));
+}
+
+TEST_CASE ("v0.5 modulation sources: LFO shapes, beat lock, envelope", "[params][modulation]")
+{
+    ModSources m;
+    m.prepare (48000.0);
+    ModSources::LfoSettings lfo[2];
+    lfo[0].shape = ModSources::Sine;
+    lfo[0].rateHz = 1.0;
+    lfo[1].shape = ModSources::Triangle;
+    lfo[1].rateHz = 2.0;
+    double t = 0.0;
+    for (int b = 0; b < 100; ++b) // 1 s in 480-sample blocks
+    {
+        m.advance (lfo, 0.01, 0.3, 0.0f, 480, 120.0, -1.0);
+        t += 0.01;
+        REQUIRE_THAT (m.lfo (0), WithinAbs (std::sin (2.0 * 3.14159265358979323846 * t), 1.0e-9));
+        const double p2 = std::fmod (0.25 + 2.0 * t, 1.0);
+        REQUIRE_THAT (m.lfo (1), WithinAbs (1.0 - 4.0 * std::abs (p2 - 0.5), 1.0e-9));
+    }
+    // Synchronised to a 1/4 note while the host plays: the phase is the beat position.
+    lfo[0].sync = true;
+    lfo[0].beats = 1.0;
+    m.advance (lfo, 0.01, 0.3, 0.0f, 480, 120.0, 10.25);
+    REQUIRE_THAT (m.lfo (0), WithinAbs (std::sin (2.0 * 3.14159265358979323846 * 0.25), 1.0e-9));
+    // The envelope rises towards 1 at 0 dBFS and falls back.
+    for (int b = 0; b < 100; ++b)
+        m.advance (lfo, 0.01, 0.3, 1.0f, 480, 120.0, -1.0);
+    REQUIRE (m.env() > 0.99);
+    for (int b = 0; b < 300; ++b)
+        m.advance (lfo, 0.01, 0.3, 0.0f, 480, 120.0, -1.0);
+    REQUIRE (m.env() < 0.01);
+    // Targets: continuous controls only, never the matrix's own, stable order.
+    const auto& targets = modulationTargets();
+    REQUIRE (! targets.empty());
+    for (int i : targets)
+    {
+        const auto& s = specs()[(std::size_t) i];
+        REQUIRE ((s.kind == Kind::Float || s.kind == Kind::Int));
+        REQUIRE (s.id.rfind ("lfo", 0) != 0);
+        REQUIRE (! (s.id.size() >= 4 && s.id.rfind ("mod", 0) == 0 && s.id[3] >= '1' && s.id[3] <= '9'));
+    }
 }

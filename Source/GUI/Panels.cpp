@@ -69,6 +69,16 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "gateHold", "How long the gate stays open after the key falls below the threshold." },
         { "gateRelease", "How fast the gate closes after the hold." },
         { "gateKey", "What opens the gate: the input (each hit opens it, the classic sound) or the wet signal itself." },
+        { "lfo1Shape", "Shape of LFO 1. Smooth Random glides to a new random value every cycle; Sample & Hold jumps." },
+        { "lfo2Shape", "Shape of LFO 2. Smooth Random glides to a new random value every cycle; Sample & Hold jumps." },
+        { "lfo1Rate", "Speed of LFO 1 (when not synchronised)." },
+        { "lfo2Rate", "Speed of LFO 2 (when not synchronised)." },
+        { "lfo1Sync", "LFO 1 follows the tempo; while the host plays it is locked to the beat." },
+        { "lfo2Sync", "LFO 2 follows the tempo; while the host plays it is locked to the beat." },
+        { "lfo1Div", "Length of one cycle of LFO 1 when synchronised." },
+        { "lfo2Div", "Length of one cycle of LFO 2 when synchronised." },
+        { "envAttack", "How fast the input envelope rises (it maps -60..0 dBFS of the input to 0..1)." },
+        { "envRelease", "How fast the input envelope falls." },
         { "abMorph", "Moves continuously from the slot you are editing (0 %) to the other A/B slot (100 %): every continuous "
                      "control glides along its own range, choices and switches change half way. Automatable; MIDI can drive it." },
         { "midiFreeze", "MIDI notes freeze the tail. Hold: frozen while any note is down. Toggle: each note switches the freeze. "

@@ -38,6 +38,16 @@ namespace
             case adMode:      return { "Wet EQ", "Decay" };
             case midiFreeze:  return { "Off", "Hold (any note)", "Toggle (any note)" };
             case gateKey:     return { "Input", "Wet" };
+            case lfo1Shape:
+            case lfo2Shape:   return { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Smooth Random", "Sample & Hold" };
+            case lfo1Div:
+            case lfo2Div:     return noteDivisionNames();
+            case mod1Src:
+            case mod2Src:
+            case mod3Src:
+            case mod4Src:
+            case mod5Src:
+            case mod6Src:     return { "Off", "LFO 1", "LFO 2", "Envelope" };
             case midiMorphCc: return { "Off", "CC1 Mod Wheel", "CC2 Breath", "CC4 Foot", "CC11 Expression", "CC64 Sustain" };
             case ppInput:     return { "Left First", "Right First", "Stereo" };
             case choShape:
@@ -178,6 +188,41 @@ const std::vector<std::string>& noteDivisionNames()
     static const std::vector<std::string> v { "1/64", "1/32T", "1/32", "1/16T", "1/32D", "1/16", "1/8T", "1/16D", "1/8", "1/4T",
                                               "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1/1T", "1/2D", "1/1", "2/1" };
     return v;
+}
+
+const std::vector<int>& modulationTargets()
+{
+    static const std::vector<int> targets = [] {
+        std::vector<int> t;
+        const auto& table = specs();
+        for (int i = 0; i < kNumFixed; ++i)
+        {
+            const auto& s = table[(std::size_t) i];
+            const auto& id = s.id;
+            const bool own = id.rfind ("lfo1", 0) == 0 || id.rfind ("lfo2", 0) == 0 || id == "envAttack" || id == "envRelease"
+                             || (id.size() >= 4 && id[0] == 'm' && id[1] == 'o' && id[2] == 'd' && id[3] >= '1' && id[3] <= '9');
+            if (! own && (s.kind == Kind::Float || s.kind == Kind::Int))
+                t.push_back (i);
+        }
+        return t;
+    }();
+    return targets;
+}
+
+int modSourceIndex (int slot) noexcept
+{
+    constexpr int kSources[kModSlots] = { mod1Src, mod2Src, mod3Src, mod4Src, mod5Src, mod6Src };
+    return kSources[std::clamp (slot, 0, kModSlots - 1)];
+}
+int modTargetIndex (int slot) noexcept
+{
+    constexpr int kTargets[kModSlots] = { mod1Dst, mod2Dst, mod3Dst, mod4Dst, mod5Dst, mod6Dst };
+    return kTargets[std::clamp (slot, 0, kModSlots - 1)];
+}
+int modAmountIndex (int slot) noexcept
+{
+    constexpr int kAmounts[kModSlots] = { mod1Amt, mod2Amt, mod3Amt, mod4Amt, mod5Amt, mod6Amt };
+    return kAmounts[std::clamp (slot, 0, kModSlots - 1)];
 }
 
 double noteDivisionBeats (int index) noexcept

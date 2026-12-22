@@ -248,7 +248,36 @@ struct Spec
     X (gateKey,        "gateKey",        "Gate Key",         Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Shape") \
     /* v0.5: the wet bus in mono below a frequency */ \
     X (bassMono,       "bassMono",       "Wet Bass Mono",    Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Output") \
-    X (bassMonoFreq,   "bassMonoFreq",   "Bass Mono Below",  Float,   40.0f, 400.0f,  120.0f, 120.0f, "Hz",  "Output")
+    X (bassMonoFreq,   "bassMonoFreq",   "Bass Mono Below",  Float,   40.0f, 400.0f,  120.0f, 120.0f, "Hz",  "Output") \
+    /* v0.5: modulation matrix - two LFOs, an envelope follower of the input, six slots (source, target, amount) */ \
+    X (lfo1Shape,      "lfo1Shape",      "LFO 1 Shape",      Choice,   0.0f,   6.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (lfo1Rate,       "lfo1Rate",       "LFO 1 Rate",       Float,   0.01f,  20.0f,    0.5f,   1.0f, "Hz",  "Modulation") \
+    X (lfo1Sync,       "lfo1Sync",       "LFO 1 Sync",       Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (lfo1Div,        "lfo1Div",        "LFO 1 Note",       Choice,   0.0f,  18.0f,   14.0f,   0.0f, "",    "Modulation") \
+    X (lfo2Shape,      "lfo2Shape",      "LFO 2 Shape",      Choice,   0.0f,   6.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (lfo2Rate,       "lfo2Rate",       "LFO 2 Rate",       Float,   0.01f,  20.0f,    0.13f,   1.0f, "Hz",  "Modulation") \
+    X (lfo2Sync,       "lfo2Sync",       "LFO 2 Sync",       Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (lfo2Div,        "lfo2Div",        "LFO 2 Note",       Choice,   0.0f,  18.0f,   17.0f,   0.0f, "",    "Modulation") \
+    X (envAttack,      "envAttack",      "Envelope Attack",  Float,    1.0f, 500.0f,   10.0f,  50.0f, "ms",  "Modulation") \
+    X (envRelease,     "envRelease",     "Envelope Release", Float,   10.0f, 5000.0f, 300.0f, 400.0f, "ms",  "Modulation") \
+    X (mod1Src,        "mod1Src",        "Mod 1 Source",     Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (mod1Dst,        "mod1Dst",        "Mod 1 Target",     Int,      0.0f, 1023.0f,   0.0f,   0.0f, "",    "Modulation") \
+    X (mod1Amt,        "mod1Amt",        "Mod 1 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation") \
+    X (mod2Src,        "mod2Src",        "Mod 2 Source",     Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (mod2Dst,        "mod2Dst",        "Mod 2 Target",     Int,      0.0f, 1023.0f,   0.0f,   0.0f, "",    "Modulation") \
+    X (mod2Amt,        "mod2Amt",        "Mod 2 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation") \
+    X (mod3Src,        "mod3Src",        "Mod 3 Source",     Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (mod3Dst,        "mod3Dst",        "Mod 3 Target",     Int,      0.0f, 1023.0f,   0.0f,   0.0f, "",    "Modulation") \
+    X (mod3Amt,        "mod3Amt",        "Mod 3 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation") \
+    X (mod4Src,        "mod4Src",        "Mod 4 Source",     Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (mod4Dst,        "mod4Dst",        "Mod 4 Target",     Int,      0.0f, 1023.0f,   0.0f,   0.0f, "",    "Modulation") \
+    X (mod4Amt,        "mod4Amt",        "Mod 4 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation") \
+    X (mod5Src,        "mod5Src",        "Mod 5 Source",     Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (mod5Dst,        "mod5Dst",        "Mod 5 Target",     Int,      0.0f, 1023.0f,   0.0f,   0.0f, "",    "Modulation") \
+    X (mod5Amt,        "mod5Amt",        "Mod 5 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation") \
+    X (mod6Src,        "mod6Src",        "Mod 6 Source",     Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Modulation") \
+    X (mod6Dst,        "mod6Dst",        "Mod 6 Target",     Int,      0.0f, 1023.0f,   0.0f,   0.0f, "",    "Modulation") \
+    X (mod6Amt,        "mod6Amt",        "Mod 6 Amount",     Float, -100.0f, 100.0f,    0.0f,   0.0f, "%",   "Modulation")
 // clang-format on
 
 enum Index : int
@@ -300,6 +329,16 @@ const std::vector<Spec>& specs();
 
 /** Musical note divisions for tempo sync (labels and lengths in quarter notes). */
 const std::vector<std::string>& noteDivisionNames();
+
+/** v0.5 modulation matrix: the parameters a slot can modulate (indices into specs()), in a fixed
+    order: every continuous or integer parameter of the fixed table except the matrix's own. Later
+    versions only append (new parameters come after the existing ones), so a saved target index
+    keeps its meaning. */
+const std::vector<int>& modulationTargets();
+inline constexpr int kModSlots = 6;
+int modSourceIndex (int slot) noexcept; // parameter index of slot's source / target / amount
+int modTargetIndex (int slot) noexcept;
+int modAmountIndex (int slot) noexcept;
 double noteDivisionBeats (int index) noexcept;
 
 /** Default send matrix of a fresh instance (Classic Serial routing). */

@@ -717,3 +717,36 @@ TEST_CASE ("v0.5 the engine rests on silence once the tail has died away and wak
     }
     REQUIRE (p.getMeters().paused.load() == 0);
 }
+
+TEST_CASE ("v0.5 modulation matrix: a slot moves its target in the engine, the control stays", "[plugin][modulation]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    p.prepareToPlay (48000.0, 480);
+    const auto& targets = zygote::reverb::params::modulationTargets();
+    int wetTarget = -1;
+    for (int t = 0; t < (int) targets.size(); ++t)
+        if (zygote::reverb::params::specs()[(std::size_t) targets[(std::size_t) t]].id == "wet")
+            wetTarget = t;
+    REQUIRE (wetTarget >= 0);
+    setPlain (p, "lfo1Rate", 5.0f);
+    setPlain (p, "mod1Src", 1.0f);
+    setPlain (p, "mod1Dst", (float) wetTarget);
+    setPlain (p, "mod1Amt", 50.0f);
+    bool finite = true;
+    float lo = 1.0f, hi = -1.0f;
+    juce::AudioBuffer<float> buffer (2, 480);
+    juce::MidiBuffer midi;
+    for (int b = 0; b < 40; ++b)
+    {
+        buffer.clear();
+        p.processBlock (buffer, midi);
+        lo = std::min (lo, p.getModulation (0));
+        hi = std::max (hi, p.getModulation (0));
+    }
+    (void) renderBurst (p, 0.2, finite);
+    REQUIRE (finite);
+    REQUIRE (hi > 0.3f);  // the LFO swings the slot through most of +-50 %
+    REQUIRE (lo < -0.3f);
+    REQUIRE (std::abs (getPlain (p, "wet") - (-6.0f)) < 0.01f); // the control itself is untouched
+}

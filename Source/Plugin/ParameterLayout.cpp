@@ -82,8 +82,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                 break;
             }
             case params::Kind::Int:
-                layout.add (std::make_unique<juce::AudioParameterInt> (pid, name, (int) s.min, (int) s.max, (int) s.def));
+            {
+                // v0.5: the targets of the modulation matrix are settings, not automation lanes.
+                const bool target = juce::String (s.id).startsWith ("mod") && juce::String (s.id).endsWith ("Dst");
+                layout.add (std::make_unique<juce::AudioParameterInt> (pid, name, (int) s.min, (int) s.max, (int) s.def,
+                                                                       juce::AudioParameterIntAttributes().withAutomatable (! target)));
                 break;
+            }
         }
     }
     return layout;

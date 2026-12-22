@@ -8,6 +8,7 @@
 #include "GUI/EqDisplay.h"
 #include "GUI/EqPanel.h"
 #include "GUI/Meters.h"
+#include "GUI/ModulationPanel.h"
 #include "GUI/Panels.h"
 #include "GUI/PresetBar.h"
 #include "GUI/ShapePanel.h"

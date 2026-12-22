@@ -64,7 +64,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
     const PanelDef defs[] = { { "REVERB", "Reverb", c::late },      { "SHAPE", "Shape", c::late },      { "EARLY", "Early", c::early },      { "DELAY", "Delay", c::delay },
                               { "PING-PONG", "PingPong", c::pingPong }, { "CHORUS", "Chorus", c::chorus }, { "FLANGER", "Flanger", c::flanger },
                               { "DIFFUSER", "Diffusion", c::diffusion }, { "CONVOLUTION", "Convolution", c::convolution },
-                              { "EQ", "EQ", c::eqCurve }, { "SMART", "Smart", c::accent },
+                              { "EQ", "EQ", c::eqCurve }, { "SMART", "Smart", c::accent }, { "MOD", "Modulation", c::chorus },
                               { "ROUTING", "Routing", c::accent }, { "OUTPUT", "Output", c::input } };
     for (int i = 0; i < (int) std::size (defs); ++i)
     {
@@ -144,6 +144,9 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         }
         else if (juce::String (defs[i].group) == "Shape")
             panel = shapePanel = new ui::ShapePanel (state);
+        else if (juce::String (defs[i].group) == "Modulation")
+            panel = new ui::ModulationPanel (
+                state, [&p] (int slot) { return p.getModulation (slot); }, [&p] (int source) { return p.getModSource (source); });
         else if (juce::String (defs[i].group) == "Smart")
             panel = smartPanel = new ui::SmartPanel (state);
         else if (juce::String (defs[i].group) == "Convolution")

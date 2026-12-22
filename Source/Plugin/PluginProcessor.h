@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "DSP/Engine/ModSources.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
 #include "Plugin/ConvolutionManager.h"
@@ -96,6 +97,10 @@ public:
     void refreshMorphTarget();
     /** Message thread: whether MIDI currently holds the freeze, and the morph MIDI asks for (-1: none). */
     bool isMidiFreezing() const noexcept { return midiFreezeOn.load (std::memory_order_relaxed); }
+    /** v0.5 modulation matrix: what slot `s` adds to its target now (normalised, -1 .. 1), and the
+        current values of the LFOs (-1 .. 1) and of the envelope (0 .. 1). Message thread. */
+    float getModulation (int slot) const noexcept { return modShown[(std::size_t) juce::jlimit (0, params::kModSlots - 1, slot)].load (std::memory_order_relaxed); }
+    float getModSource (int source) const noexcept { return sourceShown[(std::size_t) juce::jlimit (0, 2, source)].load (std::memory_order_relaxed); }
     /** v0.5: size of the editor relative to its base size (kept with the session). */
     float getUiScale() const noexcept { return uiScale.load (std::memory_order_relaxed); }
     void setUiScale (float s) noexcept { uiScale.store (s, std::memory_order_relaxed); }
@@ -117,6 +122,7 @@ private:
     void handleMidi (const juce::MidiBuffer& midi) noexcept;
     bool restOnSilence (juce::AudioBuffer<float>& buffer, float loudestInput) noexcept;
     void applyMorph (std::array<float, kMaxParameters>& values) noexcept;
+    void applyModulation (std::array<float, kMaxParameters>& values, int samples, float inputPeak) noexcept;
 
     juce::AudioProcessorValueTreeState state;
     ParameterReader reader;
@@ -156,6 +162,11 @@ private:
     float midiMorphValue = -1.0f;                    // 0 .. 1 once a CC arrived
     std::atomic<bool> midiFreezeOn { false };
     std::atomic<float> uiScale { 1.0f };
+    // v0.5 modulation matrix
+    ModSources modSources;
+    double hostPpq = -1.0; // beat position while the host plays (-1: unknown or stopped)
+    std::array<std::atomic<float>, params::kModSlots> modShown {};
+    std::array<std::atomic<float>, 3> sourceShown {};
     // v0.5 pause on silence: samples of silent input and of silent output so far, and the tail time
     // after which the engine may rest (from the settings mapped last).
     double silentInput = 0.0, silentOutput = 0.0, restAfterS = 1.0e9;
