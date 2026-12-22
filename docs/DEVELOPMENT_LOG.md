@@ -224,3 +224,10 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
 - **Decisioni del titolare (22/12/2026):** pubblicare con *Adaptive Decay* e *Physical Plate* nonostante le segnalazioni
   brevettuali ([RESEARCH.md](RESEARCH.md), addendum v0.5), come già per il decay EQ nella v0.3; nessun nome né numero di altri
   prodotti nei documenti pubblici; per ora nessuna misura di CPU.
+- **Prova dei test nuovi:** fatti girare anche sul codice di prima delle correzioni; tutti quelli del motore che vi si compilano
+  falliscono lì.
+- **Test:** 235 voci CTest (185 della libreria DSP, 45 del plug-in, 5 dei binari costruiti nei loro host), tutte superate; libreria
+  DSP pulita sotto AddressSanitizer; 281 preset della v0.4.0 identici al bit con *Classic 0.4*; 1488 salti di un controllo a suono in
+  corso.
+- **Release:** v0.5.0 pubblicata come release normale con VST3, CLAP, LV2, standalone, manuale PDF e SHA256SUMS.
+- **Non fatto:** test d'ascolto, prova nelle DAW, pluginval, misure di CPU.

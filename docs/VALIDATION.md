@@ -129,7 +129,8 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
 ## 5. Test automatici
 
 **Stato alla release v0.5.0:** 235 voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti,
-ciascuno in un host del suo formato. Rispetto alla v0.4 si aggiungono:
+ciascuno in un host del suo formato. I 185 casi della libreria DSP sono eseguiti anche sotto AddressSanitizer, senza errori di
+memoria. Rispetto alla v0.4 si aggiungono:
 
 - **identità**: i 281 preset della v0.4.0 resi dal programma di allora e con *Classic 0.4*, campioni confrontati (script di
   sviluppo, 281 su 281);
