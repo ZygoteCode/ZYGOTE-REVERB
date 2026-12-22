@@ -228,6 +228,12 @@ private:
     GraphicEq toneEq;             // v0.5 tonal correction of the late network (LateSettings::toneCorrection)
     bool toneActive = false;
     void updateToneCorrection (bool wanted) noexcept;
+    // v0.5 Adaptive Decay: the smart damping's cut becomes a shorter decay of its band in the network.
+    double adaptiveApplied = 1.0, adaptiveSmoothed = 1.0, adaptiveHz = 2500.0, adaptiveQ = 1.0;
+    int adaptiveCountdown = 0;
+    bool adaptiveDirty = false;
+    [[nodiscard]] DecaySpec withAdaptive (const DecaySpec& d) const noexcept;
+    void updateAdaptiveDecay (int samples) noexcept;
     SmartProcessor smart;
     DelayLine<float> preEarly[2], preLate[2];
     OnePoleSmoother preEarlySamples, preLateSamples;

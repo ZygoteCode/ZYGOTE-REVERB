@@ -53,6 +53,9 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "adSensitivity", "How far above balance the band must be before the damping acts (higher = acts sooner)." },
         { "adAttack", "Time the adaptive damping takes to cut." },
         { "adRelease", "Time the adaptive damping takes to let go." },
+        { "adMode", "Wet EQ: a dynamic cut of the band on the wet (outside the tail). Decay: the same detection shortens the "
+                    "decay of that band inside the late network (Adaptive Decay), so the ringing stops sooner instead of only "
+                    "sounding quieter. It can only shorten, slowly (150 ms), and never makes the tail unstable." },
         { "freeze", "Holds the current tail indefinitely and mutes new input into the tail." },
         { "earlyShape", "Proportions of the virtual room of the early reflections." },
         { "earlyDistance", "Source distance from the listener inside the room." },

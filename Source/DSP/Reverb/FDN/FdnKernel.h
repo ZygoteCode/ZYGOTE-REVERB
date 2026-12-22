@@ -8,7 +8,7 @@ namespace zygote::reverb
 struct FdnBlock
 {
     static constexpr int kMaxLines = 32;
-    static constexpr int kMaxStages = 12; // ten octave bells and two parametric decay bands
+    static constexpr int kMaxStages = 13; // ten octave bells, two parametric decay bands, the adaptive one (v0.5)
     static constexpr int kSamples = 16;   // internal block: shorter than every delay line
     static constexpr int kTaps = 12;      // polyphase interpolator length
     static constexpr int kPhases = 128;   // rows of the interpolator table (plus one)

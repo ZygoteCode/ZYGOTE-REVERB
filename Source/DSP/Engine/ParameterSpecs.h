@@ -227,7 +227,13 @@ struct Spec
     /* v0.5: fractional reads of the delay and ping-pong lines */ \
     X (dlyInterp,      "dlyInterp",      "Delay Interpolation", Choice, 0.0f,  1.0f,    0.0f,   0.0f, "",    "Delay") \
     /* v0.5: Jot's tonal correction of the tail (energy flat over frequency) */ \
-    X (toneCorrection, "toneCorrection", "Tone Correction",  Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb")
+    X (toneCorrection, "toneCorrection", "Tone Correction",  Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb") \
+    /* v0.5: parametric decay bands as a change of decay rate (dB/s) instead of a multiplier */ \
+    X (decBandUnit,    "decBandUnit",    "Decay Band Unit",  Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "DecayEq") \
+    X (decB1Rate,      "decB1Rate",      "Decay Band 1 Rate",Float,  -60.0f, 240.0f,    0.0f,   0.0f, "dB/s", "DecayEq") \
+    X (decB2Rate,      "decB2Rate",      "Decay Band 2 Rate",Float,  -60.0f, 240.0f,    0.0f,   0.0f, "dB/s", "DecayEq") \
+    /* v0.5: Adaptive Decay (the damping shortens the decay of its band inside the network) */ \
+    X (adMode,         "adMode",         "Damping Mode",     Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Smart")
 // clang-format on
 
 enum Index : int

@@ -328,3 +328,57 @@ TEST_CASE ("Engine with every intelligent control and EQ active does not allocat
     }
     REQUIRE (counter.allocations() == 0);
 }
+
+TEST_CASE ("v0.5 Adaptive Decay shortens the ringing band inside the tail, leaves the rest and stays stable", "[smart][adaptive]")
+{
+    // A 2.5 kHz tone with some noise rings into a 2.5 s tail; the damping watches 2.5 kHz.
+    Stereo in = noise (6.0, 1.5, 0.05, 9u);
+    for (std::size_t i = 0; i < (std::size_t) (1.5 * kFs); ++i)
+    {
+        const float s = (float) (0.3 * std::sin (kTwoPi * 2500.0 * (double) i / kFs));
+        in.l[i] += s;
+        in.r[i] += s;
+    }
+    auto bandLevelDb = [] (const std::vector<float>& x, double hz, double from, double to) {
+        // Goertzel-style projection on a 0.1 s grid: energy at hz relative to the total.
+        double e = 0.0;
+        for (double t = from; t + 0.1 <= to; t += 0.1)
+        {
+            double c = 0.0, s = 0.0;
+            for (auto i = (std::size_t) (t * kFs); i < (std::size_t) ((t + 0.1) * kFs); ++i)
+            {
+                c += x[i] * std::cos (kTwoPi * hz * (double) i / kFs);
+                s += x[i] * std::sin (kTwoPi * hz * (double) i / kFs);
+            }
+            e += c * c + s * s;
+        }
+        return 10.0 * std::log10 (e + 1.0e-30);
+    };
+    auto run = [&] (bool damping, bool inLoop, double& tone, double& other, double& peak) {
+        auto s = wetOnly();
+        s.late.decay.t60Low = s.late.decay.t60Mid = s.late.decay.t60High = 2.5;
+        if (damping)
+        {
+            s.smart.dampDepthDb = 12.0;
+            s.smart.dampHz = 2500.0;
+            s.smart.dampQ = 2.0;
+            s.smart.dampSensitivity = 1.0;
+            s.smart.dampInLoop = inLoop;
+        }
+        auto owner = std::make_unique<ZusteEngine>();
+        const auto out = render (s, in, nullptr, owner.get());
+        tone = bandLevelDb (out.l, 2500.0, 2.0, 3.5);  // the tone's tail after the input stopped
+        other = bandLevelDb (out.l, 700.0, 2.0, 3.5);  // elsewhere
+        peak = 0.0;
+        for (float v : out.l)
+            peak = std::max (peak, (double) std::abs (v));
+        REQUIRE (std::isfinite (peak));
+    };
+    double t0, o0, p0, t1, o1, p1;
+    run (false, false, t0, o0, p0);
+    run (true, true, t1, o1, p1);
+    INFO ("tone tail " << t0 << " -> " << t1 << " dB, elsewhere " << o0 << " -> " << o1 << " dB, peak " << p0 << " -> " << p1);
+    REQUIRE (t1 < t0 - 3.0);                  // the ringing band dies sooner
+    REQUIRE_THAT (o1 - o0, Catch::Matchers::WithinAbs (0.0, 1.5)); // the rest of the tail is left alone
+    REQUIRE (p1 <= p0 * 1.05);                 // never louder
+}

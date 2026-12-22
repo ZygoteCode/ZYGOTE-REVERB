@@ -124,6 +124,18 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
         e.late.decay.graphicScale[(std::size_t) k] = v[decEq01 + k];
     e.late.decay.bands[0] = { on (v, decB1On), (double) v[decB1Freq], (double) v[decB1Q], (double) v[decB1Scale] };
     e.late.decay.bands[1] = { on (v, decB2On), (double) v[decB2Freq], (double) v[decB2Q], (double) v[decB2Scale] };
+    if (choice (v, decBandUnit) == 1)
+    {
+        // v0.5 decay rate: the band adds `rate` dB/s to the decay at its centre (60 / T60 dB/s), so a
+        // change of Decay keeps its absolute effect; lengthening stops at 1 dB/s (T60 60 s).
+        const float rates[2] = { v[decB1Rate], v[decB2Rate] };
+        for (int b = 0; b < 2; ++b)
+        {
+            auto& band = e.late.decay.bands[(std::size_t) b];
+            const double base = 60.0 / e.late.decay.baseTime (std::clamp (band.freqHz, 20.0, 20000.0));
+            band.scale = std::clamp (base / std::max (base + (double) rates[b], 1.0), 0.05, 20.0);
+        }
+    }
     e.early = model.early;
     e.lateOffsetS = model.lateOffsetS;
     e.earlyLevelDb = v[earlyLevel] + model.earlyOffsetDb;
@@ -269,6 +281,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     sm.dampSensitivity = pct (v, adSensitivity);
     sm.dampAttackS = v[adAttack] * 1.0e-3;
     sm.dampReleaseS = v[adRelease] * 1.0e-3;
+    sm.dampInLoop = choice (v, adMode) == 1;
     sm.freezeModulation = on (v, freezeMod);
     return e;
 }

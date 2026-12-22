@@ -249,7 +249,7 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
             for (int k = 0; k < G; ++k)
                 bell (decayDesigner.warped (k), decayDesigner.quality (k), gains[k]);
         }
-        for (const auto& b : decay.bands)
+        for (const auto& b : { decay.bands[0], decay.bands[1], decay.adaptive })
         {
             if (! b.on || b.scale == 1.0)
                 continue;

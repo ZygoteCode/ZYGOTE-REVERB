@@ -33,6 +33,7 @@ struct SmartSettings
     // Adaptive spectral damping: self-keyed dynamic cut of the wet at one region.
     double dampDepthDb = 0.0, dampHz = 2500.0, dampQ = 1.0, dampSensitivity = 0.5;
     double dampAttackS = 0.020, dampReleaseS = 0.300;
+    bool dampInLoop = false;       // v0.5 Adaptive Decay: the band's decay is shortened inside the late network instead of cutting the wet
 
     bool freezeModulation = false; // LFOs stop while the late tail is frozen
 
@@ -81,6 +82,9 @@ public:
 
     /** Largest reductions since the last call (audio thread, once per block). */
     Activity takeActivity() noexcept;
+    /** v0.5 Adaptive Decay: the cut the damping asks for (dB), to be turned into a shorter decay
+        of its band inside the late network (0 when the damping works on the wet). */
+    [[nodiscard]] double adaptiveDecayDb() const noexcept { return settings.dampInLoop ? damp.gr : 0.0; }
 
 private:
     struct DynamicBand
@@ -90,6 +94,7 @@ private:
         double bandPower = 0.0, totalPower = 0.0, gr = 0.0, appliedGr = -1.0;
         double referenceDb = -8.5, minimumShare = 0.0, aAttack = 0.0, aRelease = 0.0, aPower = 0.0;
         double freqNow = 0.0, qNow = 0.0; // the cut glides to a new frequency or Q (v0.5, no step)
+        double wetWeight = 1.0;           // v0.5: share of the cut applied to the wet (0 in Adaptive Decay mode, glides)
         int counter = 0;
     };
     void configureBand (DynamicBand& b, double freqHz, double q, double attackS, double releaseS) noexcept;

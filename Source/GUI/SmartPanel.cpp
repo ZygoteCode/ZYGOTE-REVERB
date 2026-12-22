@@ -19,8 +19,8 @@ SmartPanel::SmartPanel (juce::AudioProcessorValueTreeState& s) : state (s)
                 { "tgAmount", "tgSensitivity", "tgRecovery" }, { "GUARD" }, 2);
     addSection ("VOCAL CLARITY", "Keyed by the signal it processes, no fixed curve.", colours::chorus,
                 { "clrDeEss", "clrDeEssFreq", "clrMud", "clrMudFreq" }, { "DE-ESS", "LOW-MID" }, 2);
-    addSection ("ADAPTIVE DAMPING", "Cuts one band of the wet while it rings above balance.", colours::convolution,
-                { "adDepth", "adFreq", "adQ", "adSensitivity", "adAttack", "adRelease" }, { "DAMPING" }, 3);
+    addSection ("ADAPTIVE DAMPING", "One band while it rings above balance: a cut of the wet, or a shorter decay inside the tail.",
+                colours::convolution, { "adDepth", "adFreq", "adQ", "adSensitivity", "adAttack", "adRelease", "adMode" }, { "DAMPING" }, 4);
 }
 
 void SmartPanel::addSection (const juce::String& title, const juce::String& note, juce::Colour colour, const juce::StringArray& ids,

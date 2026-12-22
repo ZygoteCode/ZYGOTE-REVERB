@@ -33,6 +33,8 @@ namespace
             case slopes:      return { "Single", "Double", "Triple" };
             case erMicPattern: return { "Omni", "Wide Cardioid", "Cardioid", "Supercardioid", "Hypercardioid", "Figure-8" };
             case dlyInterp:   return { "Hermite", "Lagrange" };
+            case decBandUnit: return { "Multiplier", "Decay Rate" };
+            case adMode:      return { "Wet EQ", "Decay" };
             case ppInput:     return { "Left First", "Right First", "Stereo" };
             case choShape:
             case flaShape:    return lfoShapes();

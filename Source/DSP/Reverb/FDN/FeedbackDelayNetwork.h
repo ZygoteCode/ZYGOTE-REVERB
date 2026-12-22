@@ -9,7 +9,9 @@
 #include "DSP/Reverb/FDN/FeedbackMatrix.h"
 #include "DSP/Reverb/FDN/PitchVoice.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace zygote::reverb
@@ -41,8 +43,38 @@ struct DecaySpec
     double highCrossoverHz = 4000.0;
     std::array<double, kGraphicBands> graphicScale { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 };
     std::array<Band, kParametricBands> bands {};
+    Band adaptive {};   // v0.5 Adaptive Decay: set by the engine from the smart damping, only shortens (scale <= 1)
 
     [[nodiscard]] bool operator== (const DecaySpec&) const = default;
+
+    /** v0.5: decay time this spec asks for at f, without the parametric bands: the three-band
+        shelves as decay rates with first-order transitions, times the graphic octave factor
+        (log-interpolated between centres). The design reaches it within a few %. */
+    [[nodiscard]] double baseTime (double f) const noexcept
+    {
+        const double rl = 1.0 / std::max (t60Low, 0.01), rm = 1.0 / std::max (t60Mid, 0.01), rh = 1.0 / std::max (t60High, 0.01);
+        const double xl = f / std::max (lowCrossoverHz, 1.0), xh = f / std::max (highCrossoverHz, 1.0);
+        double rate = rm + (rl - rm) / (1.0 + xl * xl) + (rh - rm) * xh * xh / (1.0 + xh * xh);
+        const double place = std::clamp (std::log2 (std::max (f, 1.0) / kGraphicCentres[0]), 0.0, (double) kGraphicBands - 1.0);
+        const int k = std::min (kGraphicBands - 2, (int) place);
+        const double r = place - k;
+        rate /= std::exp ((1.0 - r) * std::log (std::clamp (graphicScale[(std::size_t) k], 0.05, 20.0))
+                          + r * std::log (std::clamp (graphicScale[(std::size_t) k + 1], 0.05, 20.0)));
+        return 1.0 / std::max (rate, 1.0e-3);
+    }
+    /** baseTime with the parametric bands (bell weights in the decay-rate domain, as designed). */
+    [[nodiscard]] double time (double f) const noexcept
+    {
+        double rate = 1.0 / baseTime (f);
+        for (const auto& b : { bands[0], bands[1], adaptive })
+            if (b.on && b.scale != 1.0)
+            {
+                const double c = std::max (b.freqHz, 1.0), y = (f / c - c / std::max (f, 1.0)) * std::clamp (b.q, 0.2, 20.0);
+                rate *= 1.0 + (1.0 / std::clamp (b.scale, 0.05, 20.0) - 1.0) / (1.0 + y * y);
+            }
+        return 1.0 / std::max (rate, 1.0e-3);
+    }
+
     [[nodiscard]] bool hasDecayEq() const noexcept
     {
         for (double s : graphicScale)
@@ -51,7 +83,7 @@ struct DecaySpec
         for (const auto& b : bands)
             if (b.on && b.scale != 1.0)
                 return true;
-        return false;
+        return adaptive.on && adaptive.scale != 1.0;
     }
     /** ISO octave centres of the graphic decay bands. */
     static constexpr double kGraphicCentres[kGraphicBands] = { 31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0 };

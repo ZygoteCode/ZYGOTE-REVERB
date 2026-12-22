@@ -66,6 +66,7 @@ void SmartProcessor::reset() noexcept
         b->appliedGr = -1.0;
         b->freqNow = b->qNow = 0.0;
         b->counter = 0;
+        b->wetWeight = (b == &damp && settings.dampInLoop) ? 0.0 : 1.0;
     }
     activity = {};
 }
@@ -245,9 +246,20 @@ void SmartProcessor::processWet (double& l, double& r) noexcept
                 moved = true;
             }
         }
+        if (b.counter == 0)
+        {
+            // v0.5: in Adaptive Decay mode the damping leaves the wet alone (the cut fades out in 50 ms).
+            const double wanted = (&b == &damp && settings.dampInLoop) ? 0.0 : 1.0;
+            if (b.wetWeight != wanted)
+            {
+                const double step = kControlInterval / (0.050 * fs);
+                b.wetWeight = wanted > b.wetWeight ? std::min (wanted, b.wetWeight + step) : std::max (wanted, b.wetWeight - step);
+                moved = true;
+            }
+        }
         if (b.appliedGr != previousApplied || (moved && b.appliedGr > 0.0))
-            b.cutCoeffs = svfBell (b.freqNow, b.qNow, -b.appliedGr, fs);
-        if (b.appliedGr > 0.0)
+            b.cutCoeffs = svfBell (b.freqNow, b.qNow, -b.appliedGr * b.wetWeight, fs);
+        if (b.appliedGr > 0.0 && b.wetWeight > 0.0)
         {
             l = b.cut[0].process (b.cutCoeffs, l);
             r = b.cut[1].process (b.cutCoeffs, r);

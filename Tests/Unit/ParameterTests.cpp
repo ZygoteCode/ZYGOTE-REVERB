@@ -3,6 +3,7 @@
 #include "DSP/Engine/ParameterSpecs.h"
 #include "Support/AllocationCounter.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -137,4 +138,29 @@ TEST_CASE ("Mapping is allocation-free", "[params][realtime]")
     for (int i = 0; i < 100; ++i)
         (void) mapToEngine (v.data(), 90.0 + i, 48000.0);
     REQUIRE (counter.allocations() == 0);
+}
+
+TEST_CASE ("v0.5 decay bands in dB/s: the band adds its rate to the decay at its centre", "[params][decayeq]")
+{
+    using namespace zygote::reverb::params;
+    auto v = defaultValues();
+    v[decB1On] = 1.0f;
+    v[decB1Freq] = 1000.0f;
+    v[decB1Scale] = 3.0f;
+    v[decB1Rate] = 24.0f;
+    // Multiplier (default): the scale as set, the rate ignored.
+    REQUIRE (mapToEngine (v.data(), 120.0, 48000.0).late.decay.bands[0].scale == Catch::Approx (3.0));
+    v[decBandUnit] = 1.0f;
+    const auto e = mapToEngine (v.data(), 120.0, 48000.0);
+    const double base = 60.0 / e.late.decay.baseTime (1000.0);
+    REQUIRE (e.late.decay.bands[0].scale == Catch::Approx (base / (base + 24.0)));
+    // The same rate with a longer Decay: the absolute change stays.
+    v[decay] = 2.0f * v[decay];
+    const auto longer = mapToEngine (v.data(), 120.0, 48000.0);
+    const double base2 = 60.0 / longer.late.decay.baseTime (1000.0);
+    REQUIRE (60.0 / (longer.late.decay.time (1000.0)) == Catch::Approx (base2 + 24.0).epsilon (1.0e-6));
+    // Lengthening stops at 1 dB/s.
+    v[decB1Rate] = -60.0f;
+    const auto slow = mapToEngine (v.data(), 120.0, 48000.0);
+    REQUIRE (60.0 / slow.late.decay.time (1000.0) >= 1.0 - 1.0e-9);
 }

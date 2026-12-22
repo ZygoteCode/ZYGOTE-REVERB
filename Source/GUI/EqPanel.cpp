@@ -238,24 +238,44 @@ namespace
                 t->setTooltip ("Parametric decay band: changes the decay time around one frequency.");
                 addAndMakeVisible (t);
                 buttonAttachments.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (state, base + "On", *t));
-                const char* fields[] = { "Freq", "Q", "Scale" };
+                const char* fields[] = { "Freq", "Q", "Scale", "Rate" };
                 const char* tips[] = { "Centre frequency of the decay band.", "Width of the decay band.",
-                                       "Decay time multiplier at the centre of the band (x1 = unchanged)." };
-                for (int f = 0; f < 3; ++f)
+                                       "Decay time multiplier at the centre of the band (x1 = unchanged).",
+                                       "Change of the decay rate at the centre of the band, in dB per second (0 = unchanged, "
+                                       "positive = dies faster). Keeps its effect when Decay changes." };
+                for (int f = 0; f < 4; ++f)
                 {
                     auto* sl = bandSliders.add (new juce::Slider());
                     styleBar (*sl, colour, tips[f]);
-                    addAndMakeVisible (sl);
+                    addChildComponent (sl);
                     attachments.add (new juce::AudioProcessorValueTreeState::SliderAttachment (state, base + fields[f], *sl));
                 }
             }
+            // v0.5: the bands as a multiplier or as a change of decay rate (dB/s).
+            if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (state.getParameter ("decBandUnit")))
+                unitBox.addItemList (p->choices, 1);
+            unitBox.setTooltip ("Multiplier: each band multiplies the decay time at its centre. Decay Rate: each band adds "
+                                "dB per second to the decay rate, the same whatever the decay set in the Reverb panel.");
+            addAndMakeVisible (unitBox);
+            unitAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, "decBandUnit", unitBox);
+            refresh();
         }
 
         void refresh() override
         {
+            const bool rate = unitBox.getSelectedItemIndex() == 1;
             for (int b = 0; b < bandOn.size(); ++b)
-                for (int f = 0; f < 3; ++f)
-                    bandSliders[b * 3 + f]->setAlpha (bandOn[b]->getToggleState() ? 1.0f : 0.5f);
+                for (int f = 0; f < 4; ++f)
+                {
+                    auto* sl = bandSliders[b * 4 + f];
+                    sl->setAlpha (bandOn[b]->getToggleState() ? 1.0f : 0.5f);
+                    sl->setVisible (f < 2 || (f == 2) != rate);
+                }
+            if (lastRate != (int) rate)
+            {
+                lastRate = (int) rate;
+                repaint();
+            }
         }
 
         void paint (juce::Graphics& g) override
@@ -265,7 +285,9 @@ namespace
                              "Decay time against frequency inside the late network (T60 multiplier): not an output EQ.");
             g.setColour (colours::textMuted);
             g.setFont (font (10.0f, true));
-            g.drawText ("PARAMETRIC DECAY BANDS:  FREQUENCY  /  Q  /  DECAY MULTIPLIER", bandArea.withHeight (14), juce::Justification::centredLeft);
+            g.drawText (unitBox.getSelectedItemIndex() == 1 ? "DECAY BANDS:  FREQUENCY  /  Q  /  RATE (dB/s)"
+                                                             : "DECAY BANDS:  FREQUENCY  /  Q  /  MULTIPLIER",
+                        bandArea.withHeight (14).withTrimmedRight (130), juce::Justification::centredLeft);
         }
 
         void resized() override
@@ -273,14 +295,18 @@ namespace
             auto r = getLocalBounds().reduced (10, 6);
             r.removeFromTop (24);
             bandArea = r.removeFromRight (juce::jmin (420, r.getWidth() / 2));
+            unitBox.setBounds (bandArea.getRight() - 126, bandArea.getY() - 3, 126, 18);
             auto bands = bandArea.withTrimmedTop (20);
             for (int b = 0; b < bandOn.size(); ++b)
             {
                 auto row = bands.removeFromTop (30);
                 bandOn[b]->setBounds (row.removeFromLeft (80).reduced (2));
                 const int w = row.getWidth() / 3;
-                for (int f = 0; f < 3; ++f)
-                    bandSliders[b * 3 + f]->setBounds (row.removeFromLeft (w).reduced (3, 3));
+                for (int f = 0; f < 2; ++f)
+                    bandSliders[b * 4 + f]->setBounds (row.removeFromLeft (w).reduced (3, 3));
+                const auto last = row.removeFromLeft (w).reduced (3, 3);
+                bandSliders[b * 4 + 2]->setBounds (last); // multiplier and rate share the place
+                bandSliders[b * 4 + 3]->setBounds (last);
                 bands.removeFromTop (6);
             }
             r.removeFromRight (16);
@@ -301,6 +327,9 @@ namespace
         juce::OwnedArray<juce::ToggleButton> bandOn;
         juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> attachments;
         juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAttachments;
+        juce::ComboBox unitBox;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> unitAttachment;
+        int lastRate = -1;
         juce::Rectangle<int> bandArea;
     };
 
@@ -678,6 +707,12 @@ namespace
             setParameter (base + "Freq", (float) r.freqHz);
             setParameter (base + "Q", (float) q);
             setParameter (base + "Scale", (float) scale);
+            if (const auto* unit = state.getRawParameterValue ("decBandUnit"); unit != nullptr && unit->load() >= 0.5f)
+            {
+                // Decay Rate bands: the same shortening as a change of decay rate at that frequency.
+                const double rate = 60.0 / std::max (r.neighbourT60s, 1.0e-3) - 60.0 / std::max (r.t60s, 1.0e-3);
+                setParameter (base + "Rate", (float) std::clamp (rate, 0.0, 240.0));
+            }
             setParameter (base + "On", 1.0f);
             action = "Decay band " + juce::String (band + 1) + ": decay x" + juce::String (scale, 2) + " at " + hz (r.freqHz) + ", Q "
                      + juce::String (q, 1) + ".";

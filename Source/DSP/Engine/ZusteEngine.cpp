@@ -219,7 +219,7 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
     if (force || s.motion != c.motion || s.modRateHz != c.modRateHz)
         fdn.setMotion (s.motion, s.modRateHz);
     if (structure || layout || s.decay != c.decay || (s.modDepthMs > 0.0) != (c.modDepthMs > 0.0))
-        fdn.setDecay (s.decay);
+        fdn.setDecay (withAdaptive (s.decay));
     fdn.setShimmer (s.shimmer);
     fdn.setFreezeMode (s.freezeMode);
     fdn.setMatrixType (s.matrix);
@@ -230,30 +230,40 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
             setup::configureDiffuser (lateDiffuser[ch], ch, s.diffusionStages, s.diffusionSizeMs, s.diffusion, fs);
 }
 
-namespace
+DecaySpec ZusteEngine::withAdaptive (const DecaySpec& d) const noexcept
 {
-    /** Decay time the spec asks for at f (the design reaches it within a few %): the three-band
-        shelves as decay rates with first-order transitions, times the graphic octave factor
-        (log-interpolated) and the parametric bands (bell weights in the rate domain). */
-    double targetDecay (const DecaySpec& d, double f) noexcept
+    DecaySpec out = d;
+    out.adaptive = { adaptiveApplied < 1.0, adaptiveHz, adaptiveQ, adaptiveApplied };
+    return out;
+}
+
+void ZusteEngine::updateAdaptiveDecay (int samples) noexcept
+{
+    // The cut the damping asks for (dB) becomes a decay multiplier of its band, m = 10^(-cut/20),
+    // at least 0.2 and never above 1: the network only loses more. (A sustained band's energy
+    // follows T60, so m adds about cut/2 dB of reduction and the band also stops ringing sooner.)
+    // Smoothed over 150 ms in the log domain and redesigned at most every 50 ms when it has moved by
+    // 3 %: slow enough that the loop stays contractive at every instant without pumping.
+    const bool inLoop = current.smart.dampInLoop && current.smart.dampDepthDb > 0.0;
+    if (! inLoop && adaptiveApplied == 1.0 && adaptiveSmoothed == 1.0)
+        return;
+    const double cut = inLoop ? smart.adaptiveDecayDb() : 0.0;
+    const double target = std::clamp (std::pow (10.0, -cut / 20.0), 0.2, 1.0);
+    const double a = std::exp (-samples / (0.150 * fs));
+    adaptiveSmoothed = std::exp (std::log (target) + a * (std::log (adaptiveSmoothed) - std::log (target)));
+    if (std::abs (std::log (adaptiveSmoothed)) < 0.005)
+        adaptiveSmoothed = target == 1.0 ? 1.0 : adaptiveSmoothed;
+    adaptiveCountdown -= samples;
+    if (adaptiveCountdown > 0 && ! adaptiveDirty)
+        return;
+    if (adaptiveDirty || std::abs (std::log (adaptiveSmoothed / adaptiveApplied)) > 0.03 || (adaptiveSmoothed == 1.0 && adaptiveApplied != 1.0))
     {
-        const double rl = 1.0 / std::max (d.t60Low, 0.01), rm = 1.0 / std::max (d.t60Mid, 0.01), rh = 1.0 / std::max (d.t60High, 0.01);
-        const double xl = f / std::max (d.lowCrossoverHz, 1.0), xh = f / std::max (d.highCrossoverHz, 1.0);
-        double rate = rm + (rl - rm) / (1.0 + xl * xl) + (rh - rm) * xh * xh / (1.0 + xh * xh);
-        const double place = std::clamp (std::log2 (f / DecaySpec::kGraphicCentres[0]), 0.0, (double) DecaySpec::kGraphicBands - 1.0);
-        const int k = std::min (DecaySpec::kGraphicBands - 2, (int) place);
-        const double r = place - k;
-        rate /= std::exp ((1.0 - r) * std::log (std::clamp (d.graphicScale[(std::size_t) k], 0.05, 20.0))
-                          + r * std::log (std::clamp (d.graphicScale[(std::size_t) k + 1], 0.05, 20.0)));
-        for (const auto& b : d.bands)
-            if (b.on && b.scale != 1.0)
-            {
-                const double y = (f / std::max (b.freqHz, 1.0) - std::max (b.freqHz, 1.0) / f) * std::clamp (b.q, 0.2, 20.0);
-                rate *= 1.0 + (1.0 / std::clamp (b.scale, 0.05, 20.0) - 1.0) / (1.0 + y * y);
-            }
-        return 1.0 / std::max (rate, 1.0e-3);
+        adaptiveApplied = adaptiveSmoothed;
+        adaptiveDirty = false;
+        fdn.setDecay (withAdaptive (current.late.decay));
+        adaptiveCountdown = (int) (0.050 * fs);
     }
-} // namespace
+}
 
 void ZusteEngine::updateToneCorrection (bool wanted) noexcept
 {
@@ -266,11 +276,11 @@ void ZusteEngine::updateToneCorrection (bool wanted) noexcept
     if (wanted)
     {
         const auto& d = current.late.decay;
-        const double reference = targetDecay (d, 1000.0);
+        const double reference = d.time (1000.0);
         for (int k = 0; k < DecaySpec::kGraphicBands; ++k)
         {
             const double f = std::min (DecaySpec::kGraphicCentres[k], 0.45 * fs);
-            const double db = 10.0 * std::log10 (reference / targetDecay (d, f));
+            const double db = 10.0 * std::log10 (reference / d.time (f));
             g.sliders[(std::size_t) (3 * k + 2)] = std::clamp (db, -12.0, 12.0) / g.rangeDb;
         }
     }
@@ -329,6 +339,12 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
         return;
     }
     const bool force = firstSettings;
+    if (s.smart.dampHz != adaptiveHz || s.smart.dampQ != adaptiveQ)
+    {
+        adaptiveHz = std::clamp (s.smart.dampHz, 60.0, 0.45 * fs);
+        adaptiveQ = std::clamp (s.smart.dampQ, 0.3, 8.0);
+        adaptiveDirty = adaptiveApplied < 1.0; // the band moves with the damping controls
+    }
     const bool toneChanged = force || s.late.toneCorrection != current.late.toneCorrection
                              || (s.late.toneCorrection && ! (s.late.decay == current.late.decay));
     applyLate (s.late, force);
@@ -757,6 +773,7 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
     t.deEssDb = act.deEssDb;
     t.lowMidDb = act.lowMidDb;
     t.dampingDb = act.dampDb;
+    updateAdaptiveDecay (numSamples); // v0.5 Adaptive Decay (idle unless the damping works in the loop)
 }
 
 } // namespace zygote::reverb
