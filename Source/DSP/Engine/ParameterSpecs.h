@@ -217,7 +217,11 @@ struct Spec
     X (sprEcho,        "sprEcho",        "Spring Echo Time", Float,   15.0f,  90.0f,   42.0f,   0.0f, "ms",  "Convolution") \
     X (sprTone,        "sprTone",        "Spring Transition",Float, 1500.0f, 6000.0f, 4200.0f, 3500.0f, "Hz", "Convolution") \
     X (sprCount,       "sprCount",       "Springs",          Int,      1.0f,   3.0f,    3.0f,   0.0f, "",    "Convolution") \
-    X (sprWash,        "sprWash",        "Spring Wash",      Float,    0.0f, 100.0f,   50.0f,   0.0f, "%",   "Convolution")
+    X (sprWash,        "sprWash",        "Spring Wash",      Float,    0.0f, 100.0f,   50.0f,   0.0f, "%",   "Convolution") \
+    /* v0.5: early-reflection microphones and walls (defaults: the omni pair and plain walls of v0.4) */ \
+    X (erMicPattern,   "erMicPattern",   "Mic Pattern",      Choice,   0.0f,   5.0f,    0.0f,   0.0f, "",    "Early") \
+    X (erMicAngle,     "erMicAngle",     "Mic Angle",        Float,    0.0f,  90.0f,   45.0f,   0.0f, "deg", "Early") \
+    X (erScatter,      "erScatter",      "Wall Diffusion",   Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Early")
 // clang-format on
 
 enum Index : int

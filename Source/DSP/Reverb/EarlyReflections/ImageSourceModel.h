@@ -19,13 +19,18 @@ struct RoomGeometry
     double maxTimeSeconds = 0.100;            // window after the direct sound
     double speedOfSound = 343.0;
     bool balance = false;                     // equal energy in both channels (off-centre sources)
+    // v0.5 (defaults: the omni receivers and specular walls of v0.4, bit for bit):
+    double micPattern = 1.0;                  // first-order pickup a + (1 - a) cos(theta): 1 omni, 0.5 cardioid, 0 figure-8
+    double micAngleRad = 0.0;                 // each receiver turned this far from the source direction (left one to the left)
+    double scattering = 0.0;                  // share s of the energy each wall hit scatters (not specular)
 };
 
 struct ReflectionTap
 {
     double delaySeconds = 0.0; // relative to the direct sound at the listener centre
-    double gain = 0.0;         // relative to the direct sound (1/r law and beta^order)
+    double gain = 0.0;         // relative to the direct sound (1/r law, beta^order, pickup of the receiver)
     int order = 0;
+    double diffuse = 0.0;      // v0.5: amplitude of the scattered share, 1 - (1 - s)^order of the energy
 };
 
 /** Up to kMaxTaps reflections per channel, sorted by delay. Pure function of the geometry: no
@@ -39,7 +44,13 @@ struct ReflectionPattern
 
 /** Images (n, u) per axis: position (1 - 2u) s + 2 n L, wall hits |2n - u|. The direct sound
     (all n = u = 0) is excluded: it belongs to the dry path. When more candidates fall in the window
-    than fit, the strongest are kept. */
+    than fit, the strongest are kept.
+
+    v0.5: directional receivers weigh each image by their pickup in its direction of arrival; the
+    walls scatter a share of every hit, which leaves the specular path ((1 - s)^order of the energy)
+    and is picked up as diffuse sound (random-incidence efficiency a^2 + (1 - a)^2 / 3). With a
+    directional pattern the whole pattern is scaled to the energy the omni receivers collect, so the
+    pattern changes which reflections are heard and their stereo image, not the early level. */
 ReflectionPattern computeImageSources (const RoomGeometry& room) noexcept;
 
 } // namespace zygote::reverb

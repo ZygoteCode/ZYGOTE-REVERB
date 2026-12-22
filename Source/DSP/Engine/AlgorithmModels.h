@@ -38,6 +38,9 @@ struct SpaceControls
     double sourceDistance = 0.4;  // 0 .. 1 source-to-listener distance inside the room
     double earlySpread = 0.5;     // 0 .. 1 receiver spacing (early-reflection width)
     double earlyDampingHz = 9000.0;
+    double micPattern = 1.0;      // v0.5: a of the receivers' pickup a + (1 - a) cos(theta) (1 omni .. 0 figure-8)
+    double micAngleRad = 0.0;     // v0.5: receivers turned this far from the source, each to its side
+    double scattering = 0.0;      // v0.5: share of every wall hit that is scattered (0 .. 1)
     int quality = 1;              // 0: 8 lines, 1: 16 lines, 2: 32 lines (raised automatically, see below)
     bool freeze = false;
     bool classic = false;         // the v0.3 sound: network, reflections and tail onset as they were

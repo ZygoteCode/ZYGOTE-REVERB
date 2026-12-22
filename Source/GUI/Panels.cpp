@@ -58,6 +58,13 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "earlyDistance", "Source distance from the listener inside the room." },
         { "earlySpread", "Spacing of the two virtual microphones: stereo width of the early reflections." },
         { "earlyDamping", "High-frequency absorption of the walls (stronger for later reflections)." },
+        { "erMicPattern", "Polar pattern of the two virtual microphones. Omni hears every reflection alike; directional patterns "
+                          "favour the reflections from the front and change the stereo image (figure-8: rear ones with inverted "
+                          "polarity). The early level stays the same." },
+        { "erMicAngle", "How far each microphone turns from the source towards its side (45 = an XY pair, 55 = ORTF). "
+                        "No effect with Omni." },
+        { "erScatter", "Diffusing walls: share of every reflection that the walls scatter instead of mirroring. Scattered "
+                       "sound arrives as a short diffuse burst; higher orders are scattered more." },
         { "dlyFeedback", "Repeats feedback. The feedback path is passive (filters, saturation, cross-feed), so it stays stable below 100 %." },
         { "dlyCross", "Share of the feedback sent to the opposite channel." },
         { "dlyTimeMode", "What a new delay time does. Crossfade: clean change in 40 ms. Glide: pitch bend proportional to the change. Tape: "

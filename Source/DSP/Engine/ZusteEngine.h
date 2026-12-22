@@ -57,7 +57,8 @@ struct EarlySettings
         return a.lx == b.lx && a.ly == b.ly && a.lz == b.lz && a.sx == b.sx && a.sy == b.sy && a.sz == b.sz && a.rx == b.rx
                && a.ry == b.ry && a.rz == b.rz && a.micSpacing == b.micSpacing && a.reflectivity == b.reflectivity
                && a.balance == b.balance
-               && a.maxOrder == b.maxOrder && a.maxTimeSeconds == b.maxTimeSeconds;
+               && a.maxOrder == b.maxOrder && a.maxTimeSeconds == b.maxTimeSeconds
+               && a.micPattern == b.micPattern && a.micAngleRad == b.micAngleRad && a.scattering == b.scattering;
     }
 };
 

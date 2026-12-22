@@ -15,12 +15,14 @@ namespace
             taps[(std::size_t) count++] = t;
             return;
         }
-        // Full: replace the weakest tap if the new one is stronger.
+        // Full: replace the weakest tap if the new one is stronger (specular and scattered energy;
+        // without scattering the plain |gain| of v0.4).
+        auto strength = [] (const ReflectionTap& x) { return x.diffuse == 0.0 ? std::abs (x.gain) : std::sqrt (x.gain * x.gain + x.diffuse * x.diffuse); };
         int weakest = 0;
         for (int i = 1; i < count; ++i)
-            if (std::abs (taps[(std::size_t) i].gain) < std::abs (taps[(std::size_t) weakest].gain))
+            if (strength (taps[(std::size_t) i]) < strength (taps[(std::size_t) weakest]))
                 weakest = i;
-        if (std::abs (t.gain) > std::abs (taps[(std::size_t) weakest].gain))
+        if (strength (t) > strength (taps[(std::size_t) weakest]))
             taps[(std::size_t) weakest] = t;
     }
 } // namespace
@@ -34,6 +36,34 @@ ReflectionPattern computeImageSources (const RoomGeometry& room) noexcept
                                       + (room.sz - room.rz) * (room.sz - room.rz));
     const double ref = std::max (dDirect, 0.1);
     const int kMax = (room.maxOrder + 1) / 2 + 1;
+
+    // v0.5 receivers and walls (skipped entirely at the v0.4 defaults).
+    const double a = std::clamp (room.micPattern, 0.0, 1.0), s = std::clamp (room.scattering, 0.0, 1.0);
+    const bool directional = a < 1.0, scattering = s > 0.0;
+    double axis[2][2] = { { 0.0, 1.0 }, { 0.0, 1.0 } }; // horizontal pickup axes (x, y)
+    if (directional)
+    {
+        double fx = room.sx - room.rx, fy = room.sy - room.ry;
+        const double norm = std::sqrt (fx * fx + fy * fy);
+        if (norm > 1.0e-6)
+        {
+            fx /= norm;
+            fy /= norm;
+        }
+        else
+        {
+            fx = 0.0;
+            fy = 1.0;
+        }
+        for (int c = 0; c < 2; ++c)
+        {
+            const double phi = (c == 0 ? 1.0 : -1.0) * room.micAngleRad; // left receiver turned to the left
+            axis[c][0] = fx * std::cos (phi) - fy * std::sin (phi);
+            axis[c][1] = fx * std::sin (phi) + fy * std::cos (phi);
+        }
+    }
+    const double diffuseEfficiency = std::sqrt (a * a + (1.0 - a) * (1.0 - a) / 3.0);
+    double energyOmni = 0.0, energyHeard = 0.0;
 
     for (int nx = -kMax; nx <= kMax; ++nx)
         for (int ny = -kMax; ny <= kMax; ++ny)
@@ -56,7 +86,17 @@ ReflectionPattern computeImageSources (const RoomGeometry& room) noexcept
                                 const double t = (d - dDirect) / room.speedOfSound;
                                 if (t <= 0.0 || t > room.maxTimeSeconds)
                                     continue;
-                                const ReflectionTap tap { t, beta * ref / d, order };
+                                ReflectionTap tap { t, beta * ref / d, order };
+                                if (directional || scattering)
+                                {
+                                    const double omni = tap.gain;
+                                    const double pickup = directional ? a + (1.0 - a) * (axis[c][0] * dx + axis[c][1] * dy) / d : 1.0;
+                                    const double specular = scattering ? std::pow (1.0 - s, order) : 1.0;
+                                    tap.gain = omni * pickup * std::sqrt (specular);
+                                    tap.diffuse = omni * diffuseEfficiency * std::sqrt (1.0 - specular);
+                                    energyOmni += omni * omni;
+                                    energyHeard += tap.gain * tap.gain + tap.diffuse * tap.diffuse;
+                                }
                                 if (c == 0)
                                     insertTap (out.left, out.numLeft, tap);
                                 else
@@ -64,18 +104,43 @@ ReflectionPattern computeImageSources (const RoomGeometry& room) noexcept
                             }
                         }
 
+    if (directional && energyHeard > 0.0)
+    {
+        const double k = std::min (4.0, std::sqrt (energyOmni / energyHeard)); // the early level of the omni receivers
+        for (int i = 0; i < out.numLeft; ++i)
+        {
+            out.left[(std::size_t) i].gain *= k;
+            out.left[(std::size_t) i].diffuse *= k;
+        }
+        for (int i = 0; i < out.numRight; ++i)
+        {
+            out.right[(std::size_t) i].gain *= k;
+            out.right[(std::size_t) i].diffuse *= k;
+        }
+    }
+
     if (room.balance && out.numLeft > 0 && out.numRight > 0)
     {
         double el = 0.0, er = 0.0;
         for (int i = 0; i < out.numLeft; ++i)
-            el += out.left[(std::size_t) i].gain * out.left[(std::size_t) i].gain;
+            el += out.left[(std::size_t) i].gain * out.left[(std::size_t) i].gain + out.left[(std::size_t) i].diffuse * out.left[(std::size_t) i].diffuse;
         for (int i = 0; i < out.numRight; ++i)
-            er += out.right[(std::size_t) i].gain * out.right[(std::size_t) i].gain;
+            er += out.right[(std::size_t) i].gain * out.right[(std::size_t) i].gain + out.right[(std::size_t) i].diffuse * out.right[(std::size_t) i].diffuse;
         const double mean = 0.5 * (el + er);
-        for (int i = 0; i < out.numLeft; ++i)
-            out.left[(std::size_t) i].gain *= std::sqrt (mean / el);
-        for (int i = 0; i < out.numRight; ++i)
-            out.right[(std::size_t) i].gain *= std::sqrt (mean / er);
+        if (el > 0.0 && er > 0.0)
+        {
+            const double kl = std::sqrt (mean / el), kr = std::sqrt (mean / er);
+            for (int i = 0; i < out.numLeft; ++i)
+            {
+                out.left[(std::size_t) i].gain *= kl;
+                out.left[(std::size_t) i].diffuse *= kl;
+            }
+            for (int i = 0; i < out.numRight; ++i)
+            {
+                out.right[(std::size_t) i].gain *= kr;
+                out.right[(std::size_t) i].diffuse *= kr;
+            }
+        }
     }
 
     auto byDelay = [] (const ReflectionTap& a, const ReflectionTap& b) { return a.delaySeconds < b.delaySeconds; };

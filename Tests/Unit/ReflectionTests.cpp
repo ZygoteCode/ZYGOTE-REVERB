@@ -170,3 +170,106 @@ TEST_CASE ("Early reflections and diffusion do not allocate while processing", "
     }
     REQUIRE (counter.allocations() == 0);
 }
+
+TEST_CASE ("v0.5 receivers: directional patterns weigh reflections by direction, at the omni early level", "[early]")
+{
+    RoomGeometry room;
+    room.balance = false;
+    room.sx = room.rx; // source straight ahead of the listener (+y), the front and back walls at different distances
+    room.sy = 5.0;
+    const auto omni = computeImageSources (room);
+    auto energy = [] (const ReflectionPattern& p) {
+        double e = 0.0;
+        for (int i = 0; i < p.numLeft; ++i)
+            e += p.left[(std::size_t) i].gain * p.left[(std::size_t) i].gain + p.left[(std::size_t) i].diffuse * p.left[(std::size_t) i].diffuse;
+        for (int i = 0; i < p.numRight; ++i)
+            e += p.right[(std::size_t) i].gain * p.right[(std::size_t) i].gain + p.right[(std::size_t) i].diffuse * p.right[(std::size_t) i].diffuse;
+        return e;
+    };
+    // The image behind the listener (mirror of the source in the wall y = 0) and the one in front
+    // (wall y = ly), first order, left receiver: their arrival times from the geometry.
+    const double half = 0.5 * room.micSpacing, mx = room.rx - half;
+    auto delayOf = [&] (double ix, double iy, double iz) {
+        const double d = std::sqrt ((ix - mx) * (ix - mx) + (iy - room.ry) * (iy - room.ry) + (iz - room.rz) * (iz - room.rz));
+        const double direct = std::sqrt ((room.sx - room.rx) * (room.sx - room.rx) + (room.sy - room.ry) * (room.sy - room.ry)
+                                         + (room.sz - room.rz) * (room.sz - room.rz));
+        return (d - direct) / room.speedOfSound;
+    };
+    auto gainAt = [] (const ReflectionPattern& p, double t) {
+        for (int i = 0; i < p.numLeft; ++i)
+            if (std::abs (p.left[(std::size_t) i].delaySeconds - t) < 1.0e-9)
+                return p.left[(std::size_t) i].gain;
+        return 0.0;
+    };
+    const double tBack = delayOf (room.sx, -room.sy, room.sz), tFront = delayOf (room.sx, 2.0 * room.ly - room.sy, room.sz);
+    REQUIRE (gainAt (omni, tBack) > 0.0);
+    REQUIRE (gainAt (omni, tFront) > 0.0);
+
+    room.micPattern = 0.5; // cardioids aimed at the source
+    room.micAngleRad = 0.0;
+    const auto cardioid = computeImageSources (room);
+    REQUIRE_THAT (energy (cardioid), WithinAbs (energy (omni), 1.0e-9 * energy (omni))); // same early level
+    // Front against back: the cardioid favours the front image by its pickup ratio.
+    const double omniRatio = gainAt (omni, tFront) / gainAt (omni, tBack), cardRatio = gainAt (cardioid, tFront) / gainAt (cardioid, tBack);
+    REQUIRE (cardRatio > 4.0 * omniRatio);
+
+    room.micPattern = 0.0; // figure-8: the rear lobe has the opposite polarity
+    const auto eight = computeImageSources (room);
+    REQUIRE (gainAt (eight, tFront) > 0.0);
+    REQUIRE (gainAt (eight, tBack) < 0.0);
+}
+
+TEST_CASE ("v0.5 diffusing walls: each reflection keeps its energy, split into specular and scattered", "[early]")
+{
+    RoomGeometry room;
+    room.balance = false;
+    const auto plain = computeImageSources (room);
+    room.scattering = 0.4;
+    const auto scattered = computeImageSources (room);
+    REQUIRE (scattered.numLeft == plain.numLeft);
+    for (int i = 0; i < plain.numLeft; ++i)
+    {
+        const auto& a = plain.left[(std::size_t) i];
+        const auto& b = scattered.left[(std::size_t) i];
+        REQUIRE_THAT (b.delaySeconds, WithinAbs (a.delaySeconds, 1.0e-12));
+        REQUIRE_THAT (b.gain * b.gain + b.diffuse * b.diffuse, WithinAbs (a.gain * a.gain, 1.0e-12));
+        REQUIRE_THAT (b.gain * b.gain, WithinAbs (a.gain * a.gain * std::pow (0.6, b.order), 1.0e-12)); // (1 - s)^order specular
+    }
+
+    // In the engine: about the same early energy, much denser in time.
+    auto render = [] (const RoomGeometry& r, double& energy, int& dense) {
+        EarlyReflections er;
+        er.prepare (kFs, 0.15);
+        er.setDampingHz (20000.0);
+        er.setPattern (computeImageSources (r));
+        er.reset();
+        energy = 0.0;
+        dense = 0;
+        std::vector<double> out;
+        for (int n = 0; n < (int) (0.3 * kFs); n += EarlyReflections::kMaxBlock)
+        {
+            double inL[EarlyReflections::kMaxBlock] {}, inR[EarlyReflections::kMaxBlock] {}, l[EarlyReflections::kMaxBlock], rr[EarlyReflections::kMaxBlock];
+            if (n == 0)
+                inL[0] = inR[0] = 1.0;
+            er.process (inL, inR, l, rr, EarlyReflections::kMaxBlock);
+            for (int i = 0; i < EarlyReflections::kMaxBlock; ++i)
+            {
+                energy += l[i] * l[i] + rr[i] * rr[i];
+                out.push_back (std::abs (l[i]));
+            }
+        }
+        double peak = 0.0;
+        for (double v : out)
+            peak = std::max (peak, v);
+        for (int i = (int) (0.005 * kFs); i < (int) (0.06 * kFs); ++i)
+            dense += out[(std::size_t) i] > 0.01 * peak ? 1 : 0;
+    };
+    RoomGeometry r;
+    double e0 = 0.0, e1 = 0.0;
+    int d0 = 0, d1 = 0;
+    render (r, e0, d0);
+    r.scattering = 0.6;
+    render (r, e1, d1);
+    REQUIRE_THAT (10.0 * std::log10 (e1 / e0), WithinAbs (0.0, 0.3));
+    REQUIRE (d1 > 10 * d0);
+}

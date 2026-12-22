@@ -1,5 +1,8 @@
 #include "DSP/Engine/AlgorithmModels.h"
 
+#include "DSP/Core/MathUtils.h"
+
+#include <algorithm>
 #include <cmath>
 
 namespace zygote::reverb
@@ -103,6 +106,9 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
     room.sy = std::min (room.ry + std::max (distance, 0.3), room.ly - 0.3);
     room.sz = room.rz;
     room.micSpacing = 0.05 + (c.classic ? 0.95 : 1.85) * clamp01 (c.earlySpread);
+    room.micPattern = std::clamp (c.micPattern, 0.0, 1.0);
+    room.micAngleRad = std::clamp (c.micAngleRad, 0.0, 0.5 * kPi);
+    room.scattering = clamp01 (c.scattering);
     room.reflectivity = t.reflectivity;
     room.maxOrder = t.maxOrder;
     m.early.dampingHz = std::clamp (c.earlyDampingHz, 1000.0, 20000.0);

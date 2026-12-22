@@ -1,6 +1,8 @@
 #include "DSP/Engine/ParameterMapping.h"
 
 
+#include "DSP/Core/MathUtils.h"
+
 #include <algorithm>
 
 namespace zygote::reverb::params
@@ -97,6 +99,13 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     c.sourceDistance = pct (v, earlyDistance);
     c.earlySpread = pct (v, earlySpread);
     c.earlyDampingHz = v[earlyDamping];
+    {
+        // Omni, wide cardioid, cardioid, supercardioid, hypercardioid, figure-8: a + (1 - a) cos(theta).
+        constexpr double kPattern[6] = { 1.0, 0.75, 0.5, 0.37, 0.25, 0.0 };
+        c.micPattern = kPattern[std::clamp (choice (v, erMicPattern), 0, 5)];
+        c.micAngleRad = v[erMicAngle] * (kPi / 180.0);
+        c.scattering = pct (v, erScatter);
+    }
     c.quality = std::clamp (choice (v, quality), 0, 2);
     c.freeze = on (v, freeze);
     c.generation = engineGeneration (v);
