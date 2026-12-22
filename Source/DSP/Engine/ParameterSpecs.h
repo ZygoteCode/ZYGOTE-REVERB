@@ -128,7 +128,7 @@ struct Spec
     X (difSize,        "difSize",        "Diffuser Size",    Float,    2.0f,  60.0f,   18.0f,  15.0f, "ms",  "Diffusion") \
     /* convolution node (v0.2): source / order / start / length / reverse / mode / split rebuild the kernel off the audio thread */ \
     X (convMode,       "convMode",       "Conv Mode",        Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Convolution") \
-    X (convSource,     "convSource",     "IR Source",        Choice,   0.0f,  13.0f,    2.0f,   0.0f, "",    "Convolution") \
+    X (convSource,     "convSource",     "IR Source",        Choice,   0.0f,  15.0f,    2.0f,   0.0f, "",    "Convolution") \
     X (convOrder,      "convOrder",      "4-Channel Order",  Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Convolution") \
     X (convLevel,      "convLevel",      "Conv Level",       Float,  -24.0f,  12.0f,    0.0f,   0.0f, "dB",  "Convolution") \
     X (convPreDelay,   "convPreDelay",   "Conv Pre-Delay",   Float,    0.0f, 500.0f,    0.0f,  60.0f, "ms",  "Convolution") \
@@ -210,7 +210,7 @@ struct Spec
     /* reverse delay */ \
     X (dlyReverse,     "dlyReverse",     "Reverse",          Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Delay") \
     /* IR morphing: second source and position between the two */ \
-    X (convSourceB,    "convSourceB",    "IR Source B",      Choice,   0.0f,  13.0f,    4.0f,   0.0f, "",    "Convolution") \
+    X (convSourceB,    "convSourceB",    "IR Source B",      Choice,   0.0f,  15.0f,    4.0f,   0.0f, "",    "Convolution") \
     X (convMorph,      "convMorph",      "IR Morph",         Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Convolution") \
     /* spring tank (IR source "Spring Tank", generated from its physics) */ \
     X (sprDecay,       "sprDecay",       "Spring Decay",     Float,    0.3f,   6.0f,    2.2f,   2.0f, "s",   "Convolution") \
@@ -281,7 +281,19 @@ struct Spec
     /* v0.5: surround and immersive layouts (up to 9.1.6): wet levels of the other speakers */ \
     X (centerWet,      "centerWet",      "Centre Wet",       Float,  -60.0f,   6.0f,   -6.0f,   0.0f, "dB",  "Output") \
     X (surroundWet,    "surroundWet",    "Surround Wet",     Float,  -60.0f,   6.0f,    0.0f,   0.0f, "dB",  "Output") \
-    X (heightWet,      "heightWet",      "Height Wet",       Float,  -60.0f,   6.0f,   -3.0f,   0.0f, "dB",  "Output")
+    X (heightWet,      "heightWet",      "Height Wet",       Float,  -60.0f,   6.0f,   -3.0f,   0.0f, "dB",  "Output") \
+    /* v0.5: IR sources computed from physics - the plate and the room designer */ \
+    X (plSize,         "plSize",         "Plate Size",       Float,    0.0f, 100.0f,   50.0f,   0.0f, "%",   "Convolution") \
+    X (plDecay,        "plDecay",        "Plate Decay",      Float,    0.5f,  10.0f,    3.5f,   3.0f, "s",   "Convolution") \
+    X (plDamping,      "plDamping",      "Plate Damping",    Float, 1000.0f, 12000.0f, 4000.0f, 4000.0f, "Hz", "Convolution") \
+    X (plWidth,        "plWidth",        "Plate Pickups",    Float,    0.0f, 100.0f,   70.0f,   0.0f, "%",   "Convolution") \
+    X (rdWidth,        "rdWidth",        "Room Width",       Float,    2.0f,  50.0f,   12.0f,  12.0f, "m",   "Convolution") \
+    X (rdLength,       "rdLength",       "Room Length",      Float,    2.0f,  80.0f,   20.0f,  20.0f, "m",   "Convolution") \
+    X (rdHeight,       "rdHeight",       "Room Height",      Float,    2.0f,  30.0f,    8.0f,   6.0f, "m",   "Convolution") \
+    X (rdWalls,        "rdWalls",        "Walls",            Choice,   0.0f,   9.0f,    2.0f,   0.0f, "",    "Convolution") \
+    X (rdFloor,        "rdFloor",        "Floor",            Choice,   0.0f,   9.0f,    3.0f,   0.0f, "",    "Convolution") \
+    X (rdCeiling,      "rdCeiling",      "Ceiling",          Choice,   0.0f,   9.0f,    2.0f,   0.0f, "",    "Convolution") \
+    X (rdDistance,     "rdDistance",     "Room Distance",    Float,    0.0f, 100.0f,   40.0f,   0.0f, "%",   "Convolution")
 // clang-format on
 
 enum Index : int

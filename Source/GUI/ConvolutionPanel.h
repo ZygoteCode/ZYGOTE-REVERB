@@ -39,7 +39,9 @@ private:
     void chooseFile();
     void useUserFile();
     void setParameter (const char* id, float plainValue);
-    [[nodiscard]] bool usesSpring() const;
+    [[nodiscard]] bool usesSource (int sourceIndex) const;
+    /** v0.5: 0 none, 1 spring, 2 plate, 3 room designer: the controls of the generated source in use. */
+    [[nodiscard]] int generatedInUse() const;
 
     juce::AudioProcessorValueTreeState& state;
     ConvolutionPanelHost host;
@@ -50,8 +52,9 @@ private:
     juce::TextButton loadButton { "LOAD..." }, captureButton { "CAPTURE" }, browseButton { "BROWSE" }; // v0.5 browser
     void showBrowser();
     IrDisplay display;
-    juce::OwnedArray<Knob> knobs, springKnobs;
-    bool springShown = false;
+    juce::OwnedArray<Knob> knobs, springKnobs, plateKnobs, roomKnobs;
+    juce::OwnedArray<ChoiceBox> roomChoices;
+    int generatedShown = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     std::uint64_t shownSerial = ~std::uint64_t {};
 };

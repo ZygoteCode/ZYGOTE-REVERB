@@ -193,16 +193,16 @@ void ConvolutionManager::build (const Key& key)
     auto fetch = [&] (int source) -> IrData {
         if (source != 0)
         {
-            const auto spring = source == springSource() ? key.recipe.spring : SpringSettings {};
+            const auto settings = settingsForSource (key.recipe, source);
             for (auto& c : generated)
-                if (c.source == source && c.sampleRate == fs && c.spring == spring)
+                if (c.source == source && c.sampleRate == fs && c.settings == settings)
                 {
                     c.used = ++generatedCounter;
                     return c.ir;
                 }
             setStatus (true, false, "Generating " + juce::String (irSourceNames()[(std::size_t) source]) + "...");
             auto& oldest = generated[0].used <= generated[1].used ? generated[0] : generated[1];
-            oldest = { source, fs, spring, generateIrSource (source, spring, fs), ++generatedCounter };
+            oldest = { source, fs, settings, generateIrSource (source, settings, fs), ++generatedCounter };
             return oldest.ir;
         }
         if (key.file.isEmpty())
@@ -227,7 +227,7 @@ void ConvolutionManager::build (const Key& key)
     };
     auto nameOf = [&] (int source) {
         if (source != 0)
-            return juce::String (irSourceNames()[(std::size_t) source]) + (key.recipe.morph > 0.0 ? "" : source == springSource() ? " (modelled)" : " (synthetic)");
+            return juce::String (irSourceNames()[(std::size_t) source]) + (key.recipe.morph > 0.0 ? "" : source >= springSource() ? " (modelled)" : " (synthetic)");
         return key.file.isEmpty() ? juce::String ("User IR File") : juce::File (key.file).getFileName();
     };
     const auto& recipe = key.recipe;

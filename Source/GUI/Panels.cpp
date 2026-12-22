@@ -82,6 +82,17 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "centerWet", "Surround and immersive layouts: wet level of the centre speaker (the dry is never touched)." },
         { "surroundWet", "Surround and immersive layouts: wet level of the surround speakers, each with its own decorrelated tail." },
         { "heightWet", "Immersive layouts (7.1.2, 7.1.4, 9.1.6...): wet level of the height speakers, each decorrelated." },
+        { "plSize", "Physical Plate: size of the steel plate (1.0 x 0.5 m .. 2.4 x 1.2 m); bigger plates have denser, lower modes. Rebuilds the IR." },
+        { "plDecay", "Physical Plate: decay time at low frequencies (the damping pad). Rebuilds the IR." },
+        { "plDamping", "Physical Plate: above this frequency the decay shortens (the pad damps the highs). Rebuilds the IR." },
+        { "plWidth", "Physical Plate: spacing of the two pickups (stereo width). Rebuilds the IR." },
+        { "rdWidth", "Room Designer: width of the room. Rebuilds the IR." },
+        { "rdLength", "Room Designer: length of the room. Rebuilds the IR." },
+        { "rdHeight", "Room Designer: height of the room. Rebuilds the IR." },
+        { "rdWalls", "Room Designer: material of the walls (absorption per octave from published tables)." },
+        { "rdFloor", "Room Designer: material of the floor." },
+        { "rdCeiling", "Room Designer: material of the ceiling." },
+        { "rdDistance", "Room Designer: distance of the source from the listener." },
         { "abMorph", "Moves continuously from the slot you are editing (0 %) to the other A/B slot (100 %): every continuous "
                      "control glides along its own range, choices and switches change half way. Automatable; MIDI can drive it." },
         { "midiFreeze", "MIDI notes freeze the tail. Hold: frozen while any note is down. Toggle: each note switches the freeze. "

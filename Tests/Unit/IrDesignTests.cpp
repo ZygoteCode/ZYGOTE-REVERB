@@ -3,12 +3,14 @@
 #include "DSP/Convolution/ConvolutionNode.h"
 #include "DSP/Convolution/IrMorph.h"
 #include "DSP/Convolution/IrRecipe.h"
+#include "DSP/Convolution/IrTools.h"
 #include "DSP/Convolution/SyntheticIr.h"
 #include "DSP/Core/Fft.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/Random.h"
 #include "DSP/Engine/ParameterMapping.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -223,4 +225,57 @@ TEST_CASE ("v0.5 Lundeby truncation: a noise floor no longer lengthens the measu
         const auto a = analyseImpulseResponse (ir);
         REQUIRE (a.t30Compensated == a.t30);
     }
+}
+
+TEST_CASE ("v0.5 physical plate and room designer: decays from physics", "[ir][physical]")
+{
+    // Plate: low band decays with the set time, highs faster with low damping; two different pickups.
+    PlateSettings plate;
+    plate.decayS = 2.0;
+    plate.dampingHz = 2000.0;
+    const auto ir = generatePlateIr (plate, kFs);
+    REQUIRE (ir.channels.size() == 2);
+    auto bandT60 = [&] (const std::vector<float>& x, double lo, double hi) {
+        std::vector<float> y = x;
+        zeroPhaseButterworth4 (y, true, lo, kFs);
+        zeroPhaseButterworth4 (y, false, hi, kFs);
+        std::vector<double> edc (y.size());
+        double sum = 0.0;
+        for (std::size_t i = y.size(); i-- > 0;)
+            edc[i] = (sum += (double) y[i] * y[i]);
+        auto at = [&] (double db) {
+            for (std::size_t i = 0; i < edc.size(); ++i)
+                if (10.0 * std::log10 (edc[i] / edc[0]) < db)
+                    return (double) i / kFs;
+            return (double) edc.size() / kFs;
+        };
+        return 3.0 * (at (-25.0) - at (-5.0)); // T20
+    };
+    const double low = bandT60 (ir.channels[0], 200.0, 600.0), high = bandT60 (ir.channels[0], 6000.0, 9000.0);
+    INFO ("plate T20 low " << low << " s, high " << high << " s");
+    CHECK (low == Catch::Approx (2.0 / std::sqrt (1.0 + 0.04)).epsilon (0.15));
+    CHECK (high < 0.5 * low);
+    double cross = 0.0, e0 = 0.0, e1 = 0.0;
+    for (std::size_t i = 0; i < ir.channels[0].size(); ++i)
+    {
+        cross += (double) ir.channels[0][i] * ir.channels[1][i];
+        e0 += (double) ir.channels[0][i] * ir.channels[0][i];
+        e1 += (double) ir.channels[1][i] * ir.channels[1][i];
+    }
+    CHECK (std::abs (cross) / std::sqrt (e0 * e1) < 0.5);
+
+    // Room designer: Eyring per octave; soft materials shorten the decay, the highs above all.
+    RoomDesign room; // 12 x 20 x 8 m, plaster walls and ceiling, wood floor
+    const auto hard = designedDecayTimes (room);
+    room.floor = 5; // carpet
+    const auto soft = designedDecayTimes (room);
+    INFO ("hard 1k " << hard[3] << " s, carpet 1k " << soft[3] << " s, 4k " << soft[5] << " s");
+    CHECK (soft[3] < hard[3]);
+    CHECK (soft[5] < soft[1]);
+    room.width *= 2.0;
+    room.length *= 2.0;
+    room.height *= 2.0;
+    CHECK (designedDecayTimes (room)[3] > soft[3]);
+    REQUIRE (generateIrSource (roomSource(), IrRecipe {}, kFs).channels.size() >= 2);
+    REQUIRE (generateIrSource (plateSource(), IrRecipe {}, kFs).channels.size() == 2);
 }

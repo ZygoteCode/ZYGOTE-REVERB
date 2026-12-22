@@ -11,6 +11,7 @@ add_library(zygote_reverb_dsp STATIC
     Convolution/IrTools.cpp
     Convolution/SyntheticIr.cpp
     Convolution/SpringIr.cpp
+    Convolution/PhysicalIr.cpp
     Convolution/IrMorph.cpp
     Convolution/IrRecipe.cpp
     Convolution/ConvolutionNode.cpp

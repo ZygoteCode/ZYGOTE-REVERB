@@ -33,6 +33,10 @@ struct SyntheticIrSpec
     double width = 0.9;         // 0 identical channels .. 1 uncorrelated
     bool trueStereo = false;    // 4 channels (LL, LR, RL, RR) instead of 2
     std::uint64_t seed = 1;
+    // v0.5 Room Designer: explicit room for the early reflections (0: from roomSize)
+    double roomLx = 0.0, roomLy = 0.0, roomLz = 0.0;
+    double sourceDistance = 0.5; // 0 .. 1 of the free length in front of the listener
+    double reflectivity = 0.0;   // pressure reflection coefficient of the walls (0: the model's default)
 };
 
 /** Velvet-noise synthesis (Järveläinen & Karjalainen 2007; Välimäki et al. 2017): one pulse of

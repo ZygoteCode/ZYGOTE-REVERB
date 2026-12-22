@@ -139,7 +139,7 @@ private:
     {
         int source = -1;
         double sampleRate = 0.0;
-        SpringSettings spring;
+        IrRecipe settings; // v0.5: what this source was generated from (spring, plate or room part)
         IrData ir;
         std::uint64_t used = 0;
     };

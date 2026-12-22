@@ -113,19 +113,22 @@ IrData generateSyntheticIr (const SyntheticIrSpec& s, double fs)
     }
 
     // Discrete early reflections (image-source room), left and right receivers.
-    if (s.roomSize > 0.0)
+    if (s.roomSize > 0.0 || s.roomLx > 0.0)
     {
         RoomGeometry room;
         const double size = clamp01 (s.roomSize);
-        room.lx = 4.0 + 36.0 * size;
-        room.ly = 3.0 + 22.0 * size;
-        room.lz = 2.6 + 12.0 * size;
+        room.lx = s.roomLx > 0.0 ? s.roomLx : 4.0 + 36.0 * size;
+        room.ly = s.roomLy > 0.0 ? s.roomLy : 3.0 + 22.0 * size;
+        room.lz = s.roomLz > 0.0 ? s.roomLz : 2.6 + 12.0 * size;
         room.rx = 0.5 * room.lx;
         room.ry = 0.35 * room.ly;
         room.rz = std::min (1.6, 0.6 * room.lz);
         room.sx = room.rx + 0.05 * room.lx;
-        room.sy = std::min (room.ry + 0.3 * room.ly, room.ly - 0.3);
+        room.sy = s.roomLx > 0.0 ? std::min (room.ry + std::max (0.5, clamp01 (s.sourceDistance) * (room.ly - room.ry - 0.3)), room.ly - 0.3)
+                                 : std::min (room.ry + 0.3 * room.ly, room.ly - 0.3);
         room.sz = room.rz;
+        if (s.reflectivity > 0.0)
+            room.reflectivity = std::clamp (s.reflectivity, 0.05, 0.99);
         room.micSpacing = 0.5;
         room.maxOrder = 2;
         room.maxTimeSeconds = 0.12;

@@ -38,6 +38,15 @@ namespace
             case adMode:      return { "Wet EQ", "Decay" };
             case midiFreeze:  return { "Off", "Hold (any note)", "Toggle (any note)" };
             case gateKey:     return { "Input", "Wet" };
+            case rdWalls:
+            case rdFloor:
+            case rdCeiling:
+            {
+                std::vector<std::string> v;
+                for (const char* m : roomMaterialNames())
+                    v.emplace_back (m);
+                return v;
+            }
             case lfo1Shape:
             case lfo2Shape:   return { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Smooth Random", "Sample & Hold" };
             case lfo1Div:

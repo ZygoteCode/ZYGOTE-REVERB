@@ -327,6 +327,10 @@ IrRecipe irRecipe (const float* v) noexcept
         r.morph = 0.0;
     if (r.uses (springSource()))
         r.spring = { v[sprDecay], v[sprEcho], v[sprTone], std::clamp (choice (v, sprCount), 1, 3), pct (v, sprWash) };
+    if (r.uses (plateSource()))
+        r.plate = { pct (v, plSize), v[plDecay], v[plDamping], pct (v, plWidth) };
+    if (r.uses (roomSource()))
+        r.room = { v[rdWidth], v[rdLength], v[rdHeight], choice (v, rdWalls), choice (v, rdFloor), choice (v, rdCeiling), pct (v, rdDistance) };
     return r;
 }
 

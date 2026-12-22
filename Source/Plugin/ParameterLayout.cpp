@@ -22,6 +22,8 @@ namespace
             return juce::String (juce::roundToInt (v)) + " %";
         if (unit == "x")
             return juce::String (v, 2) + "x";
+        if (unit == "m")
+            return juce::String (v, v < 10.0f ? 1 : 0) + " m";
         if (unit == "dB/s")
             return (v > 0.0f ? "+" : "") + juce::String (v, std::abs (v) < 10.0f ? 1 : 0) + " dB/s";
         if (unit == "deg")

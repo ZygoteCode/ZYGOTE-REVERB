@@ -14,6 +14,9 @@ namespace
     const char* const kKnobIds[] = { "convLevel", "convPreDelay", "convStart",   "convLength",    "convWidth",
                                      "convLowCut", "convHighCut", "convSplit",   "convTailDecay", "convTailLevel" };
     const char* const kSpringIds[] = { "sprDecay", "sprEcho", "sprTone", "sprCount", "sprWash" };
+    const char* const kPlateIds[] = { "plSize", "plDecay", "plDamping", "plWidth" };
+    const char* const kRoomKnobIds[] = { "rdWidth", "rdLength", "rdHeight", "rdDistance" };
+    const char* const kRoomChoiceIds[] = { "rdWalls", "rdFloor", "rdCeiling" };
 
     juce::String specName (const char* id)
     {
@@ -47,6 +50,12 @@ ConvolutionPanel::ConvolutionPanel (juce::AudioProcessorValueTreeState& s, Convo
         addAndMakeVisible (knobs.add (new Knob (s, id, specName (id), colours::convolution, parameterTooltip (id, specName (id)))));
     for (const char* id : kSpringIds)
         addChildComponent (springKnobs.add (new Knob (s, id, specName (id).replace ("Spring ", ""), colours::diffusion, parameterTooltip (id, specName (id)))));
+    for (const char* id : kPlateIds)
+        addChildComponent (plateKnobs.add (new Knob (s, id, specName (id).replace ("Plate ", ""), colours::diffusion, parameterTooltip (id, specName (id)))));
+    for (const char* id : kRoomKnobIds)
+        addChildComponent (roomKnobs.add (new Knob (s, id, specName (id).replace ("Room ", ""), colours::diffusion, parameterTooltip (id, specName (id)))));
+    for (const char* id : kRoomChoiceIds)
+        addChildComponent (roomChoices.add (new ChoiceBox (s, id, specName (id), parameterTooltip (id, specName (id)))));
 
     loadButton.setTooltip ("Loads a WAV / AIFF / FLAC impulse response (1 channel: mono, 2: stereo, 4: true stereo; up to 10 s). "
                            "Switches the convolution node on and, if it has no routes, connects input > CONV > output.");
@@ -82,24 +91,40 @@ ConvolutionPanel::~ConvolutionPanel()
     stopTimer();
 }
 
-bool ConvolutionPanel::usesSpring() const
+bool ConvolutionPanel::usesSource (int sourceIndex) const
 {
     std::array<float, 3> v {};
     const char* const ids[3] = { "convSource", "convSourceB", "convMorph" };
     for (std::size_t i = 0; i < 3; ++i)
         if (const auto* p = state.getRawParameterValue (ids[i]))
             v[i] = p->load();
-    const auto spring = (float) reverb::springSource();
-    return (v[2] < 100.0f && v[0] == spring) || (v[2] > 0.0f && v[1] == spring);
+    return (v[2] < 100.0f && (int) std::lround (v[0]) == sourceIndex) || (v[2] > 0.0f && (int) std::lround (v[1]) == sourceIndex);
+}
+
+int ConvolutionPanel::generatedInUse() const
+{
+    if (usesSource (reverb::springSource()))
+        return 1;
+    if (usesSource (reverb::plateSource()))
+        return 2;
+    if (usesSource (reverb::roomSource()))
+        return 3;
+    return 0;
 }
 
 void ConvolutionPanel::refresh()
 {
-    if (const bool spring = usesSpring(); spring != springShown)
+    if (const int shown = generatedInUse(); shown != generatedShown)
     {
-        springShown = spring;
+        generatedShown = shown;
         for (auto* k : springKnobs)
-            k->setVisible (spring);
+            k->setVisible (shown == 1);
+        for (auto* k : plateKnobs)
+            k->setVisible (shown == 2);
+        for (auto* k : roomKnobs)
+            k->setVisible (shown == 3);
+        for (auto* c : roomChoices)
+            c->setVisible (shown == 3);
         resized();
     }
     if (! host.getInfoSerial || ! host.getInfo)
@@ -221,12 +246,25 @@ void ConvolutionPanel::resized()
         knobs[i]->setBounds (cell.withSizeKeepingCentre (juce::jmin (cell.getWidth(), 92), cell.getHeight()));
     }
     r.removeFromRight (8);
-    if (springShown)
+    if (generatedShown > 0)
     {
+        // The controls of the generated source in use (spring, plate or room) under the IR display.
         auto row = r.removeFromBottom (juce::jmin (96, r.getHeight() / 2));
-        const int w = row.getWidth() / springKnobs.size();
-        for (auto* k : springKnobs)
-            k->setBounds (row.removeFromLeft (w).withSizeKeepingCentre (juce::jmin (w - 6, 92), row.getHeight()));
+        juce::Array<juce::Component*> items;
+        for (auto* k : generatedShown == 1 ? springKnobs : (generatedShown == 2 ? plateKnobs : roomKnobs))
+            items.add (k);
+        if (generatedShown == 3)
+            for (auto* c : roomChoices)
+                items.add (c);
+        const int w = row.getWidth() / juce::jmax (1, items.size());
+        for (auto* c : items)
+        {
+            auto cell = row.removeFromLeft (w);
+            if (dynamic_cast<ChoiceBox*> (c) != nullptr)
+                c->setBounds (cell.withSizeKeepingCentre (w - 6, 48));
+            else
+                c->setBounds (cell.withSizeKeepingCentre (juce::jmin (w - 6, 92), row.getHeight()));
+        }
     }
     display.setBounds (r);
 }

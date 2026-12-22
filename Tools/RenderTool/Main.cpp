@@ -133,7 +133,7 @@ int main (int argc, char** argv)
             file.channels.resize (2);
         else if (file.channels.size() > 4)
             file.channels.resize (4);
-        auto source = [&] (int index) { return index == 0 ? file : generateIrSource (index, recipe.spring, fs); };
+        auto source = [&] (int index) { return index == 0 ? file : generateIrSource (index, recipe, fs); };
         const IrData ir = recipe.morph > 0.0 ? morphIrSources (source (recipe.sourceA), source (recipe.sourceB), recipe.morph, fs)
                                              : source (recipe.sourceA);
         conv = prepareConvolution (ir, params::convolutionBuildSpec (values.data()), fs);
