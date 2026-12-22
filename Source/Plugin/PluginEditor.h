@@ -107,6 +107,7 @@ private:
         wetMeter { "WET", ui::LevelMeter::Kind::Level };
     ui::Knob dryKnob, wetKnob, widthKnob, outputKnob;
     ui::Toggle protectionToggle;
+    ui::CorrelationMeter correlationMeter; // v0.5
     juce::Label statusLabel;
 
     juce::OwnedArray<juce::TextButton> panelTabs;

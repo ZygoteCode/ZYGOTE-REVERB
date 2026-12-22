@@ -39,7 +39,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
     auto& state = p.getValueTreeState();
     for (auto* comp : std::initializer_list<juce::Component*> { &presetBar, &algorithmSelector, &densityBox, &freezeToggle, &bypassToggle,
                                                                 &decayDisplay, &earlyDisplay, &graphDisplay, &eqDisplay, &spectrumDisplay, &inMeter, &outMeter, &wetMeter,
-                                                                &dryKnob, &wetKnob, &widthKnob, &outputKnob, &protectionToggle, &statusLabel })
+                                                                &dryKnob, &wetKnob, &widthKnob, &outputKnob, &protectionToggle, &correlationMeter, &statusLabel })
         addAndMakeVisible (comp);
 
     statusLabel.setFont (ui::font (11.5f));
@@ -347,6 +347,15 @@ void ZygoteReverbEditor::timerCallback()
         refreshEditButtons();
     if (currentDisplay == 4)
         spectrumDisplay.update (processor.getSpectrumTap(), processor.getCurrentSampleRate(), dt);
+    {
+        double wet[3], out[3];
+        for (int k = 0; k < 3; ++k)
+        {
+            wet[k] = m.wetSums[k].exchange (0.0, std::memory_order_relaxed);
+            out[k] = m.outputSums[k].exchange (0.0, std::memory_order_relaxed);
+        }
+        correlationMeter.push (wet, out, dt);
+    }
     if (++ticks % 3 == 0)
     {
         refreshModel (false);
@@ -355,8 +364,7 @@ void ZygoteReverbEditor::timerCallback()
         const float protect = MeterState::take (m.protectionReductionDb);
         model.guardReductionDb = guard;
         juce::String s;
-        s << "Correlation (wet): " << juce::String (m.wetCorrelation.load (std::memory_order_relaxed), 2) << "\n";
-        s << "Latency: 0 samples\n";
+        s << "Latency: 0 samples" << (m.paused.load (std::memory_order_relaxed) != 0 ? "   (resting: 0 % CPU)" : "") << "\n";
         s << "Tempo: " << juce::String (processor.getLastTempo(), 1) << " BPM\n";
         s << "Cycle Guard: " << (guard > 0.05f ? "active -" + juce::String (guard, 1) + " dB" : juce::String ("idle")) << "\n";
         s << "Protection: " << (protect > 0.05f ? "active -" + juce::String (protect, 1) + " dB" : juce::String ("idle"));
@@ -453,6 +461,8 @@ void ZygoteReverbEditor::resized()
     outputKnob.setBounds (knobs.getX() + kw, knobs.getY() + kh, kw, kh);
     right.removeFromTop (6);
     protectionToggle.setBounds (right.removeFromTop (24));
+    right.removeFromTop (4);
+    correlationMeter.setBounds (right.removeFromTop (34));
     right.removeFromTop (4);
     statusLabel.setBounds (right);
     m.removeFromRight (8);

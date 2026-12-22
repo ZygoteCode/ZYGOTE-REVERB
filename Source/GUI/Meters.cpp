@@ -104,4 +104,44 @@ void LevelMeter::paint (juce::Graphics& g)
     }
 }
 
+//==================================================================================================
+void CorrelationMeter::push (const double (&wet)[3], const double (&output)[3], float dt)
+{
+    const double keep = std::exp (-dt / 0.3);
+    const double* in[2] = { wet, output };
+    for (int s = 0; s < 2; ++s)
+    {
+        for (int k = 0; k < 3; ++k)
+            sums[(std::size_t) s][(std::size_t) k] = keep * sums[(std::size_t) s][(std::size_t) k] + in[s][k];
+        const auto& a = sums[(std::size_t) s];
+        shown[(std::size_t) s] = (a[0] > 1.0e-12 && a[1] > 1.0e-12) ? (float) juce::jlimit (-1.0, 1.0, a[2] / std::sqrt (a[0] * a[1])) : 1.0f;
+    }
+    repaint();
+}
+
+void CorrelationMeter::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    const char* names[2] = { "WET", "OUT" };
+    const float rowH = r.getHeight() / 2.0f;
+    for (int s = 0; s < 2; ++s)
+    {
+        auto row = r.removeFromTop (rowH).reduced (0.0f, 2.0f);
+        g.setFont (font (10.0f, true));
+        g.setColour (colours::textMuted);
+        g.drawText (names[s], row.removeFromLeft (30.0f), juce::Justification::centredLeft);
+        auto value = row.removeFromRight (34.0f);
+        auto bar = row.reduced (2.0f, 3.0f);
+        g.setColour (colours::panel);
+        g.fillRoundedRectangle (bar, 2.0f);
+        const float mid = bar.getCentreX(), x = mid + 0.5f * bar.getWidth() * shown[(std::size_t) s];
+        g.setColour (shown[(std::size_t) s] < 0.0f ? juce::Colour (0xffe05a5a) : colours::accent);
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (std::min (mid, x), bar.getY(), std::max (mid, x), bar.getBottom()));
+        g.setColour (colours::panelEdge);
+        g.drawVerticalLine (juce::roundToInt (mid), bar.getY() - 2.0f, bar.getBottom() + 2.0f);
+        g.setColour (colours::textSecondary);
+        g.drawText (juce::String (shown[(std::size_t) s], 2), value, juce::Justification::centredRight);
+    }
+}
+
 } // namespace zygote::ui

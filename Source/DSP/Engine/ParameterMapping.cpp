@@ -147,6 +147,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.gate.holdS = v[gateHold] * 1.0e-3;
     e.gate.releaseS = v[gateRelease] * 1.0e-3;
     e.gate.keyFromWet = choice (v, gateKey) == 1;
+    e.bassMonoHz = on (v, bassMono) ? (double) v[bassMonoFreq] : 0.0;
 
     // Delay.
     auto& d = e.delay;

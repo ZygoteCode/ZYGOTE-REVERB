@@ -679,3 +679,41 @@ TEST_CASE ("v0.5 MIDI notes freeze the tail (hold and toggle)", "[plugin][midi]"
     p.processBlock (buffer, midi);
     REQUIRE (std::abs (p.getMidiMorph() - 64.0f / 127.0f) < 1.0e-6f);
 }
+
+TEST_CASE ("v0.5 the engine rests on silence once the tail has died away and wakes at once", "[plugin][silence]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor p;
+    p.prepareToPlay (48000.0, 480);
+    setPlain (p, "decay", 1.0f);
+    bool finite = true;
+    (void) renderBurst (p, 0.5, finite); // a hit, then silence
+    REQUIRE (finite);
+    juce::AudioBuffer<float> buffer (2, 480);
+    juce::MidiBuffer midi;
+    bool rested = false;
+    for (int b = 0; b < 100 * 12 && ! rested; ++b) // up to 12 s of silence
+    {
+        buffer.clear();
+        p.processBlock (buffer, midi);
+        rested = p.getMeters().paused.load() != 0;
+    }
+    REQUIRE (rested);
+    // The first block with input is processed in full: the dry signal is there at once.
+    for (int i = 0; i < 480; ++i)
+    {
+        buffer.setSample (0, i, 0.5f * std::sin (0.05f * (float) i));
+        buffer.setSample (1, i, 0.5f * std::sin (0.05f * (float) i));
+    }
+    p.processBlock (buffer, midi);
+    REQUIRE (p.getMeters().paused.load() == 0);
+    REQUIRE (buffer.getMagnitude (0, 0, 480) > 0.1f);
+    // A held freeze never rests.
+    setPlain (p, "freeze", 1.0f);
+    for (int b = 0; b < 100 * 12; ++b)
+    {
+        buffer.clear();
+        p.processBlock (buffer, midi);
+    }
+    REQUIRE (p.getMeters().paused.load() == 0);
+}

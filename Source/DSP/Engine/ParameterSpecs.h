@@ -245,7 +245,10 @@ struct Spec
     X (gateThreshold,  "gateThreshold",  "Gate Threshold",   Float,  -80.0f,   0.0f,  -40.0f,   0.0f, "dB",  "Shape") \
     X (gateHold,       "gateHold",       "Gate Hold",        Float,    0.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Shape") \
     X (gateRelease,    "gateRelease",    "Gate Release",     Float,    1.0f, 1000.0f,  40.0f,  60.0f, "ms",  "Shape") \
-    X (gateKey,        "gateKey",        "Gate Key",         Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Shape")
+    X (gateKey,        "gateKey",        "Gate Key",         Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Shape") \
+    /* v0.5: the wet bus in mono below a frequency */ \
+    X (bassMono,       "bassMono",       "Wet Bass Mono",    Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Output") \
+    X (bassMonoFreq,   "bassMonoFreq",   "Bass Mono Below",  Float,   40.0f, 400.0f,  120.0f, 120.0f, "Hz",  "Output")
 // clang-format on
 
 enum Index : int

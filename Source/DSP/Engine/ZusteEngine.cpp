@@ -177,6 +177,8 @@ void ZusteEngine::resetControls() noexcept
     geqOutput.reset();
     smart.reset();
     gate.reset();
+    for (auto& f : bassMonoHp)
+        f.reset();
     guardPower = 0.0;
     guardGain = 1.0;
     protectGain = 1.0;
@@ -386,6 +388,14 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     geqOutput.setSettings (s.geqOutput);
     smart.setSettings (s.smart);
     gate.setSettings (s.gate);
+    if (s.bassMonoHz > 0.0 && s.bassMonoHz != bassMonoNow)
+    {
+        // Linkwitz-Riley 4th order: two Butterworth sections at the same frequency.
+        const auto c = designBiquad (FilterType::HighPass, std::clamp (s.bassMonoHz, 20.0, 1000.0), 0.70710678118654752440, 0.0, fs);
+        for (auto& f : bassMonoHp)
+            f.setCoefficients (c);
+        bassMonoNow = s.bassMonoHz;
+    }
     fdn.setFreezeModulation (s.smart.freezeModulation);
     if (force || s.diffusion.amount != current.diffusion.amount || s.diffusion.stages != current.diffusion.stages
         || s.diffusion.sizeMs != current.diffusion.sizeMs)
@@ -658,6 +668,7 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
     for (int c = 0; c < 2; ++c)
         t.inputPeak[c] = t.outputPeak[c] = t.wetPeak[c] = 0.0f;
     double sLL = 0.0, sRR = 0.0, sLR = 0.0, protectMinGain = 1.0;
+    double oLL = 0.0, oRR = 0.0, oLR = 0.0; // v0.5 output correlation
     guardMinGain = 1.0;
     const bool protectOn = current.outputProtection;
     float* const io[2] = { left, right };
@@ -750,7 +761,16 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
                 wL *= g;
                 wR *= g;
             }
-            const double mid = 0.5 * (wL + wR), side = 0.5 * (wL - wR) * c.width[i];
+            const double mid = 0.5 * (wL + wR);
+            double side = 0.5 * (wL - wR) * c.width[i];
+            if (bassMonoMix > 0.0 || current.bassMonoHz > 0.0)
+            {
+                // v0.5 bass mono: the side below the frequency is removed (the mid is untouched).
+                const double target = current.bassMonoHz > 0.0 ? 1.0 : 0.0;
+                bassMonoMix = target > bassMonoMix ? std::min (1.0, bassMonoMix + nodeStep) : std::max (0.0, bassMonoMix - nodeStep);
+                const double high = bassMonoHp[1].process (bassMonoHp[0].process (side));
+                side += bassMonoMix * (high - side);
+            }
             wL = c.wetGain[i] * (mid + side);
             wR = c.wetGain[i] * (mid - side);
             double oL = c.outputGain[i] * (c.dryGain[i] * c.dry[0][i] + wL), oR = c.outputGain[i] * (c.dryGain[i] * c.dry[1][i] + wR);
@@ -776,6 +796,9 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             sLL += wL * wL;
             sRR += wR * wR;
             sLR += wL * wR;
+            oLL += oL * oL;
+            oRR += oR * oR;
+            oLR += oL * oR;
         }
         if (spectrumTap != nullptr)
             spectrumTap->push (SpectrumTap::Wet, tapWet[0], tapWet[1], n);
@@ -783,6 +806,13 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
     if (spectrumTap != nullptr)
         spectrumTap->push (SpectrumTap::Output, left, right, numSamples);
     t.wetCorrelation = (sLL > 1.0e-20 && sRR > 1.0e-20) ? (float) (sLR / std::sqrt (sLL * sRR)) : 1.0f;
+    t.outputCorrelation = (oLL > 1.0e-20 && oRR > 1.0e-20) ? (float) (oLR / std::sqrt (oLL * oRR)) : 1.0f;
+    t.wetEnergy[0] = sLL;
+    t.wetEnergy[1] = sRR;
+    t.wetEnergy[2] = sLR;
+    t.outputEnergy[0] = oLL;
+    t.outputEnergy[1] = oRR;
+    t.outputEnergy[2] = oLR;
     t.guardReductionDb = (float) -amplitudeToDb (guardMinGain);
     t.protectionReductionDb = (float) -amplitudeToDb (protectMinGain);
     const auto act = smart.takeActivity();

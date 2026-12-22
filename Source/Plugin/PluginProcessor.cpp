@@ -14,6 +14,7 @@ namespace
     constexpr int kOfflineIrWaitMs = 30000;
     constexpr const char* kStateVersionProperty = "stateVersion";
     constexpr const char* kIrFileProperty = "convIrFile";
+    constexpr float kSilence = 1.0e-6f; // -120 dBFS (v0.5 pause on silence)
 } // namespace
 
 ZygoteReverbProcessor::ZygoteReverbProcessor()
@@ -181,6 +182,32 @@ void ZygoteReverbProcessor::refreshMorphTarget()
     morphTargetValidShared = valid;
 }
 
+bool ZygoteReverbProcessor::restOnSilence (juce::AudioBuffer<float>& buffer, float loudestInput) noexcept
+{
+    // The engine rests (0 % CPU) once the input has been silent for longer than the whole tail can
+    // last and the output has stayed below -120 dBFS for 100 ms; the first input sample above
+    // -120 dBFS wakes it in the same block, so nothing is late or lost. A held freeze never rests.
+    const int n = buffer.getNumSamples();
+    const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    if (loudestInput > kSilence)
+    {
+        silentInput = 0.0;
+        meters.paused.store (0, std::memory_order_relaxed);
+        return false;
+    }
+    silentInput += n;
+    if (silentInput < restAfterS * fs || silentOutput < 0.1 * fs)
+    {
+        meters.paused.store (0, std::memory_order_relaxed);
+        return false;
+    }
+    buffer.clear();
+    meters.paused.store (1, std::memory_order_relaxed);
+    for (int c = 0; c < 2; ++c)
+        MeterState::raise (meters.outputPeak[c], 0.0f);
+    return true;
+}
+
 void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -239,6 +266,8 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     engineIdle = false;
 
     const bool fading = bypassTarget > 0.0 || bypassMix > 0.0;
+    if (! fading && restOnSilence (buffer, loudestInput))
+        return; // v0.5: the tail has died away and no input came: nothing to compute
     if (fading && n <= dryCopy.getNumSamples())
         for (int c = 0; c < 2; ++c)
             dryCopy.copyFrom (c, 0, buffer, c, 0, n);
@@ -257,6 +286,10 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         mappedSettings = params::mapToEngine (snapshot.data(), tempo, getSampleRate());
         mappedValues = snapshot;
         mappedTempo = tempo;
+        // v0.5 pause on silence: the output must have fallen below -120 dBFS, i.e. about 1.85 times
+        // the -60 dB tail estimate (infinite while frozen), plus a margin.
+        const double tail = estimateTailSeconds (snapshot.data(), tempo, engine->convolutionTailSeconds (snapshot[(std::size_t) params::convTailDecay]));
+        restAfterS = std::isfinite (tail) ? 1.85 * tail + 0.25 : 1.0e9;
     }
     engine->setSettings (mappedSettings);
     engine->process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, sidechainL, sidechainR);
@@ -276,6 +309,10 @@ void ZygoteReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
     }
     publishMeters();
+    {
+        const float outPeak = std::max (buffer.getMagnitude (0, 0, n), buffer.getMagnitude (1, 0, n));
+        silentOutput = outPeak < kSilence ? silentOutput + n : 0.0;
+    }
     tailRecorder.process (loudestInput, buffer.getReadPointer (0), buffer.getReadPointer (1), n);
     for (int c = 0; c < 2; ++c)
         MeterState::raise (meters.outputPeak[c], buffer.getMagnitude (c, 0, n));
@@ -302,6 +339,11 @@ void ZygoteReverbProcessor::publishMeters() noexcept
     MeterState::raise (meters.dampingDb, t.dampingDb);
     meters.sidechainMissing.store (t.sidechainMissing ? 1 : 0, std::memory_order_relaxed);
     meters.wetCorrelation.store (t.wetCorrelation, std::memory_order_relaxed);
+    for (int k = 0; k < 3; ++k)
+    {
+        meters.wetSums[k].fetch_add (t.wetEnergy[k], std::memory_order_relaxed);
+        meters.outputSums[k].fetch_add (t.outputEnergy[k], std::memory_order_relaxed);
+    }
     meters.stabilityStatus.store ((int) t.stability.status, std::memory_order_relaxed);
     meters.gainBound.store ((float) t.stability.gainBound, std::memory_order_relaxed);
     meters.marginDb.store ((float) t.stability.marginDb, std::memory_order_relaxed);

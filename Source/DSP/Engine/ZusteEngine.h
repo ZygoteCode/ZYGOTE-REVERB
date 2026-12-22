@@ -6,6 +6,7 @@
 #include "DSP/Delay/PingPongEngine.h"
 #include "DSP/Dynamics/SmartControls.h"
 #include "DSP/Analysis/SpectrumTap.h"
+#include "DSP/Filters/Biquad.h"
 #include "DSP/Dynamics/ReverbGate.h"
 #include "DSP/Eq/GraphicEq.h"
 #include "DSP/Eq/ParametricEq.h"
@@ -94,6 +95,7 @@ struct EngineSettings
     GraphicEqSettings geqInput, geqOutput;
     SmartSettings smart;
     GateSettings gate;            // v0.5 gate on the wet bus (gated reverb)
+    double bassMonoHz = 0.0;      // v0.5: the wet's side signal is cut below this (0: off)
 
     double preDelayS = 0.020;   // reverb pre-delay (early reflections and late tail)
     double lateOffsetS = 0.010; // the late tail starts this much after the early reflections
@@ -112,6 +114,9 @@ struct EngineTelemetry
 {
     float inputPeak[2] {}, outputPeak[2] {}, wetPeak[2] {};
     float wetCorrelation = 1.0f;      // block correlation coefficient of the wet bus
+    float outputCorrelation = 1.0f;   // v0.5: the same for the output
+    double wetEnergy[3] {};           // v0.5: sums L^2, R^2, LR of the wet in the block (meters integrate them)
+    double outputEnergy[3] {};        // v0.5: the same for the output
     float guardReductionDb = 0.0f;    // Cycle Guard attenuation of the back edges (0 when idle)
     float protectionReductionDb = 0.0f; // output protection attenuation (0 when idle)
     // Intelligent controls (v0.3): largest reductions in the block, dB.
@@ -173,6 +178,16 @@ public:
     [[nodiscard]] bool isConvolutionCrossfading() const noexcept { return convNode.getEngine().isCrossfading(); }
     /** Any thread. */
     [[nodiscard]] bool isConvolutionInUse (const PreparedConvolution* p) const noexcept { return convNode.isInUse (p); }
+    /** v0.5 (audio thread, lock-free): tail of the IR in use, seconds (hybrid: split + longest decay). */
+    [[nodiscard]] double convolutionTailSeconds (double hybridDecayScale) const noexcept
+    {
+        const auto* p = convNode.getPrepared();
+        if (p == nullptr)
+            return 0.0;
+        if (p->mode == ConvolutionMode::Hybrid)
+            return p->tail.splitS + p->tail.longestDecay() * std::clamp (hybridDecayScale, 0.1, 10.0);
+        return p->irLengthS;
+    }
 
 private:
     static constexpr int kChunk = 64;
@@ -231,6 +246,9 @@ private:
     ParametricEq eqInput, eqEarly, eqLate, eqDelay, eqPing, eqOutput;
     GraphicEq geqInput, geqOutput;
     ReverbGate gate;              // v0.5
+    Biquad bassMonoHp[2];         // v0.5: 4th-order Linkwitz-Riley high-pass of the wet's side
+    double bassMonoNow = 0.0;     // frequency the filters are set to (0: off)
+    double bassMonoMix = 0.0;     // 0 .. 1, glides in 20 ms when switched
     SpectrumTap* spectrumTap = nullptr; // v0.5 live analyser feed (owned by the plug-in)
     double tapWet[2][kChunk] {};
     GraphicEq toneEq;             // v0.5 tonal correction of the late network (LateSettings::toneCorrection)

@@ -20,6 +20,9 @@ struct MeterState
     std::atomic<float> inputPeak[2] {}, outputPeak[2] {}, wetPeak[2] {};
     std::atomic<float> guardReductionDb {}, protectionReductionDb {};
     std::atomic<float> wetCorrelation { 1.0f };
+    // v0.5 correlation meters: energy sums since the last read (L^2, R^2, LR) of the wet and the output
+    std::atomic<double> wetSums[3] {}, outputSums[3] {};
+    std::atomic<int> paused { 0 };            // v0.5: 1 while the engine rests on silence
     std::atomic<int> stabilityStatus { 0 };   // StabilityReport::Status
     std::atomic<float> gainBound {}, marginDb {};
     std::atomic<int> cycleMask { 0 };         // bit n: node n lies on a feedback cycle
@@ -112,6 +115,7 @@ private:
     juce::AudioProcessorEditor* createEditor() override;
     void publishMeters() noexcept;
     void handleMidi (const juce::MidiBuffer& midi) noexcept;
+    bool restOnSilence (juce::AudioBuffer<float>& buffer, float loudestInput) noexcept;
     void applyMorph (std::array<float, kMaxParameters>& values) noexcept;
 
     juce::AudioProcessorValueTreeState state;
@@ -152,6 +156,9 @@ private:
     float midiMorphValue = -1.0f;                    // 0 .. 1 once a CC arrived
     std::atomic<bool> midiFreezeOn { false };
     std::atomic<float> uiScale { 1.0f };
+    // v0.5 pause on silence: samples of silent input and of silent output so far, and the tail time
+    // after which the engine may rest (from the settings mapped last).
+    double silentInput = 0.0, silentOutput = 0.0, restAfterS = 1.0e9;
     std::atomic<float> midiMorph { -1.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteReverbProcessor)

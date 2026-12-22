@@ -403,3 +403,33 @@ TEST_CASE ("v0.5 gate on the reverb: open while the key plays and for the hold, 
     REQUIRE_THAT (10.0 * std::log10 (energy (gated.l, 0.06, 0.2) / energy (plain.l, 0.06, 0.2)), Catch::Matchers::WithinAbs (0.0, 0.5));
     REQUIRE (energy (gated.l, 0.45, 1.0) < 1.0e-6 * energy (plain.l, 0.45, 1.0));
 }
+
+TEST_CASE ("v0.5 wet bass mono removes the side below its frequency, leaves the mid", "[smart][bassmono]")
+{
+    const auto in = noise (2.0, 0.3, 0.3, 33u);
+    auto lowEnergy = [] (const std::vector<float>& a, const std::vector<float>& b, double sign) {
+        // (a + sign b) / 2 through four one-pole low-passes at 60 Hz, energy from 0.3 to 1.8 s.
+        double y[4] {}, e = 0.0;
+        const double k = 1.0 - std::exp (-kTwoPi * 60.0 / kFs);
+        for (std::size_t i = 0; i < a.size(); ++i)
+        {
+            double x = 0.5 * ((double) a[i] + sign * (double) b[i]);
+            for (double& s : y)
+                x = s += k * (x - s);
+            if (i > (std::size_t) (0.3 * kFs) && i < (std::size_t) (1.8 * kFs))
+                e += x * x;
+        }
+        return e;
+    };
+    auto s = wetOnly();
+    auto owner = std::make_unique<ZusteEngine>();
+    const auto plain = render (s, in, nullptr, owner.get());
+    s.bassMonoHz = 150.0;
+    auto owner2 = std::make_unique<ZusteEngine>();
+    const auto mono = render (s, in, nullptr, owner2.get());
+    const double sidePlain = lowEnergy (plain.l, plain.r, -1.0), sideMono = lowEnergy (mono.l, mono.r, -1.0);
+    const double midPlain = lowEnergy (plain.l, plain.r, 1.0), midMono = lowEnergy (mono.l, mono.r, 1.0);
+    INFO ("low side " << 10.0 * std::log10 (sideMono / sidePlain) << " dB, low mid " << 10.0 * std::log10 (midMono / midPlain) << " dB");
+    REQUIRE (sideMono < 0.05 * sidePlain);                              // at least 13 dB less side below 60 Hz
+    REQUIRE_THAT (10.0 * std::log10 (midMono / midPlain), Catch::Matchers::WithinAbs (0.0, 0.1)); // mid unchanged
+}
