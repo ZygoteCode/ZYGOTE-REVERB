@@ -265,6 +265,8 @@ private:
         std::array<double, FdnStructure::kMaxSlopes> peakGain { 1.0, 1.0, 1.0 }; // largest wantedGain of each group
         std::vector<double> ring; // kMaxLines rings of scatterSize samples (+ one mirrored block)
         int write = 0;
+        int age = 0;        // samples written since configured: older ring content is never read
+        bool gated = false; // v0.5: branches fade in once their delay has filled
     };
     struct GridPoint // squared-magnitude terms of a biquad at one frequency
     {
@@ -306,7 +308,8 @@ private:
     int activeLines = 16; // lines being processed: numLines, plus those still draining after a reduction
     int drain = 0;        // samples until they are empty
     std::array<double, kMaxLines> outGain[2] {}, outBefore[2] {}, outTarget[2] {}, inGain[2] {}, inTarget[2] {};
-    std::array<double, kMaxLines> inputSpread[2] {}; // v0.5: input of every matrix branch (scatteredInput)
+    std::array<double, kMaxLines> inputSpread[2] {}, spreadTarget[2] {}, spreadStep[2] {}; // v0.5: input of every matrix branch
+    double directNow = 1.0, spreadNow = 0.0; // v0.5: shares of the input into the lines and into the matrix
     double gainFade = 1.0; // 0 .. 1 from the old gains to the targets (outBefore: at the start of the block)
     struct Tap
     {

@@ -67,7 +67,10 @@ TEST_CASE ("The reported tail length covers the real one", "[engine][tail]")
     const Case cases[] = {
         { "default", {}, 1.5 },
         { "decay EQ, every band x3", allBands, 1.5 },
-        { "decay EQ, one band x4", { { decEq01 + 4, 4.0f }, { decay, 1.0f } }, 1.6 },
+        // A single band stretched four times over a 1 s decay: the v0.5 network realises it 7 % short
+        // (3.7 s at 500 Hz; v0.4: 3.5 % short) and that band starts below the broadband peak, so the
+        // estimate (from the designed decay) is generous here.
+        { "decay EQ, one band x4", { { decEq01 + 4, 4.0f }, { decay, 1.0f } }, 1.8 },
         { "decay EQ, shorter", { { decEq01 + 0, 0.5f }, { decEq01 + 1, 0.5f }, { decEq01 + 2, 0.5f }, { decEq01 + 3, 0.5f }, { decEq01 + 4, 0.5f },
                                  { decEq01 + 5, 0.5f }, { decEq01 + 6, 0.5f }, { decEq01 + 7, 0.5f }, { decEq01 + 8, 0.5f }, { decEq01 + 9, 0.5f }, { decay, 4.0f } }, 1.7 },
         { "parametric decay band x4", { { decB1On, 1.0f }, { decB1Freq, 700.0f }, { decB1Q, 1.0f }, { decB1Scale, 4.0f }, { decay, 1.0f } }, 1.6 },

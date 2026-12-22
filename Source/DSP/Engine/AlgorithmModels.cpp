@@ -29,6 +29,7 @@ namespace
     constexpr double kLoopDelayS = 1.3;
     constexpr double kMaxScatterMeanMs = 30.0; // scattering delays spread over 0 .. 2 x mean
     constexpr double kMaxHoldShare = 0.03;     // mean scattering delay at most 3 % of T60
+    constexpr double kScatterStepMs = 5.0;     // the mean scattering delay moves in steps
     constexpr double kDirectInput = 0.25;      // share of the input energy entering the lines at once
     constexpr double kLn10 = 2.302585092994046;
 
@@ -172,7 +173,10 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
             const double meanLineMs = 1.0e3 * lineSumS / lines;
             const double before = 0.5 * s.scatterMs;
             const double wanted = 1.0e3 * std::max (0.0, kLoopDelayS - lineSumS) / lines;
-            const double mean = std::clamp (wanted, before, std::max (before, std::min (kMaxScatterMeanMs, kMaxHoldShare * 1.0e3 * t60)));
+            // In steps of 5 ms: moving Size, Decay or Diffusion changes the matrix (a crossfade of
+            // two networks) only when a step is crossed, not at every value.
+            const double cap = std::floor (std::min (kMaxScatterMeanMs, kMaxHoldShare * 1.0e3 * t60) / kScatterStepMs) * kScatterStepMs;
+            const double mean = std::min (cap, std::ceil (std::max (wanted, 0.0) / kScatterStepMs) * kScatterStepMs);
             if (mean > before + 1.0e-6) // (long lines already give the density: the v0.4 network as it was)
             {
                 s.scatterMs = 2.0 * mean;
@@ -189,7 +193,7 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
                 const double span = 2.0 * (mean - before);
                 const double grown = std::expm1 (rate * span) / (rate * span);
                 const double held = kDirectInput + (1.0 - kDirectInput) * grown;
-                s.outputScale = std::sqrt (pass / held);
+                s.outputScale = std::sqrt (pass / held); // within 0.5 dB rms of v0.4 (1.7 dB at most, small Ambience)
             }
         }
     }
