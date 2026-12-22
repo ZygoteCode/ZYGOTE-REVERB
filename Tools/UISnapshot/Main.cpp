@@ -13,6 +13,7 @@
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PluginProcessor.h"
 #include "GUI/PresetBrowser.h"
+#include "GUI/IrBrowser.h"
 
 #include "DSP/Routing/InteractionMatrix.h"
 
@@ -73,7 +74,7 @@ int main (int argc, char** argv)
         set ("convSource", (float) convSource);
     int eqPage = -1;
     bool analyse = false;
-    int browserTags = -1;
+    int browserTags = -1, irSort = -1;
     for (const auto& [id, value] : overrides)
     {
         if (id == "eqPage")
@@ -96,6 +97,11 @@ int main (int argc, char** argv)
             browserTags = (int) value;
             continue;
         }
+        if (id == "irBrowser") // v0.5: renders the IR browser (value: sort 1 name, 2 length, 3 decay)
+        {
+            irSort = (int) value;
+            continue;
+        }
         if (state.getParameter (id) == nullptr)
         {
             std::printf ("unknown parameter: %s\n", id.toRawUTF8());
@@ -110,6 +116,22 @@ int main (int argc, char** argv)
     processor.prepareToPlay (fs, block);
     processor.getConvolutionManager().waitUntilIdle (30000); // IR built before the first block
 
+    if (irSort >= 1)
+    {
+        const auto folder = zygote::presets::PresetManager::getRootDirectory().getChildFile ("IRs");
+        zygote::ui::IrBrowser browser (zygote::ui::collectImpulseResponses (folder), {}, folder.getFullPathName());
+        for (auto* child : browser.getChildren())
+            if (auto* box = dynamic_cast<juce::ComboBox*> (child))
+                box->setSelectedId (irSort);
+        const auto image = browser.createComponentSnapshot (browser.getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream stream (out);
+        stream.setPosition (0);
+        stream.truncate();
+        juce::PNGImageFormat png;
+        png.writeImageToStream (image, stream);
+        std::printf ("wrote %s (IR browser)\n", out.getFullPathName().toRawUTF8());
+        return 0;
+    }
     if (browserTags >= 0)
     {
         zygote::ui::PresetBrowser browser (processor.getPresetManager(), [] (int) {});

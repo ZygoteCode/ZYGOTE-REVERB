@@ -1,4 +1,6 @@
 #include "GUI/ConvolutionPanel.h"
+#include "GUI/IrBrowser.h"
+#include "Presets/PresetManager.h"
 
 #include "DSP/Convolution/IrRecipe.h"
 #include "DSP/Engine/ParameterSpecs.h"
@@ -51,6 +53,10 @@ ConvolutionPanel::ConvolutionPanel (juce::AudioProcessorValueTreeState& s, Convo
     captureButton.setTooltip ("Renders the current algorithmic reverb (every node except CONV, wet only) into a 4-channel true-stereo "
                               "IR file in Documents/ZYGOTE REVERB/IR Captures and loads it as the user IR.");
     loadButton.onClick = [this] { chooseFile(); };
+    browseButton.onClick = [this] { showBrowser(); };
+    browseButton.setTooltip ("Browse the built-in IRs and the IR folder (Documents/ZYGOTE REVERB/IRs): search, tags, sort by length "
+                             "or decay; a click loads the IR at once.");
+    addAndMakeVisible (browseButton);
     captureButton.onClick = [this] {
         if (! host.capture)
             return;
@@ -132,6 +138,32 @@ void ConvolutionPanel::useUserFile()
     }
 }
 
+void ConvolutionPanel::showBrowser()
+{
+    const auto folder = presets::PresetManager::getRootDirectory().getChildFile ("IRs");
+    folder.createDirectory();
+    auto browser = std::make_unique<IrBrowser> (
+        collectImpulseResponses (folder),
+        [safe = juce::Component::SafePointer<ConvolutionPanel> (this)] (const IrEntry& e) {
+            if (safe == nullptr)
+                return;
+            if (e.source > 0)
+            {
+                safe->setParameter ("convSource", (float) e.source);
+                safe->setParameter ("convMorph", 0.0f);
+                if (auto* on = safe->state.getRawParameterValue ("onConv"); on != nullptr && on->load() < 0.5f)
+                    safe->setParameter ("onConv", 1.0f);
+            }
+            else if (safe->host.setUserFile)
+            {
+                safe->host.setUserFile (e.file);
+                safe->useUserFile();
+            }
+        },
+        folder.getFullPathName());
+    juce::CallOutBox::launchAsynchronously (std::move (browser), browseButton.getScreenBounds(), nullptr);
+}
+
 void ConvolutionPanel::chooseFile()
 {
     chooser = std::make_unique<juce::FileChooser> ("Load an impulse response", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
@@ -166,8 +198,11 @@ void ConvolutionPanel::resized()
     sourceB.setBounds (morphRow.withSizeKeepingCentre (morphRow.getWidth(), 44));
     left.removeFromTop (4);
     auto buttons = left.removeFromTop (26);
-    loadButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 - 3));
-    buttons.removeFromLeft (6);
+    const int third = (buttons.getWidth() - 8) / 3;
+    loadButton.setBounds (buttons.removeFromLeft (third));
+    buttons.removeFromLeft (4);
+    browseButton.setBounds (buttons.removeFromLeft (third));
+    buttons.removeFromLeft (4);
     captureButton.setBounds (buttons);
     left.removeFromTop (6);
     mode.setBounds (left.removeFromTop (26));

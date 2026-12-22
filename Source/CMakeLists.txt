@@ -31,6 +31,7 @@ target_sources(zygote_reverb_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/PresetBrowser.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/SpectrumDisplay.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/ModulationPanel.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUI/IrBrowser.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Displays.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/Panels.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/GUI/IrDisplay.cpp"

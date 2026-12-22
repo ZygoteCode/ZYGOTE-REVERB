@@ -47,7 +47,8 @@ private:
     Knob morph;
     SegmentedSelector mode;
     Toggle reverse;
-    juce::TextButton loadButton { "LOAD IR FILE..." }, captureButton { "CAPTURE REVERB" };
+    juce::TextButton loadButton { "LOAD..." }, captureButton { "CAPTURE" }, browseButton { "BROWSE" }; // v0.5 browser
+    void showBrowser();
     IrDisplay display;
     juce::OwnedArray<Knob> knobs, springKnobs;
     bool springShown = false;
