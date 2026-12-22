@@ -34,14 +34,14 @@ IrRecipe settingsForSource (const IrRecipe& recipe, int source)
     return r;
 }
 
-IrData generateIrSource (int source, const IrRecipe& recipe, double fs)
+IrData generateIrSource (int source, const IrRecipe& recipe, double fs, const std::function<bool()>& cancelled)
 {
     if (source == springSource())
         return generateSpringIr (recipe.spring, fs);
     if (source == plateSource())
-        return generatePlateIr (recipe.plate, fs);
+        return generatePlateIr (recipe.plate, fs, cancelled);
     if (source == roomSource())
-        return generateDesignedRoomIr (recipe.room, fs);
+        return generateDesignedRoomIr (recipe.room, fs, cancelled);
     if (source >= 1 && source < springSource())
         return generateSyntheticIr (builtInSyntheticIrs()[(std::size_t) source - 1], fs);
     return {};

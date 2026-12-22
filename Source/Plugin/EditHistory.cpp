@@ -1,5 +1,7 @@
 #include "Plugin/EditHistory.h"
 
+#include <cmath>
+
 namespace zygote::reverb::plugin
 {
 const juce::Identifier EditHistory::kCompareType { "ABCompare" };
@@ -73,6 +75,18 @@ void EditHistory::open()
     pendingSlot = activeSlot;
 }
 
+bool EditHistory::continues (const Step& last, const Step& next) const noexcept
+{
+    // The same controls moved again right after: a mouse wheel sends one gesture per notch.
+    if (! last.gesture || ! next.gesture || next.finished - last.finished > kMergeMs || last.changes.size() != next.changes.size()
+        || last.slotAfter != next.slotBefore || next.slotBefore != next.slotAfter || last.contextAfter != next.contextAfter)
+        return false;
+    for (size_t i = 0; i < next.changes.size(); ++i)
+        if (last.changes[i].index != next.changes[i].index)
+            return false;
+    return true;
+}
+
 void EditHistory::close()
 {
     if (depth == 0 || --depth > 0)
@@ -84,12 +98,23 @@ void EditHistory::close()
             step.changes.push_back ({ (int) i, pending[i], now[i] });
     step.contextBefore = pendingContext;
     step.contextAfter = getContext != nullptr ? getContext() : juce::String();
+    step.gesture = ! allParameters;
+    step.finished = juce::Time::getMillisecondCounter();
 
     std::lock_guard<std::mutex> guard (lock);
     step.slotBefore = pendingSlot;
     step.slotAfter = activeSlot;
     if (step.changes.empty() && step.slotBefore == step.slotAfter && step.contextBefore == step.contextAfter)
         return;
+    if (position > 0 && position == steps.size() && continues (steps.back(), step))
+    {
+        auto& last = steps.back();
+        for (size_t i = 0; i < step.changes.size(); ++i)
+            last.changes[i].after = step.changes[i].after;
+        last.finished = step.finished;
+        changeCount.fetch_add (1, std::memory_order_relaxed);
+        return;
+    }
     steps.resize (position);
     steps.push_back (std::move (step));
     if (steps.size() > maxSteps)
@@ -201,8 +226,8 @@ bool EditHistory::undoOrRedo (bool isUndo)
     applying = true;
     for (const auto& c : step.changes)
         applyValue (c.index, isUndo ? c.before : c.after);
-    if (setContext != nullptr)
-        setContext (isUndo ? step.contextBefore : step.contextAfter);
+    if (const auto& context = isUndo ? step.contextBefore : step.contextAfter; setContext != nullptr && context.isNotEmpty())
+        setContext (context);
     applying = false;
     changeCount.fetch_add (1, std::memory_order_relaxed);
     return true;
@@ -245,7 +270,7 @@ void EditHistory::selectSlot (int slot)
     for (size_t i = 0; i < live.size(); ++i)
         if (! monitoring[i] && ! sessionSetting[i])
             applyValue ((int) i, load[i]);
-    if (setContext != nullptr)
+    if (setContext != nullptr && loadContext.isNotEmpty())
         setContext (loadContext);
     applying = false;
     endAction();
@@ -266,6 +291,12 @@ std::vector<float> EditHistory::getOtherSlotValues() const
 {
     std::lock_guard<std::mutex> guard (lock);
     return otherSlot;
+}
+
+juce::String EditHistory::getOtherSlotContext() const
+{
+    std::lock_guard<std::mutex> guard (lock);
+    return otherSlot.empty() ? juce::String() : otherContext;
 }
 
 juce::ValueTree EditHistory::saveCompareState() const
@@ -307,7 +338,8 @@ void EditHistory::restoreCompareState (const juce::ValueTree& tree)
             for (size_t i = 0; i < live.size(); ++i)
                 if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (parameters[(int) i]))
                     if (! monitoring[i] && ! sessionSetting[i] && slot.hasProperty (ranged->getParameterID()))
-                        otherSlot[i] = ranged->convertTo0to1 ((float) slot.getProperty (ranged->getParameterID()));
+                        if (const auto plain = (float) slot.getProperty (ranged->getParameterID()); std::isfinite (plain))
+                            otherSlot[i] = ranged->convertTo0to1 (ranged->getNormalisableRange().getRange().clipValue (plain));
             otherContext = slot.getProperty (kPresetProperty).toString();
         }
     }

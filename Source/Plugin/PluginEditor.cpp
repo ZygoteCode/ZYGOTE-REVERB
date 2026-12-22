@@ -82,7 +82,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
             auto& analyzer = p.getTailAnalyzer();
             const auto currentValues = [&p] {
                 std::array<float, kMaxParameters> v {};
-                p.readParameters (v);
+                p.readHeard (v);
                 return v;
             };
             // The IR in use while the convolution node is on (its tail is part of the sound).
@@ -156,11 +156,11 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
             host.getInfo = [&manager] { return manager.getInfo(); };
             host.getInfoSerial = [&manager] { return manager.getInfoSerial(); };
             host.setUserFile = [&manager] (const juce::File& f) { manager.setUserIrFile (f.getFullPathName()); };
-            host.capture = [&p, &manager] (std::function<void (bool, const juce::String&)> done) {
+            host.capture = [&p, &manager] (std::function<void (const juce::File&)> done) {
                 std::array<float, kMaxParameters> values {};
-                p.readParameters (values);
-                manager.requestCapture (values, p.getLastTempo(), [done] (const juce::Result& r, const juce::File&) {
-                    done (r.wasOk(), r.getErrorMessage());
+                p.readHeard (values);
+                manager.requestCapture (values, p.getLastTempo(), [done] (const juce::Result& r, const juce::File& file) {
+                    done (r.wasOk() ? file : juce::File());
                 });
             };
             panel = convolutionPanel = new ui::ConvolutionPanel (state, std::move (host));
@@ -208,6 +208,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         morphSlider.setSliderStyle (juce::Slider::LinearHorizontal);
         morphSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 18);
         morphSlider.setTooltip (ui::parameterTooltip ("abMorph", "A/B Morph"));
+        morphSlider.setParameterMenu (state, "abMorph");
         addAndMakeVisible (morphSlider);
         morphLabel.setFont (ui::font (10.0f, true));
         morphLabel.setColour (juce::Label::textColourId, c::textMuted);
@@ -265,25 +266,21 @@ void ZygoteReverbEditor::showAssistant()
 
 bool ZygoteReverbEditor::keyPressed (const juce::KeyPress& key)
 {
+    // With nothing to undo or redo here the key belongs to the host.
     const auto mods = key.getModifiers();
-    if (mods.isCommandDown() && key.getKeyCode() == 'Z')
-    {
-        mods.isShiftDown() ? processor.getEditHistory().redo() : processor.getEditHistory().undo();
-        refreshEditButtons();
-        return true;
-    }
-    if (mods.isCommandDown() && key.getKeyCode() == 'Y')
-    {
-        processor.getEditHistory().redo();
-        refreshEditButtons();
-        return true;
-    }
-    return false;
+    const bool z = key.getKeyCode() == 'Z', redo = (z && mods.isShiftDown()) || key.getKeyCode() == 'Y';
+    if (! mods.isCommandDown() || ! (z || redo))
+        return false;
+    auto& history = processor.getEditHistory();
+    const bool done = redo ? history.redo() : history.undo();
+    refreshEditButtons();
+    return done;
 }
 
 ZygoteReverbEditor::~ZygoteReverbEditor()
 {
     stopTimer();
+    juce::PopupMenu::dismissAllActiveMenus(); // (they use this editor's look and its controls)
     processor.getEditHistory().commitOpenActions();
     presetBar.setEditHistory (nullptr);
     processor.getTailRecorder().setEnabled (false); // nobody reads the recordings any more
@@ -393,8 +390,15 @@ void ZygoteReverbEditor::timerCallback()
           << (m.paused.load (std::memory_order_relaxed) != 0 ? "  |  resting (0 % CPU)" : "") << "\n";
         s << "Cycle Guard " << (guard > 0.05f ? "-" + juce::String (guard, 1) + " dB" : juce::String ("idle"))
           << "  |  Protection " << (protect > 0.05f ? "-" + juce::String (protect, 1) + " dB" : juce::String ("idle"));
+        juce::StringArray notes;
+        if (processor.isMidiFreezing())
+            notes.add ("Frozen by MIDI");
+        if (const float morph = processor.getMidiMorph(); morph >= 0.0f)
+            notes.add ("Morph " + juce::String (juce::roundToInt (100.0f * morph)) + " % by MIDI");
         if (m.sidechainMissing.load (std::memory_order_relaxed) != 0)
-            s << "\nDucking key: no sidechain, input used";
+            notes.add ("Ducking key: no sidechain, input used");
+        if (! notes.isEmpty())
+            s << "\n" << notes.joinIntoString ("  |  ");
         statusLabel.setText (s, juce::dontSendNotification);
         if (guard > 0.05f && currentDisplay == 2)
             graphDisplay.setModel (model);

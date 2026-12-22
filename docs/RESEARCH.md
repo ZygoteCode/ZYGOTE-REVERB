@@ -412,7 +412,7 @@ Che cosa la ricerca ha indicato e che cosa è diventato codice:
 **Brevetti** (segnalazione, non parere legale; stati da indici pubblici, da ricontrollare prima di un uso commerciale):
 
 - **Adaptive Decay** e bande in dB/s stanno nella stessa area di DTS US 10,243,534 (decay EQ per linea, fino a circa il 2036), già
-  segnalato per il decay EQ. La scelta di pubblicare spetta al titolare del progetto.
+  segnalato per il decay EQ. Il titolare del progetto ha scelto di pubblicarli.
 - **"Libera la sorgente"** dell'assistente: i brevetti sulla riduzione automatica del mascheramento fra tracce (per esempio
   NI/iZotope US 11,469,731) e sul ducking selettivo in frequenza (Harman US 9,813,039, Apple US 8,929,561) riguardano
   elaborazioni che confrontano segnali o si adattano mentre suonano. Qui l'utente avvia una misura del solo ingresso e

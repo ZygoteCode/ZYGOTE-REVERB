@@ -160,12 +160,12 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "rdWalls", "Room Designer: material of the walls (absorption per octave from published tables)." },
         { "rdFloor", "Room Designer: material of the floor." },
         { "rdCeiling", "Room Designer: material of the ceiling." },
-        { "rdDistance", "Room Designer: distance of the source from the listener." },
+        { "rdDistance", "Room Designer: distance of the source from the listener. The gap before the first reflection follows (the dry signal is the direct sound)." },
         { "abMorph", "Moves continuously from the slot you are editing (0 %) to the other A/B slot (100 %): every continuous "
-                     "control glides along its own range, choices and switches change half way. Automatable; MIDI can drive it." },
+                     "control glides along its own range; choices, switches and the impulse response change half way. Automatable; MIDI can drive it." },
         { "midiFreeze", "MIDI notes freeze the tail. Hold: frozen while any note is down. Toggle: each note switches the freeze. "
                         "The FREEZE button is unaffected (either one freezes)." },
-        { "midiMorphCc", "A MIDI controller that drives the A/B Morph (0..127 -> 0..100 %), e.g. the mod wheel." },
+        { "midiMorphCc", "A MIDI controller that drives the A/B Morph (0..127 -> 0..100 %), e.g. the mod wheel, until the MORPH control itself moves." },
         { "toneCorrection", "Jot's tonal correction: the tail's energy becomes flat over frequency, so a band that rings longer "
                             "(Low Decay above 1, decay EQ boosts) no longer sounds louder too. Changes the colour, not the decay." },
         { "motion", "Movement of the tail without detuning: the feedback matrix turns slowly (speed: Mod Rate), so the "
@@ -184,7 +184,7 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
                          "repeats keep their time until the control rests, then change between two repeats." },
         { "dlyReverse", "Plays every repeat backwards, in chunks of the delay time." },
         { "dlyPitch", "Transposes every repeat, again at every pass: +12 climbs an octave per repeat, -5 falls by fourths, small "
-                      "intervals drift. 0 = off. The repeats stay in time from 30 ms up; the taps of Multi-Tap keep their pitch." },
+                      "intervals drift. 0 = off. The repeats stay in time from 30 ms up (played backwards they come 30 ms late); the taps of Multi-Tap keep their pitch." },
         { "dlyInterp", "How the delay and ping-pong lines are read between samples (modulation, glides, tape). Hermite: "
                        "smooth when the time moves. Lagrange: flatter at high frequencies for repeats that sit between samples." },
         { "engine", "Current: the v0.5 sound (a tail without metallic ringing in small rooms and plates, more exact EQs). "

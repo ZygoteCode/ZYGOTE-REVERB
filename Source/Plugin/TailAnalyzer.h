@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -44,14 +45,14 @@ public:
 
     /** The work itself (tests and tools): render, then analyse. */
     static TailAnalysis analyse (const std::array<float, kMaxParameters>& values, double tempoBpm, double sampleRate,
-                                 const PreparedConvolution* convolution = nullptr);
+                                 const PreparedConvolution* convolution = nullptr, const std::function<bool()>& cancelled = {});
 
 private:
     void publish (TailAnalysis a, std::uint64_t hash, bool recorded);
 
     std::thread worker;
     std::atomic<bool> fromAudio { false };
-    std::atomic<bool> busy { false };
+    std::atomic<bool> busy { false }, stopping { false };
     std::atomic<std::uint64_t> serial { 0 }, analysedHash { 0 };
     mutable std::mutex mutex;
     TailAnalysis result;

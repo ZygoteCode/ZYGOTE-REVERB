@@ -59,12 +59,12 @@ The plug-in appears as **ZYGOTE REVERB** by ZygoteCode. All formats contain the 
 2. Turn on **LOCK** first if you want to keep your own Dry and Wet levels while you browse.
 3. Four controls change a reverb the most, all in the REVERB panel: **Size** (how big), **Decay** (how long), **Pre-Delay** (how far behind the source) and **High Decay** (how fast the highs die).
 4. If the reverb covers the source, open **SMART** and raise **Range** under *Reverb ducking*; or press **ASSIST** and let the plug-in listen for eight seconds.
-5. Everything can be undone (**UNDO**, Ctrl+Z), and **A / B** compares two complete settings.
+5. **UNDO** (Ctrl+Z) takes back whatever you change, and **A / B** compares two complete settings.
 
 **Working with the controls**
 
 - Drag up, down or sideways. Hold **Shift** for fine steps. Double-click returns to the default. Click the number to type a value.
-- **Right-click** any control: reset it, modulate it with an LFO or the input envelope, or open the host's own menu for that parameter (automation, MIDI learn, whatever your host offers).
+- **Right-click** any control, buttons and lists included: reset it, modulate it with an LFO or the input envelope (where that makes sense), or open the host's own menu for that parameter (automation, MIDI learn, whatever your host offers).
 - Rest the mouse on a control for its explanation.
 - On its own panel an effect's name is left out of the labels: the host's *Delay Feedback* is **FEEDBACK** in the DELAY panel.
 - Drop a WAV, AIFF or FLAC file anywhere on the window to load it as an impulse response.
@@ -155,7 +155,7 @@ Loops are allowed, for example TAIL → DELAY → TAIL. The plug-in checks every
 - **Bits** — 6 to 16. The converters change their range with the level, as the originals did, so the grain follows the tail instead of becoming a constant hiss.
 - **Aliasing** — how much their filters let through beyond half the clock, which folds back as metallic partials.
 
-The rest of the sound is untouched, and the short delay of the converters is taken off the pre-delay. This is a model of the *technique*, not of a particular unit.
+The rest of the sound is untouched. The short delay of the converters (1.3 ms at 24 kHz, 18 ms at 4 kHz) is taken off the pre-delay as far as there is any. This is a model of the *technique*, not of a particular unit.
 
 ## 7. EARLY — the early reflections
 
@@ -175,7 +175,7 @@ The first reflections tell the ear how large a room is and where the source stan
 
 - **Feedback** goes to 98 % and always dies away. **Cross Feedback** sends repeats to the other side.
 - In the loop: low cut, high cut, **Drive** (saturation), **Diffusion** (repeats melt together), **Wow** and **Flutter**, and a three-band **feedback EQ** in the EQ panel.
-- **Repeat Pitch** transposes every repeat, and again at every pass: +12 climbs an octave per repeat, −5 falls by fourths, ±1 drifts. 0 is off. Repeats stay in time for delay times above 30 ms.
+- **Repeat Pitch** transposes every repeat, and again at every pass: +12 climbs an octave per repeat, −5 falls by fourths, ±1 drifts. 0 is off. Repeats stay in time for delay times above 30 ms; with **Reverse** they come 30 ms late.
 - **Reverse** plays each repeat backwards.
 - **Time Change** decides what a new delay time does: *Crossfade* (clean), *Glide* (bends the pitch), *Tape* (a machine changing speed, one octave at most), *Jump* (immediate), *Hold* (waits until the control rests and a repeat ends).
 - **Delay Ducking** lowers the repeats while the source plays. **Delay Freeze** loops what is in the delay.
@@ -212,11 +212,11 @@ Convolution plays your sound through the recorded (or computed) response of a sp
 | **Physical Plate** | a steel plate 1–2.4 m long, computed mode by mode (up to 18 kHz): size, decay, damping, pickups |
 | **Room Designer** | a room from its width, length and height and the materials of walls, floor and ceiling |
 
-The Room Designer follows room acoustics: the decay of each octave from the absorption of ten materials and of the air, mirror reflections from the geometry, and a diffuse field with the level, density and stereo width the room would have. **Distance** moves the source away from you.
+The Room Designer follows room acoustics: the decay of each octave from the absorption of ten materials and of the air, mirror reflections from the geometry, and a diffuse field with the level, density and stereo width the room would have. **Distance** moves the source away from you, and the gap before the first reflection follows: the dry signal is the direct sound. How loud the room is remains your choice (**Wet**, **Conv Level**).
 
 These are models of physics, not of a particular product or place.
 
-**Shaping:** **IR Start** and **IR Length** trim, **Reverse** plays backwards, **Conv Pre-Delay**, **Low Cut**, **High Cut** and **Width** act on the output. **Morph** moves between two sources: levels and decay times in between, one space instead of two on top of each other.
+**Shaping:** **IR Start** and **IR Length** trim, **Reverse** plays backwards, **Conv Pre-Delay**, **Low Cut**, **High Cut** and **Width** act on the output. **Morph** moves between two sources: levels and decay times in between, one space instead of two on top of each other. What a response is built from (IR Start, IR Length, Reverse, Morph and the controls of spring, plate and room) takes effect a moment after you stop moving it; the others act at once.
 
 **Hybrid** uses the response only up to **Hybrid Split** and continues with an algorithmic tail matched to it in ten octaves. The decay is then a live control (**Hybrid Decay**), and long responses cost far less CPU.
 
@@ -246,7 +246,7 @@ Two different things live here.
 
 Every control here is completely transparent at zero, and the panel shows what each one is doing.
 
-- **Ducking** lowers the reverb while the source plays and lets it bloom in the gaps. **Range** is the largest reduction. The **Key** is the input or the sidechain; the **Target** is the whole wet signal, the reverb nodes, or only the tail (the early reflections then keep the sense of space). If no sidechain is connected the plug-in says so and uses the input.
+- **Ducking** lowers the reverb while the source plays and lets it bloom in the gaps. **Range** is the largest reduction. The **Key** is the input or the sidechain; the **Target** is the whole wet signal, the reverb nodes, or only the tail (the early reflections then keep the sense of space). If no sidechain is connected the plug-in says so and uses the input (CLAP and LV2 hosts do not tell: there it counts as connected once a sound has arrived on it).
 - **Transient guard** lets attacks into the reverb more softly, so drums and consonants do not splash. No latency.
 - **Vocal clarity:** *De-Ess* keeps sibilants out of the reverb, *Low-Mid* tames the build-up around 300 Hz. The dry voice is not touched.
 - **Adaptive Damping** acts on one band only while it rings above balance. As **Wet EQ** it cuts the level of that band; as **Decay** it shortens the band's decay inside the reverb, so the resonance stops sooner instead of just sounding quieter.
@@ -255,7 +255,7 @@ Every control here is completely transparent at zero, and the panel shows what e
 
 ![The MOD panel](images/manual/mod.png)
 
-Two LFOs and the envelope of the input move any continuous control. Six slots, each with a source, a target and an amount (100 % = the whole range of the target).
+Two LFOs and the envelope of the input move any continuous control, the sends of the ROUTING panel included. Six slots, each with a source, a target and an amount (100 % = the whole range of the target). Not in the list: what an impulse response is built from (IR start and length, split, IR morph, and the controls of spring, plate and room), because a new response takes a moment to compute.
 
 - The LFOs have seven shapes, free rate or note values. While the host plays, a synchronised LFO is locked to the beat, so a bounce repeats exactly.
 - The **input envelope** goes from 0 at −60 dBFS to 1 at full scale.
@@ -288,9 +288,9 @@ Two LFOs and the envelope of the input move any continuous control. Six slots, e
 - **Wet Bass Mono** folds the reverb to mono below a frequency: a firm low end for vinyl, clubs and mono playback.
 - **PROTECTION** (next to the levels) catches peaks above +6 dBFS. It does nothing in normal use and shows when it acts.
 
-**MIDI.** Route MIDI to the plug-in and set **MIDI Freeze** to *Hold* (the tail is frozen while any note is down) or *Toggle* (each note switches). **MIDI Morph CC** lets the mod wheel, breath, foot, expression or sustain controller drive the A/B Morph.
+**MIDI.** Route MIDI to the plug-in and set **MIDI Freeze** to *Hold* (the tail is frozen while any note is down) or *Toggle* (each note switches). **MIDI Morph CC** lets the mod wheel, breath, foot, expression or sustain controller drive the A/B Morph, until you move the MORPH control itself.
 
-**Surround and immersive.** On buses from quad to 9.1.6 the dry signal stays in its speakers. Front left and right get the reverb as it is; every other speaker gets its own decorrelated version, so the field surrounds you instead of being copied. **Centre Wet**, **Surround Wet** and **Height Wet** set those speakers. The LFE channel gets no reverb.
+**Surround and immersive** (VST3; the CLAP and LV2 versions are stereo). On buses from quad to 9.1.6 the dry signal stays in its speakers. Front left and right get the reverb as it is; every other speaker gets its own decorrelated version, so the field surrounds you instead of being copied. **Centre Wet**, **Surround Wet** and **Height Wet** set those speakers. The LFE channel gets no reverb.
 
 ## 16. The displays
 
@@ -316,9 +316,9 @@ The two **correlation meters** (wet and output) run from −1 to +1. Around 0 th
 
 ## 18. Undo, A/B and Morph
 
-- **UNDO** and **REDO** (Ctrl+Z, Ctrl+Y) go back up to 200 steps. A knob movement, a preset, a drawn decay or a routing preset is one step. Automation from the host is not a step.
+- **UNDO** and **REDO** (Ctrl+Z, Ctrl+Y) go back up to 200 steps. A knob movement, a preset, a drawn decay, a loaded impulse response or a routing preset is one step, and so are the notches of the mouse wheel on one control. Steps bring back the preset's name and the impulse-response file too. Automation from the host is not a step, nor is **A > B**.
 - **A** and **B** are two complete settings; **A > B** copies the one you hear to the other. Both are saved with the session.
-- **MORPH** moves continuously from the slot you hear to the other one. Continuous controls glide, switches and choices change half way. It can be automated, driven by a MIDI controller or by an LFO.
+- **MORPH** moves continuously from the slot you hear to the other one. Continuous controls glide; switches, choices and the impulse response change half way. It can be automated, driven by a MIDI controller or by an LFO.
 
 ## 19. The assistant
 
@@ -354,13 +354,15 @@ The rules are fixed and the reasons are listed. Nothing is learned and nothing l
 - When the input is silent and the tail has died away, the plug-in stops working completely (*resting (0 % CPU)*) and wakes with the first sample. Nothing is cut and nothing is late.
 - What costs most: long stereo responses in full convolution (use **Hybrid**), High density, many EQ bands at high sample rates.
 - Impulse responses are built in the background. During an offline bounce the plug-in waits for them, so nothing is missing at the start.
-- The result does not depend on the buffer size.
+- The effects sound the same at every buffer size. The modulation matrix and the Morph move once per buffer.
 
 ## 22. Sessions from earlier versions
 
 Every new version may improve the sound of the reverb itself. So that finished songs do not change, sessions and presets saved by version 0.4 load with **Sound Engine** *Classic 0.4*, older ones with *Classic 0.3*. Switch to *Current* to get the new sound, and listen: levels can differ by a few dB.
 
 New functions such as Motion, Tone Correction or the microphone patterns work in *Current*.
+
+The lists of *Sound Engine*, *IR Source* and *IR Source B* have grown. What a session or a preset stores stays valid, but **host automation** written on these three selectors by an earlier version points to other entries now: draw it again.
 
 ## 23. Files and folders
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 
 namespace zygote::reverb
 {
@@ -12,7 +13,7 @@ namespace zygote::reverb
 class SpectrumTap
 {
 public:
-    static constexpr int kSize = 8192; // power of two
+    static constexpr int kSize = 32768; // power of two; 0.17 s at 192 kHz
     enum Signal
     {
         Input,
@@ -25,27 +26,31 @@ public:
     void push (int signal, const T* l, const T* r, int n) noexcept
     {
         auto& ring = rings[(std::size_t) signal];
-        int w = write[(std::size_t) signal].load (std::memory_order_relaxed);
-        for (int i = 0; i < n; ++i)
-        {
-            ring[(std::size_t) w].store (0.5f * (float) (l[i] + (r != nullptr ? r[i] : l[i])), std::memory_order_relaxed);
-            w = (w + 1) & (kSize - 1);
-        }
-        write[(std::size_t) signal].store (w, std::memory_order_release);
+        auto w = written[(std::size_t) signal].load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i, ++w)
+            ring[(std::size_t) (w & kMask)].store (0.5f * (float) (l[i] + (r != nullptr ? r[i] : l[i])), std::memory_order_relaxed);
+        written[(std::size_t) signal].store (w, std::memory_order_release);
+    }
+
+    void pushSilence (int signal, int n) noexcept
+    {
+        auto& ring = rings[(std::size_t) signal];
+        auto w = written[(std::size_t) signal].load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i, ++w)
+            ring[(std::size_t) (w & kMask)].store (0.0f, std::memory_order_relaxed);
+        written[(std::size_t) signal].store (w, std::memory_order_release);
     }
 
     /** v0.5 assistant: appends to `out` every sample written since `from` (at most kSize; a reader
-        that falls behind loses the oldest) and moves `from` to the newest. */
+        that falls behind loses the oldest) and moves `from` to the newest. Start with -1: nothing is appended. */
     template <typename Vector>
-    void appendSince (int signal, int& from, Vector& out) const
+    void appendSince (int signal, std::int64_t& from, Vector& out) const
     {
         const auto& ring = rings[(std::size_t) signal];
-        const int w = write[(std::size_t) signal].load (std::memory_order_acquire);
-        int count = (w - from) & (kSize - 1);
-        if (from < 0)
-            count = 0;
-        for (int i = 0; i < count; ++i)
-            out.push_back (ring[(std::size_t) ((w - count + i) & (kSize - 1))].load (std::memory_order_relaxed));
+        const auto w = written[(std::size_t) signal].load (std::memory_order_acquire);
+        if (from >= 0)
+            for (auto i = std::max (from, w - kSize); i < w; ++i)
+                out.push_back (ring[(std::size_t) (i & kMask)].load (std::memory_order_relaxed));
         from = w;
     }
 
@@ -54,14 +59,15 @@ public:
     {
         n = std::min (n, kSize);
         const auto& ring = rings[(std::size_t) signal];
-        const int w = write[(std::size_t) signal].load (std::memory_order_acquire);
+        const auto w = written[(std::size_t) signal].load (std::memory_order_acquire);
         for (int i = 0; i < n; ++i)
-            out[i] = ring[(std::size_t) ((w - n + i) & (kSize - 1))].load (std::memory_order_relaxed);
+            out[i] = ring[(std::size_t) ((w - n + i) & kMask)].load (std::memory_order_relaxed);
     }
 
 private:
+    static constexpr std::int64_t kMask = kSize - 1;
     std::array<std::array<std::atomic<float>, kSize>, kSignals> rings {};
-    std::array<std::atomic<int>, kSignals> write {};
+    std::array<std::atomic<std::int64_t>, kSignals> written {}; // samples so far
 };
 
 } // namespace zygote::reverb

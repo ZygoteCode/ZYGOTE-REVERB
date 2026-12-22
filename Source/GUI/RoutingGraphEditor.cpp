@@ -198,12 +198,11 @@ void RoutingGraphEditor::mouseDown (const juce::MouseEvent& e)
                 menu.addItem (v, juce::String (v) + " %");
             menu.addSeparator();
             menu.addItem (1, "Delete");
-            menu.showMenuAsync (juce::PopupMenu::Options(), [this, s, d] (int chosen) {
-                if (chosen == 1)
-                    setSend (s, d, 0.0f);
-                else if (chosen > 1)
-                    setSend (s, d, (float) chosen / 100.0f);
-            });
+            menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (*this).withMousePosition(),
+                                [safe = juce::Component::SafePointer<RoutingGraphEditor> (this), s, d] (int chosen) {
+                                    if (safe != nullptr && chosen > 0)
+                                        safe->setSend (s, d, chosen == 1 ? 0.0f : (float) chosen / 100.0f);
+                                });
             return;
         }
         dragStartLevel = sendLevel (s, d);

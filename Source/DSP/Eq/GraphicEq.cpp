@@ -419,6 +419,7 @@ void GraphicEq::applyCoefficients() noexcept
     for (int k = 0; k < std::min (stages, 2 * SvfCascade::kMaxStages); ++k)
     {
         const auto c = k < d.size() ? svfBell (d.centre (k), d.quality (k), gains[(std::size_t) k], fs) : SvfCoefficients {};
+        bell[(std::size_t) k] = c;
         for (int ch = 0; ch < 2; ++ch)
             if (k < SvfCascade::kMaxStages || ! upper.empty())
                 setCascadeStage (k < SvfCascade::kMaxStages ? cascade : upper[0], k % SvfCascade::kMaxStages, ch, k < d.size() && on[ch] ? c : SvfCoefficients {});
@@ -444,7 +445,39 @@ void GraphicEq::setSettings (const GraphicEqSettings& s) noexcept
     }
 }
 
-void GraphicEq::run (double* l, double* r, int n) noexcept
+void GraphicEq::runGliding (double* l, double* r, int n, int first) noexcept
+{
+    // The coefficients move on straight lines from the last set to the newest, sample by sample: in steps of
+    // 16 samples ten bands that move together were a click (the tone correction, when a decay time jumps).
+    const bool on[2] = { stereo != EqStereoMode::Right && stereo != EqStereoMode::Side,
+                         stereo != EqStereoMode::Left && stereo != EqStereoMode::Mid };
+    for (int k = 0; k < kBells[config] && (k < SvfCascade::kMaxStages || ! upper.empty()); ++k)
+    {
+        const auto& p = bellBefore[(std::size_t) k];
+        const auto& q = bell[(std::size_t) k];
+        auto& bank = k < SvfCascade::kMaxStages ? cascade : upper[0];
+        const int stage = k % SvfCascade::kMaxStages;
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = (double) (first + i + 1) / kControlInterval;
+            SvfCoefficients c;
+            c.g = p.g + t * (q.g - p.g);
+            c.k = p.k + t * (q.k - p.k);
+            c.a1 = 1.0 / (1.0 + c.g * (c.g + c.k));
+            c.a2 = c.g * c.a1;
+            c.a3 = c.g * c.a2;
+            c.m0 = p.m0 + t * (q.m0 - p.m0);
+            c.m1 = p.m1 + t * (q.m1 - p.m1);
+            c.m2 = p.m2 + t * (q.m2 - p.m2);
+            for (int ch = 0; ch < 2; ++ch)
+                setCascadeStage (bank, stage, ch, on[ch] ? c : SvfCoefficients {});
+            l[i] = processCascadeStage (bank, stage, 0, l[i]);
+            r[i] = processCascadeStage (bank, stage, 1, r[i]);
+        }
+    }
+}
+
+void GraphicEq::run (double* l, double* r, int n, int first) noexcept
 {
     const int stages = std::min ((kBells[config] + 7) & ~7, 2 * SvfCascade::kMaxStages);
     const bool midSide = stereo == EqStereoMode::Mid || stereo == EqStereoMode::Side;
@@ -455,9 +488,16 @@ void GraphicEq::run (double* l, double* r, int n) noexcept
             l[i] = m;
             r[i] = s;
         }
-    vectorKernels().svfCascade (cascade, 0, std::min (stages, SvfCascade::kMaxStages), l, r, n);
-    if (stages > SvfCascade::kMaxStages && ! upper.empty())
-        vectorKernels().svfCascade (upper[0], 0, stages - SvfCascade::kMaxStages, l, r, n);
+    if (first >= 0)
+    {
+        runGliding (l, r, n, first);
+    }
+    else
+    {
+        vectorKernels().svfCascade (cascade, 0, std::min (stages, SvfCascade::kMaxStages), l, r, n);
+        if (stages > SvfCascade::kMaxStages && ! upper.empty())
+            vectorKernels().svfCascade (upper[0], 0, stages - SvfCascade::kMaxStages, l, r, n);
+    }
     if (midSide)
         for (int i = 0; i < n; ++i)
         {
@@ -499,9 +539,10 @@ void GraphicEq::process (double* l, double* r, int numSamples) noexcept
                     g = gainsTarget[(std::size_t) k];
             }
             gliding = ! finished;
+            bellBefore = bell;
             applyCoefficients();
         }
-        // Coefficients change at the control rate only while the gains glide.
+        // While the gains glide there is a new set of coefficients every 16 samples, reached in a straight line.
         // A fade ends at the end of a piece, so what follows does not depend on the block size.
         int n = std::min (numSamples - done, gliding ? kControlInterval - counter : kChunk);
         if (mix != mixTarget)
@@ -511,19 +552,20 @@ void GraphicEq::process (double* l, double* r, int numSamples) noexcept
                 m = nextMix (m);
             n = left;
         }
+        const int first = gliding ? counter : -1;
         counter = gliding ? (counter + n) % kControlInterval : 0;
         double* const x = l + done;
         double* const y = r + done;
         if (mix >= 1.0 && mixTarget >= 1.0)
         {
-            run (x, y, n);
+            run (x, y, n, first);
         }
         else if (config >= 0)
         {
             double dryL[kChunk], dryR[kChunk];
             std::copy (x, x + n, dryL);
             std::copy (y, y + n, dryR);
-            run (x, y, n);
+            run (x, y, n, first);
             for (int i = 0; i < n; ++i)
             {
                 mix = nextMix (mix);

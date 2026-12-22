@@ -19,6 +19,10 @@ EngineSettings mapToEngine (const float* values, double tempoBpm, double sampleR
     by that release sound as they did (docs/ARCHITECTURE.md, compatibility). */
 int engineGeneration (const float* values) noexcept;
 
+/** The decay EQ (v0.3) of a snapshot, on top of a three-band decay that is already in `decay`: octave
+    multipliers and the two parametric bands, as multipliers or (v0.5) as dB/s. */
+void applyDecayEq (const float* values, DecaySpec& decay) noexcept;
+
 /** Default values in specs() order. */
 std::vector<float> defaultValues();
 

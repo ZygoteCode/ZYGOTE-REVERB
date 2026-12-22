@@ -21,8 +21,9 @@ Attorno ai nodi del riverbero, come nella macchina originale:
     ingresso del nodo Tail → [A/D + D/A, "Input"] → diffusori → FDN → [A/D + D/A, "Output"] → uscita
     prime riflessioni → [A/D + D/A, "Output"] → uscita
 
-Il resto (dry, delay, chorus, convoluzione) non passa dai convertitori. Il ritardo della coppia si toglie dal
-pre-delay: il tempo della coda non cambia. Spento e assestato, il blocco non viene eseguito.
+Il resto (dry, delay, chorus, convoluzione) non passa dai convertitori. Il ritardo della coppia (1,3 ms con clock 24 kHz, fino a
+17,9 ms a 4 kHz) si toglie dal pre-delay: finché questo basta, la coda arriva quando arriverebbe senza. Spento e assestato, il
+blocco non viene eseguito.
 
 ### 2.2 Clock proprio
 
@@ -54,10 +55,11 @@ I convertitori dell'epoca avevano 10–12 bit di mantissa e un amplificatore a s
 
 - fondo scala `2^e` = la più piccola potenza di due che contiene il picco stereo; attacco immediato, rilascio
   dell'inviluppo in 10 ms; il fondo scala minimo è 2⁻⁸ (−48 dBFS);
-- passo `2^(e + 1 − bit)`, arrotondamento al più vicino.
+- passo `2^(e + 1 − bit)`, arrotondamento al più vicino; nell'ultimo fondo scala troncamento verso lo zero.
 
 La grana segue così il livello della coda (come nell'originale) invece di essere un fruscio costante, e sotto
-l'ultimo scalino la coda finisce in **silenzio esatto**.
+l'ultimo scalino la coda finisce in **silenzio esatto**. L'arrotondamento può ingrandire un campione (0,51 passi diventano 1): in un
+anello di effetti un residuo resterebbe acceso per sempre. Col troncamento nulla cresce mai, e il residuo si spegne.
 
 ### 2.4 Clock modulabile
 
@@ -70,14 +72,14 @@ solo un salto 14 → 40 kHz lasciava −53 dB sopra 6 kHz; con due è sotto la s
 Per l'analisi di stabilità del grafo ([ROUTING.md](ROUTING.md)) serve un limite alla norma L2 della coppia:
 1,001 con i filtri sotto metà clock; √2 quando due copie dello spettro possono sommarsi in un verso
 (convertitore d'ingresso), 2 quando possono farlo in entrambi (uscita); il tutto per `1 + 2^(2 − bit)` del
-quantizzatore. Entra nel limite dei nodi Early e Tail solo quando la funzione è accesa.
+quantizzatore (mezzo passo contro un picco che riempie almeno metà del fondo scala). Entra nel limite dei nodi Early e Tail solo quando la funzione è accesa.
 
 ### 2.6 Misure (48 kHz)
 
 | Grandezza | Valore |
 |---|---|
 | Risposta fino a 9,5 kHz con clock 24 kHz, Aliasing 0 % | 0,00 dB |
-| Ribaltamento con Aliasing 0 % | sotto −75 dB |
+| Ribaltamento con Aliasing 0 % | sotto −75 dB da 0,52 volte il clock in su (subito oltre la metà di meno: −57 dB a 12,1 kHz con clock 24 kHz) |
 | Rapporto segnale/quantizzazione, 16 bit | circa 88 dB |
 | 12 bit, dal fondo scala a −40 dBFS | 73 → 62 dB |
 | 8 bit, dal fondo scala a −40 dBFS | 50 → 38 dB |

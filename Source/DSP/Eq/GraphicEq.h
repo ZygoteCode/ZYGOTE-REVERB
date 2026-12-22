@@ -125,7 +125,8 @@ private:
     void applyCoefficients() noexcept;
     void clearState() noexcept;
     [[nodiscard]] double nextMix (double m) const noexcept { return m < mixTarget ? std::min (mixTarget, m + mixStep) : std::max (mixTarget, m - mixStep); }
-    void run (double* l, double* r, int n) noexcept;
+    void run (double* l, double* r, int n, int first = -1) noexcept;
+    void runGliding (double* l, double* r, int n, int first) noexcept;
 
     double fs = 48000.0;
     GraphicEqSettings settings;
@@ -133,6 +134,7 @@ private:
     int config = -1, pendingConfig = -1;
     std::array<double, kMaxBells> gains {}, gainsTarget {};
     SvfCascade cascade {};
+    std::array<SvfCoefficients, kMaxBells> bell {}, bellBefore {}; // while gliding: the newest coefficients and those before
     std::vector<SvfCascade> upper; // the fine design's bells beyond the 32nd (allocated in prepare)
     EqStereoMode stereo = EqStereoMode::Stereo; // the mode being processed (changes at silence)
     double mix = 0.0, mixTarget = 0.0, mixStep = 0.0, aControl = 0.0;

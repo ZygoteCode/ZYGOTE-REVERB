@@ -22,8 +22,8 @@ namespace
     }
 } // namespace
 
-ConvolutionManager::ConvolutionManager (const ParameterReader& r, InUseQuery query)
-    : juce::Thread ("ZYGOTE REVERB IR builder"), reader (r), inUse (std::move (query))
+ConvolutionManager::ConvolutionManager (Settings settings, InUseQuery query)
+    : juce::Thread ("ZYGOTE REVERB IR builder"), readSettings (std::move (settings)), inUse (std::move (query))
 {
     (void) numIrSources(); // static table initialised here, not on the audio thread
     // Normal priority: on Windows Priority::low is THREAD_PRIORITY_LOWEST, which normal-priority
@@ -34,7 +34,7 @@ ConvolutionManager::ConvolutionManager (const ParameterReader& r, InUseQuery que
 
 ConvolutionManager::~ConvolutionManager()
 {
-    stopThread (10000);
+    stopThread (-1); // every long step looks at threadShouldExit(); a thread that is killed would take the host with it
     pending.store (nullptr);
     owned.clear();
 }
@@ -135,7 +135,7 @@ void ConvolutionManager::setStatus (bool busy, bool error, const juce::String& m
 
 // ----------------------------------------------------------------------------------------------
 
-ConvolutionManager::Key ConvolutionManager::desiredKey (const std::array<float, kMaxParameters>& v) const
+ConvolutionManager::Key ConvolutionManager::desiredKey (const std::array<float, kMaxParameters>& v, const juce::String& otherFile) const
 {
     Key k;
     k.recipe = params::irRecipe (v.data());
@@ -143,7 +143,7 @@ ConvolutionManager::Key ConvolutionManager::desiredKey (const std::array<float, 
     k.sampleRate = sampleRate.load();
     if (k.recipe.uses (0))
     {
-        k.file = getUserIrFile();
+        k.file = otherFile.isNotEmpty() ? otherFile : getUserIrFile();
         if (k.file.isNotEmpty())
             k.fileTime = juce::File (k.file).getLastModificationTime().toMilliseconds();
     }
@@ -162,10 +162,10 @@ void ConvolutionManager::run()
         handleCapture();
 
         std::array<float, kMaxParameters> v {};
-        reader.read (v);
+        const auto otherFile = readSettings (v);
         const bool enabled = v[(std::size_t) params::onConv] >= 0.5f;
         everEnabled = everEnabled || enabled;
-        const auto key = desiredKey (v);
+        const auto key = desiredKey (v, otherFile);
         if (! (key.sampleRate > 0.0) || ! everEnabled || (haveBuilt && key == builtKey))
         {
             answered.store (seen);
@@ -180,7 +180,16 @@ void ConvolutionManager::run()
         }
         if (now - wantedSince < kSettleMs)
             continue;
-        build (key);
+        try
+        {
+            build (key);
+        }
+        catch (const std::exception&) // out of memory: the last response stays
+        {
+            setStatus (false, true, "Not enough memory for this IR.");
+            builtKey = key;
+            haveBuilt = true;
+        }
     }
 }
 
@@ -201,8 +210,11 @@ void ConvolutionManager::build (const Key& key)
                     return c.ir;
                 }
             setStatus (true, false, "Generating " + juce::String (irSourceNames()[(std::size_t) source]) + "...");
+            auto made = generateIrSource (source, settings, fs, [this] { return threadShouldExit(); });
+            if (threadShouldExit())
+                return {};
             auto& oldest = generated[0].used <= generated[1].used ? generated[0] : generated[1];
-            oldest = { source, fs, settings, generateIrSource (source, settings, fs), ++generatedCounter };
+            oldest = { source, fs, settings, std::move (made), ++generatedCounter };
             return oldest.ir;
         }
         if (key.file.isEmpty())
@@ -246,13 +258,15 @@ void ConvolutionManager::build (const Key& key)
         }
     }
 
+    if (threadShouldExit())
+        return; // the plug-in is closing: do not keep the host waiting
     std::unique_ptr<PreparedConvolution> p;
     if (problem.isEmpty())
     {
         setStatus (true, false, "Preparing " + name + "...");
         p = prepareConvolution (ir, key.spec, fs, [this] { return threadShouldExit(); });
         if (threadShouldExit())
-            return; // the plug-in is closing: do not keep the host waiting
+            return;
         if (p == nullptr)
             problem = "The IR is empty after trimming (check IR Start / IR Length).";
     }
@@ -349,17 +363,26 @@ void ConvolutionManager::handleCapture()
         return;
     const double fs = sampleRate.load() > 0.0 ? sampleRate.load() : 48000.0;
     setStatus (true, false, "Capturing the current reverb...");
-    const auto ir = renderCapture (request->values, request->tempo, fs);
+    auto result = juce::Result::ok();
+    IrData ir;
+    try
+    {
+        ir = renderCapture (request->values, request->tempo, fs, nullptr, [this] { return threadShouldExit(); });
+    }
+    catch (const std::exception&)
+    {
+        result = juce::Result::fail ("not enough memory");
+    }
+    if (threadShouldExit())
+        return;
     const auto folder = getCaptureDirectory();
     auto file = folder.getChildFile ("Capture " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S") + ".wav")
                     .getNonexistentSibling();
-    auto result = folder.createDirectory();
+    if (result.wasOk())
+        result = folder.createDirectory();
     if (result.wasOk())
         result = writeIrFile (file, ir);
-    if (result.wasOk())
-        setUserIrFile (file.getFullPathName());
-    else
-        setStatus (false, true, "Capture failed: " + result.getErrorMessage());
+    setStatus (false, result.failed(), result.wasOk() ? "Captured: " + file.getFileName() : "Capture failed: " + result.getErrorMessage());
     if (request->onDone)
     {
         auto done = std::move (request->onDone);
@@ -427,7 +450,7 @@ juce::Result ConvolutionManager::writeIrFile (const juce::File& file, const IrDa
 }
 
 IrData ConvolutionManager::renderCapture (const std::array<float, kMaxParameters>& values, double tempo, double fs,
-                                          const PreparedConvolution* conv)
+                                          const PreparedConvolution* conv, const std::function<bool()>& cancelled)
 {
     auto v = values;
     if (conv == nullptr || conv->kernel == nullptr || std::abs (conv->sampleRate - fs) > 0.5)
@@ -451,7 +474,16 @@ IrData ConvolutionManager::renderCapture (const std::array<float, kMaxParameters
     if (conv != nullptr)
         convTail = conv->mode == ConvolutionMode::Hybrid ? conv->tail.splitS + conv->tail.longestDecay() * std::clamp (settings.conv.tailDecayScale, 0.1, 10.0)
                                                          : conv->irLengthS;
-    const double tail = estimateTailSeconds (v.data(), tempo, convTail);
+    double tail = estimateTailSeconds (v.data(), tempo, convTail);
+    {
+        auto probe = std::make_unique<ZusteEngine>(); // (its stability report: effects that feed each other ring longer)
+        probe->setSettings (settings);
+        probe->prepare (fs, 64);
+        const auto& report = probe->getTelemetry().stability;
+        if (report.status != StabilityReport::Status::Acyclic)
+            tail = loopTailSeconds (tail, longestTransitSeconds (v.data(), tempo, convTail), report.gainBound,
+                                    report.inCycle[(std::size_t) Node::LateTail] || report.inCycle[(std::size_t) Node::Convolution]);
+    }
     const int length = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((tail + 0.3) * fs));
     IrData ir;
     ir.sampleRate = fs;
@@ -468,6 +500,8 @@ IrData ConvolutionManager::renderCapture (const std::array<float, kMaxParameters
         (side == 0 ? l : r)[0] = 1.0f;
         for (int offset = 0; offset < length; offset += 4096)
         {
+            if (cancelled && cancelled())
+                return {};
             engine.setSettings (settings);
             engine.process (l.data() + offset, r.data() + offset, std::min (4096, length - offset));
         }

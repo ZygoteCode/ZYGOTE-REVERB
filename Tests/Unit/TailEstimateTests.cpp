@@ -78,6 +78,15 @@ TEST_CASE ("The reported tail length covers the real one", "[engine][tail]")
         { "echoes into the reverb", { { onDelay, 1.0f }, { dlyFeedback, 70.0f }, { dlyTimeL, 300.0f }, { dlyTimeR, 300.0f }, { decay, 1.5f },
                                       { sendIndex (kInputSource, (int) Node::Delay), 100.0f }, { sendIndex ((int) Node::Delay, (int) Node::LateTail), 100.0f } }, 2.0 },
         { "a delay without a route", { { onDelay, 1.0f }, { dlyFeedback, 90.0f } }, 1.5 },
+        // Found by the reviews of v0.5:
+        { "second slope, Classic 0.4", { { engine, 2.0f }, { slopes, 1.0f }, { slope2Time, 4.0f }, { slope2Level, -12.0f }, { decay, 1.0f } }, 1.6 },
+        { "decay band in dB/s", { { decBandUnit, 1.0f }, { decB1On, 1.0f }, { decB1Freq, 700.0f }, { decB1Q, 0.7f }, { decB1Rate, -45.0f }, { decay, 1.0f } }, 1.6 },
+        { "decay band in dB/s, its multiplier not in use", { { decBandUnit, 1.0f }, { decB1On, 1.0f }, { decB1Scale, 4.0f }, { decay, 1.0f } }, 1.5 },
+        { "long pre-delay, Classic 0.4", { { engine, 2.0f }, { preDelay, 500.0f }, { decay, 0.4f } }, 1.8 },
+        { "synchronised pre-delay", { { preDelaySync, 1.0f }, { preDelayDiv, 11.0f }, { decay, 0.4f } }, 1.8 },
+        { "transposed repeats, 1 ms apart", { { onLate, 0.0f }, { onEarly, 0.0f }, { onDelay, 1.0f }, { dlySync, 0.0f }, { dlyTimeL, 1.0f }, { dlyTimeR, 1.0f },
+                                              { dlyFeedback, 98.0f }, { dlyPitch, 1.0f }, { sendIndex (kInputSource, (int) Node::Delay), 100.0f },
+                                              { sendIndex ((int) Node::Delay, kWetOutput), 100.0f } }, 2.5 },
     };
     for (const auto& c : cases)
     {

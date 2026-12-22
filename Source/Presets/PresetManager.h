@@ -48,6 +48,17 @@ public:
     [[nodiscard]] const std::vector<PresetInfo>& getPresets() const noexcept { return presets; }
     [[nodiscard]] int getCurrentIndex() const;
     [[nodiscard]] juce::String getCurrentName() const;
+    /** The name kept with the state (also without a manager: undo and A/B restore it). */
+    static juce::String nameIn (const juce::AudioProcessorValueTreeState& state);
+    static void setNameIn (juce::AudioProcessorValueTreeState& state, const juce::String& name);
+
+    /** v0.5: whether the setting differs from the current preset (false without one). Session settings
+        and the parameters kept by setKept() do not count. */
+    [[nodiscard]] bool isModified();
+    /** Parameters a preset leaves as they are (Wet Lock). */
+    void setKept (const juce::StringArray& parameterIds) { kept = parameterIds; }
+    /** A user preset that saveUser() with this name would replace. */
+    [[nodiscard]] bool userPresetExists (const juce::String& name) const;
 
     /** Message thread only. Applies the preset as host-visible parameter changes. */
     bool load (int index);
@@ -92,10 +103,16 @@ private:
     void loadFavourites();
     void saveFavourites() const;
     void setCurrentName (const juce::String& name);
+    /** Normalised value a preset gives a parameter (its default where the file says nothing usable). */
+    static float valueFor (juce::RangedAudioParameter& parameter, const juce::var& parameters, int schemaVersion);
+    /** Takes the current values as those of the current preset. */
+    void takeReference();
 
     juce::AudioProcessorValueTreeState& state;
     std::vector<PresetInfo> factory, presets;
-    juce::StringArray favourites;
+    juce::StringArray favourites, kept;
+    std::vector<float> reference; // normalised values of the preset `referenceName`, parameter order
+    juce::String referenceName;
 };
 
 } // namespace zygote::presets

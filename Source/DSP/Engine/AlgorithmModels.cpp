@@ -171,6 +171,7 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
         s.slopes = slopes;
         s.slopeTime = c.slopeTime;
         s.slopeLevelDb = c.slopeLevelDb;
+        s.seededStart = c.generation >= 5;
         if (c.generation >= 5)
         {
             // Modal density from the scattering delays, which spread every echo over many arrival

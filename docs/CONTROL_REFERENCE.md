@@ -93,7 +93,7 @@ On its own panel an effect's name is left out of the labels: *Delay Feedback* is
 | **Tap 3/2** | 0 % to 100 % | 0 % | Level of an extra tap at one and a half times the delay time (Multi-Tap mode). |
 | **Reverse** | off, on | off | Plays every repeat backwards, in chunks of the delay time. |
 | **Delay Interpolation** | Hermite, Lagrange | Hermite | How the delay and ping-pong lines are read between samples (modulation, glides, tape). Hermite: smooth when the time moves. Lagrange: flatter at high frequencies for repeats that sit between samples. |
-| **Repeat Pitch** | -24 st to 24 st | 0 st | Transposes every repeat, again at every pass: +12 climbs an octave per repeat, -5 falls by fourths, small intervals drift. 0 = off. The repeats stay in time from 30 ms up; the taps of Multi-Tap keep their pitch. |
+| **Repeat Pitch** | -24 st to 24 st | 0 st | Transposes every repeat, again at every pass: +12 climbs an octave per repeat, -5 falls by fourths, small intervals drift. 0 = off. The repeats stay in time from 30 ms up (played backwards they come 30 ms late); the taps of Multi-Tap keep their pitch. |
 
 ## PING-PONG
 
@@ -184,7 +184,7 @@ On its own panel an effect's name is left out of the labels: *Delay Feedback* is
 | **Walls** | Concrete, Brick, Plaster, Wood Panels, Glass, Carpet, Heavy Curtains, Acoustic Tiles, Audience, Marble | Plaster | Room Designer: material of the walls (absorption per octave from published tables). |
 | **Floor** | Concrete, Brick, Plaster, Wood Panels, Glass, Carpet, Heavy Curtains, Acoustic Tiles, Audience, Marble | Wood Panels | Room Designer: material of the floor. |
 | **Ceiling** | Concrete, Brick, Plaster, Wood Panels, Glass, Carpet, Heavy Curtains, Acoustic Tiles, Audience, Marble | Plaster | Room Designer: material of the ceiling. |
-| **Room Distance** | 0 % to 100 % | 40 % | Room Designer: distance of the source from the listener. |
+| **Room Distance** | 0 % to 100 % | 40 % | Room Designer: distance of the source from the listener. The gap before the first reflection follows (the dry signal is the direct sound). |
 
 ## EQ: DECAY page
 
@@ -286,9 +286,9 @@ On its own panel an effect's name is left out of the labels: *Delay Feedback* is
 | **Wet High Cut** | 1.00 kHz to 20.0 kHz | 20.0 kHz | Takes the highs out of the whole wet signal (an ordinary filter, not a decay control). |
 | **Output Protection** | off, on | on | Output protection above +6 dBFS (clipping prevention). Idle in normal use. |
 | **Bypass** | off, on | off | Passes the input through unchanged (20 ms crossfade). |
-| **A/B Morph** | 0 % to 100 % | 0 % | Moves continuously from the slot you are editing (0 %) to the other A/B slot (100 %): every continuous control glides along its own range, choices and switches change half way. Automatable; MIDI can drive it. |
+| **A/B Morph** | 0 % to 100 % | 0 % | Moves continuously from the slot you are editing (0 %) to the other A/B slot (100 %): every continuous control glides along its own range; choices, switches and the impulse response change half way. Automatable; MIDI can drive it. |
 | **MIDI Freeze** | Off, Hold (any note), Toggle (any note) | Off | MIDI notes freeze the tail. Hold: frozen while any note is down. Toggle: each note switches the freeze. The FREEZE button is unaffected (either one freezes). |
-| **MIDI Morph CC** | Off, CC1 Mod Wheel, CC2 Breath, CC4 Foot, CC11 Expression, CC64 Sustain | Off | A MIDI controller that drives the A/B Morph (0..127 -> 0..100 %), e.g. the mod wheel. |
+| **MIDI Morph CC** | Off, CC1 Mod Wheel, CC2 Breath, CC4 Foot, CC11 Expression, CC64 Sustain | Off | A MIDI controller that drives the A/B Morph (0..127 -> 0..100 %), e.g. the mod wheel, until the MORPH control itself moves. |
 | **Wet Bass Mono** | off, on | off | Folds the wet signal to mono below the frequency on the right (24 dB/oct, phase-coherent split): a solid low end on vinyl, club systems and mono playback. The dry signal is untouched. |
 | **Bass Mono Below** | 40.0 Hz to 400 Hz | 120 Hz | Below this frequency the wet signal is mono. |
 | **Centre Wet** | -inf dB to 6.0 dB | -6.0 dB | Surround and immersive layouts: wet level of the centre speaker (the dry is never touched). |

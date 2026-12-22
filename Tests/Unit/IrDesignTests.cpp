@@ -334,9 +334,10 @@ TEST_CASE ("v0.5 decay match: decay and octaves of the decay EQ that ring like a
     // Octaves out of reach take the neighbour's; a spread beyond the range of the EQ moves the decay.
     IrAnalysis wide;
     wide.valid = true;
-    wide.octaveT60 = { 0, 0, 10, 8, 4, 2, 1, 1, 0.8, 0 };
+    wide.lengthS = 10.0;
+    wide.steepT60 = { 0, 0, 10, 8, 4, 2, 1, 1, 0.8, 0 };
     const auto w = matchDecay (wide);
-    CHECK (w.decayS == Catch::Approx (std::sqrt (8.0)));
+    CHECK (w.decayS == Catch::Approx (2.53).epsilon (0.02)); // a quarter of 10 s: no more than it takes
     CHECK (w.scale[0] == w.scale[2]);
     CHECK (w.scale[9] == w.scale[8]);
     CHECK (w.scale[2] * w.decayS == Catch::Approx (10.0));

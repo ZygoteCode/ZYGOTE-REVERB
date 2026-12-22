@@ -25,6 +25,7 @@ add_executable(zygote_reverb_tests
     Unit/SmoothChangeTests.cpp
     Unit/CharacterTests.cpp
     Unit/RobustnessTests.cpp
+    Unit/ReviewTests.cpp
 )
 target_include_directories(zygote_reverb_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(zygote_reverb_tests PRIVATE zygote_reverb_dsp Catch2::Catch2WithMain)
@@ -36,7 +37,7 @@ catch_discover_tests(zygote_reverb_tests DISCOVERY_MODE PRE_TEST)
 #  Plugin integration tests (JUCE side) and real VST3 hosting of the built bundle
 # ------------------------------------------------------------------------------
 if (ZYGOTE_BUILD_PLUGIN)
-    add_executable(zygote_reverb_plugin_tests Integration/PluginTests.cpp)
+    add_executable(zygote_reverb_plugin_tests Integration/PluginTests.cpp Integration/PluginReviewTests.cpp)
     target_link_libraries(zygote_reverb_plugin_tests PRIVATE zygote_reverb_plugin_shared Catch2::Catch2WithMain)
     set_target_properties(zygote_reverb_plugin_tests PROPERTIES FOLDER "ZYGOTE/Tests")
     catch_discover_tests(zygote_reverb_plugin_tests DISCOVERY_MODE PRE_TEST)

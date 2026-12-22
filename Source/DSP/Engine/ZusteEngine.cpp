@@ -31,6 +31,7 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
         diffusionNode[c].prepare (fs, 0.08);
         preEarly[c].prepare ((int) std::ceil (kMaxPreDelayS * fs) + 4);
         preLate[c].prepare ((int) std::ceil ((kMaxPreDelayS + kMaxLateOffsetS) * fs) + 4);
+        earlyToLate[c].prepare ((int) std::ceil (kMaxLateOffsetS * fs) + 4);
         wetLowCut[c].prepare (fs);
         wetHighCut[c].prepare (fs);
     }
@@ -44,6 +45,9 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     geqInput.prepare (fs);
     toneEq.prepare (fs);
     gate.prepare (fs);
+    for (FadingBiquad* f : { &bassMonoHp[0], &bassMonoHp[1], &bassMonoAp })
+        f->prepare (fs);
+    bassMonoNow = 0.0; // (its filters belong to the old rate)
     vintageEarly.prepare (fs, VintageConverter::Place::Output);
     vintageIn.prepare (fs, VintageConverter::Place::Input);
     vintageOut.prepare (fs, VintageConverter::Place::Output);
@@ -54,6 +58,7 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
         s->setTimeConstant (kSmoothS, fs);
     preEarlySamples.setTimeConstant (kPreDelaySmoothS, fs);
     preLateSamples.setTimeConstant (kPreDelaySmoothS, fs);
+    lateOffsetSamples.setTimeConstant (kPreDelaySmoothS, fs);
     aSend = onePoleCoefficient (kSmoothS, fs);
     nodeStep = 1.0 / (kSmoothS * fs);
     aGuardPower = onePoleCoefficient (0.050, fs);
@@ -82,14 +87,24 @@ void ZusteEngine::resetNode (int node, bool clearMemory) noexcept
                 d.reset (clearMemory);
             break;
         case Node::LateTail:
+            if (adaptiveApplied != 1.0) // Adaptive Decay starts again from the plain decay
+            {
+                adaptiveApplied = adaptiveSmoothed = 1.0;
+                fdn.setDecay (withAdaptive (current.late.decay));
+            }
+            adaptiveSmoothed = 1.0;
+            adaptiveDirty = false;
+            adaptiveDue = adaptiveRest = 0;
             fdn.reset (clearMemory);
             vintageIn.reset();
             vintageOut.reset();
             eqLate.reset();
+            toneEq.reset();
             for (int c = 0; c < 2; ++c)
             {
                 lateDiffuser[c].reset (clearMemory);
                 preLate[c].reset (clearMemory);
+                earlyToLate[c].reset (clearMemory);
             }
             break;
         case Node::Delay:     delay.reset (clearMemory); eqDelay.reset(); break;
@@ -115,6 +130,7 @@ void ZusteEngine::forEachBuffer (int node, F&& f) noexcept
             {
                 lateDiffuser[c].forEachBuffer (f);
                 preLate[c].forEachBuffer (f);
+                earlyToLate[c].forEachBuffer (f);
             }
             break;
         case Node::Delay:       delay.forEachBuffer (f); break;
@@ -175,7 +191,7 @@ void ZusteEngine::resetControls() noexcept
             sendNow[i][j] = sendTarget[i][j];
     sendsSettled = true;
     for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel,
-                                &preEarlySamples, &preLateSamples })
+                                &preEarlySamples, &preLateSamples, &lateOffsetSamples })
         s->snapToTarget();
     eqInput.reset();
     eqOutput.reset();
@@ -183,8 +199,8 @@ void ZusteEngine::resetControls() noexcept
     geqOutput.reset();
     smart.reset();
     gate.reset();
-    for (auto& f : bassMonoHp)
-        f.reset();
+    resetBassMono();
+    bassMonoMix = current.bassMonoHz > 0.0 ? 1.0 : 0.0;
     guardPower = 0.0;
     guardGain = 1.0;
     protectGain = 1.0;
@@ -254,24 +270,21 @@ void ZusteEngine::updateAdaptiveDecay (int samples) noexcept
     // follows T60, so m adds about cut/2 dB of reduction and the band also stops ringing sooner.)
     // Smoothed over 150 ms in the log domain and redesigned at most every 50 ms when it has moved by
     // 3 %: slow enough that the loop stays contractive at every instant without pumping.
-    const bool inLoop = current.smart.dampInLoop && current.smart.dampDepthDb > 0.0;
-    if (! inLoop && adaptiveApplied == 1.0 && adaptiveSmoothed == 1.0)
-        return;
-    const double cut = inLoop ? smart.adaptiveDecayDb() : 0.0;
+    const double cut = adaptiveInLoop() ? smart.adaptiveDecayDb() : 0.0;
     const double target = std::clamp (std::pow (10.0, -cut / 20.0), 0.2, 1.0);
     const double a = std::exp (-samples / (0.150 * fs));
     adaptiveSmoothed = std::exp (std::log (target) + a * (std::log (adaptiveSmoothed) - std::log (target)));
     if (std::abs (std::log (adaptiveSmoothed)) < 0.005)
         adaptiveSmoothed = target == 1.0 ? 1.0 : adaptiveSmoothed;
-    adaptiveCountdown -= samples;
-    if (adaptiveCountdown > 0 && ! adaptiveDirty)
+    adaptiveRest = std::max (0, adaptiveRest - samples);
+    if (adaptiveRest > 0 && ! adaptiveDirty)
         return;
     if (adaptiveDirty || std::abs (std::log (adaptiveSmoothed / adaptiveApplied)) > 0.03 || (adaptiveSmoothed == 1.0 && adaptiveApplied != 1.0))
     {
         adaptiveApplied = adaptiveSmoothed;
         adaptiveDirty = false;
         fdn.setDecay (withAdaptive (current.late.decay));
-        adaptiveCountdown = (int) (0.050 * fs);
+        adaptiveRest = (int) (0.050 * fs);
     }
 }
 
@@ -364,10 +377,10 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
         const auto pattern = computeImageSources (s.early.room);
         early.setPattern (pattern);
         double sumL = 0.0, sumR = 0.0;
-        for (int i = 0; i < pattern.numLeft; ++i)
-            sumL += std::abs (pattern.left[(std::size_t) i].gain);
+        for (int i = 0; i < pattern.numLeft; ++i) // (specular and scattered part of every reflection)
+            sumL += std::abs (pattern.left[(std::size_t) i].gain) + std::abs (pattern.left[(std::size_t) i].diffuse);
         for (int i = 0; i < pattern.numRight; ++i)
-            sumR += std::abs (pattern.right[(std::size_t) i].gain);
+            sumR += std::abs (pattern.right[(std::size_t) i].gain) + std::abs (pattern.right[(std::size_t) i].diffuse);
         earlyPatternGain = std::max (sumL, sumR);
     }
     if (force || s.early.dampingHz != current.early.dampingHz)
@@ -399,9 +412,12 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     if (s.bassMonoHz > 0.0 && s.bassMonoHz != bassMonoNow)
     {
         // Linkwitz-Riley 4th order: two Butterworth sections at the same frequency.
-        const auto c = designBiquad (FilterType::HighPass, std::clamp (s.bassMonoHz, 20.0, 1000.0), 0.70710678118654752440, 0.0, fs);
+        constexpr double q = 0.70710678118654752440;
+        const double f0 = std::clamp (s.bassMonoHz, 20.0, 1000.0);
+        const auto c = designBiquad (FilterType::HighPass, f0, q, 0.0, fs);
         for (auto& f : bassMonoHp)
-            f.setCoefficients (c);
+            f.set (c);
+        bassMonoAp.set (designBiquad (FilterType::AllPass, f0, q, 0.0, fs));
         bassMonoNow = s.bassMonoHz;
     }
     fdn.setFreezeModulation (s.smart.freezeModulation);
@@ -429,8 +445,9 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     lateLevel.setTarget (dbToAmplitude (s.lateLevelDb));
     // (the delay of the vintage converters is taken off the pre-delay, as far as there is one)
     preEarlySamples.setTarget (std::max (0.0, std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) * fs - vintageEarly.latencySamples()));
-    preLateSamples.setTarget (std::max (0.0, (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) + std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS)) * fs
-                                                 - vintageIn.latencySamples() - vintageOut.latencySamples()));
+    const double converters = vintageIn.latencySamples() + vintageOut.latencySamples();
+    preLateSamples.setTarget (std::max (0.0, (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) + std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS)) * fs - converters));
+    lateOffsetSamples.setTarget (std::max (0.0, std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS) * fs - converters));
 
     const bool routingChanged = force || ! (s.routing == current.routing);
     const auto previousBounds = telemetry.nodeGainBounds;
@@ -441,6 +458,7 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     updateGainBounds();
     if (routingChanged || previousBounds != telemetry.nodeGainBounds)
         telemetry.stability = analyseStability (s.routing, telemetry.nodeGainBounds);
+    lateDesigning = fdn.isDesigning();
 }
 
 void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, double* l, double* r) noexcept
@@ -474,6 +492,14 @@ void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, doubl
                 l[i] = preLate[0].readLinear (c.preLate[first + i]);
                 r[i] = preLate[1].readLinear (c.preLate[first + i]);
             }
+            if (current.earlyOnTime)
+                for (int i = 0; i < n; ++i)
+                {
+                    earlyToLate[0].push (c.fromEarly[0][first + i]);
+                    earlyToLate[1].push (c.fromEarly[1][first + i]);
+                    l[i] += earlyToLate[0].readLinear (c.lateOffset[first + i]);
+                    r[i] += earlyToLate[1].readLinear (c.lateOffset[first + i]);
+                }
             if (vintageIn.active())
                 vintageIn.process (l, r, n);
             lateDiffuser[0].process (l, n);
@@ -541,6 +567,7 @@ void ZusteEngine::runGraphInBlocks (Chunk& c, int n) noexcept
 {
     const auto& kernels = vectorKernels();
     std::memset (c.wet, 0, sizeof c.wet);
+    std::memset (c.fromEarly, 0, sizeof c.fromEarly);
     alignas (32) double y[kNumNodes][2][kChunk];
     for (int j = 0; j < kNumNodes; ++j)
     {
@@ -555,7 +582,7 @@ void ZusteEngine::runGraphInBlocks (Chunk& c, int n) noexcept
                 u[i] = send * (reverbNode ? c.guard[i] : 1.0) * c.feed[ch][i];
             for (int i = 0; i < j; ++i)
                 if (sendNow[i][j] != 0.0 && nodeGain[i] > 0.0)
-                    kernels.addScaled (u, y[i][ch], sendNow[i][j], n);
+                    kernels.addScaled (current.earlyOnTime && isEarlyToLate (i, j) ? c.fromEarly[ch] : u, y[i][ch], sendNow[i][j], n);
         }
         processNode (j, c, 0, n, y[j][0], y[j][1]);
         const bool ducked = isDucked (duckTarget, j) || isDucked (duckTargetBefore, j);
@@ -633,6 +660,12 @@ void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
             for (int i = 0; i < kNumNodes; ++i)
             {
                 const double s = sendNow[i][j];
+                if (current.earlyOnTime && isEarlyToLate (i, j))
+                {
+                    c.fromEarly[0][n] = s * y[i][0];
+                    c.fromEarly[1][n] = s * y[i][1];
+                    continue;
+                }
                 if (s == 0.0 || i == j)
                     continue;
                 for (int ch = 0; ch < 2; ++ch)
@@ -690,9 +723,17 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
     float* const io[2] = { left, right };
 
     Chunk& c = chunk;
-    for (int offset = 0; offset < numSamples; offset += kChunk)
+    const int adaptiveStep = std::max (kChunk, (int) (0.005 * fs));
+    for (int offset = 0, n = 0; offset < numSamples; offset += n)
     {
-        const int n = std::min (kChunk, numSamples - offset);
+        n = std::min (kChunk, numSamples - offset);
+        const bool adapting = adaptiveRuns();
+        if (adapting)
+        {
+            if (adaptiveDue <= 0)
+                adaptiveDue = adaptiveStep;
+            n = std::min (n, adaptiveDue); // a step falls between two chunks
+        }
         cleanNodes (n);
 
         // 1. Input: gain, input EQ (shapes what enters the graph, the dry path stays untouched),
@@ -709,6 +750,7 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             c.lateLevel[i] = lateLevel.next();
             c.preEarly[i] = preEarlySamples.next();
             c.preLate[i] = preLateSamples.next();
+            c.lateOffset[i] = lateOffsetSamples.next();
         }
         for (int ch = 0; ch < 2; ++ch)
             for (int i = 0; i < n; ++i)
@@ -777,15 +819,19 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
                 wL *= g;
                 wR *= g;
             }
-            const double mid = 0.5 * (wL + wR);
+            double mid = 0.5 * (wL + wR);
             double side = 0.5 * (wL - wR) * c.width[i];
             if (bassMonoMix > 0.0 || current.bassMonoHz > 0.0)
             {
-                // v0.5 bass mono: the side below the frequency is removed (the mid is untouched).
+                // v0.5 bass mono: a Linkwitz-Riley crossover of which the side keeps the high band and the mid
+                // both, i.e. the all-pass they add up to. (With an untouched mid the side would be
+                // out of phase around the crossover, and what sits left would lean to the right.)
+                if (bassMonoMix <= 0.0)
+                    resetBassMono();
                 const double target = current.bassMonoHz > 0.0 ? 1.0 : 0.0;
                 bassMonoMix = target > bassMonoMix ? std::min (1.0, bassMonoMix + nodeStep) : std::max (0.0, bassMonoMix - nodeStep);
-                const double high = bassMonoHp[1].process (bassMonoHp[0].process (side));
-                side += bassMonoMix * (high - side);
+                side += bassMonoMix * (bassMonoHp[1].process (bassMonoHp[0].process (side)) - side);
+                mid += bassMonoMix * (bassMonoAp.process (mid) - mid);
             }
             wL = c.wetGain[i] * (mid + side);
             wR = c.wetGain[i] * (mid - side);
@@ -818,9 +864,20 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
         }
         if (spectrumTap != nullptr)
             spectrumTap->push (SpectrumTap::Wet, tapWet[0], tapWet[1], n);
+        if (adapting && (adaptiveDue -= n) <= 0)
+            updateAdaptiveDecay (adaptiveStep); // v0.5 Adaptive Decay
     }
-    if (spectrumTap != nullptr)
+    if (spectrumTap != nullptr && tapOutput)
         spectrumTap->push (SpectrumTap::Output, left, right, numSamples);
+    if (lateDesigning && ! fdn.isDesigning())
+    {
+        // The network has reached its new decay times: its gain bound is the new one from here on.
+        lateDesigning = false;
+        const auto before = telemetry.nodeGainBounds;
+        updateGainBounds();
+        if (before != telemetry.nodeGainBounds)
+            telemetry.stability = analyseStability (current.routing, telemetry.nodeGainBounds);
+    }
     t.wetCorrelation = (sLL > 1.0e-20 && sRR > 1.0e-20) ? (float) (sLR / std::sqrt (sLL * sRR)) : 1.0f;
     t.outputCorrelation = (oLL > 1.0e-20 && oRR > 1.0e-20) ? (float) (oLR / std::sqrt (oLL * oRR)) : 1.0f;
     t.wetEnergy[0] = sLL;
@@ -837,7 +894,6 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
     t.deEssDb = act.deEssDb;
     t.lowMidDb = act.lowMidDb;
     t.dampingDb = act.dampDb;
-    updateAdaptiveDecay (numSamples); // v0.5 Adaptive Decay (idle unless the damping works in the loop)
 }
 
 } // namespace zygote::reverb

@@ -12,7 +12,7 @@ namespace
     constexpr double kHoldS = 0.150, kHoldFadeS = 0.015; // Hold: rest of the control, then a short fade
     constexpr double kTapeInertiaS = 0.040;
     constexpr double kReverseFadeS = 0.030;
-    constexpr double kPitchGrainS = 0.060, kPitchFadeS = 0.050;
+    constexpr double kPitchGrainS = 2.0 * DelayEngine::kPitchDelayS, kPitchFadeS = 0.050;
     constexpr double kFreezeFadeS = 0.050;
     constexpr double kFreezeGain = 1.0 - 1.0e-6;
     constexpr double kDuckSpanDb = 12.0;

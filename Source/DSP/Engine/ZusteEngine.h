@@ -101,6 +101,8 @@ struct EngineSettings
 
     double preDelayS = 0.020;   // reverb pre-delay (early reflections and late tail)
     double lateOffsetS = 0.010; // the late tail starts this much after the early reflections
+    bool earlyOnTime = false;   // v0.5: what the early reflections send to the tail, already behind the
+                                // pre-delay, does not get it a second time
     double earlyLevelDb = 0.0, lateLevelDb = 0.0;
     double inputGainDb = 0.0, dryDb = 0.0, wetDb = -6.0, outputGainDb = 0.0;
     double width = 1.0;         // 0 .. 2 Mid/Side width of the wet bus
@@ -165,11 +167,18 @@ public:
         the settings ask for the external sidechain; without them the plug-in input is used. */
     void process (float* left, float* right, int numSamples, const float* sidechainL = nullptr, const float* sidechainR = nullptr) noexcept;
     /** v0.5: the live analyser feed (input, wet bus, output); null: none. Not owned. */
-    void setSpectrumTap (SpectrumTap* tap) noexcept { spectrumTap = tap; }
+    void setSpectrumTap (SpectrumTap* tap, bool withOutput = true) noexcept
+    {
+        spectrumTap = tap;
+        tapOutput = withOutput; // (false: the owner mixes the output itself and feeds it)
+    }
 
     [[nodiscard]] const EngineTelemetry& getTelemetry() const noexcept { return telemetry; }
     [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
     [[nodiscard]] const FeedbackDelayNetwork& getLateNetwork() const noexcept { return fdn; }
+    /** v0.5: loop gains of the delay and the ping-pong, their feedback EQ included. */
+    [[nodiscard]] double delayLoopGain() const noexcept { return delay.loopGainBound(); }
+    [[nodiscard]] double pingPongLoopGain() const noexcept { return pingPong.loopGainBound(); }
 
     /** Installs the convolution node's data (IR kernel, hybrid tail match), built off the audio
         thread by the owner; nullptr removes the IR. Audio thread only. The owner frees an object
@@ -199,7 +208,8 @@ private:
         alignas (32) double in[2][kChunk], dry[2][kChunk], feed[2][kChunk], wet[2][kChunk];
         double guard[kChunk], duck[kChunk], duckMove[kChunk];
         double inputGain[kChunk], dryGain[kChunk], wetGain[kChunk], outputGain[kChunk], width[kChunk];
-        double earlyLevel[kChunk], lateLevel[kChunk], preEarly[kChunk], preLate[kChunk];
+        double earlyLevel[kChunk], lateLevel[kChunk], preEarly[kChunk], preLate[kChunk], lateOffset[kChunk];
+        double fromEarly[2][kChunk]; // earlyOnTime: the tail's share of the early reflections
     };
 
     void processNode (int node, const Chunk& c, int first, int n, double* l, double* r) noexcept;
@@ -209,6 +219,10 @@ private:
     [[nodiscard]] static constexpr bool isReverbNode (int j) noexcept
     {
         return j == (int) Node::EarlyReflections || j == (int) Node::LateTail || j == (int) Node::Convolution;
+    }
+    [[nodiscard]] static constexpr bool isEarlyToLate (int i, int j) noexcept
+    {
+        return i == (int) Node::EarlyReflections && j == (int) Node::LateTail;
     }
     /** Ducking of the whole wet bus (target 0, `j` = kWetOutput), of the reverb nodes (1) or of the
         late field only (2). */
@@ -235,6 +249,7 @@ private:
     bool prepared = false;
     EngineSettings current;
     bool firstSettings = true;
+    bool lateDesigning = false; // the network is on its way to new decay times: its gain bound is still the old one
 
     // Nodes
     EarlyReflections early;
@@ -248,24 +263,34 @@ private:
     ParametricEq eqInput, eqEarly, eqLate, eqDelay, eqPing, eqOutput;
     GraphicEq geqInput, geqOutput;
     ReverbGate gate;              // v0.5
-    Biquad bassMonoHp[2];         // v0.5: 4th-order Linkwitz-Riley high-pass of the wet's side
-    double bassMonoNow = 0.0;     // frequency the filters are set to (0: off)
+    FadingBiquad bassMonoHp[2];   // v0.5: 4th-order Linkwitz-Riley high-pass of the wet's side ...
+    FadingBiquad bassMonoAp;      // ... and the all-pass its two bands add up to, for the mid
+    double bassMonoNow = 0.0;     // frequency the filters are set to (0: not set)
     double bassMonoMix = 0.0;     // 0 .. 1, glides in 20 ms when switched
     SpectrumTap* spectrumTap = nullptr; // v0.5 live analyser feed (owned by the plug-in)
+    bool tapOutput = true;
     double tapWet[2][kChunk] {};
     VintageConverter vintageEarly, vintageIn, vintageOut; // v0.5: after the early reflections, around the late network
     GraphicEq toneEq;             // v0.5 tonal correction of the late network (LateSettings::toneCorrection)
     bool toneActive = false;
     void updateToneCorrection (bool wanted) noexcept;
+    void resetBassMono() noexcept
+    {
+        for (FadingBiquad* f : { &bassMonoHp[0], &bassMonoHp[1], &bassMonoAp })
+            f->reset();
+    }
     // v0.5 Adaptive Decay: the smart damping's cut becomes a shorter decay of its band in the network.
     double adaptiveApplied = 1.0, adaptiveSmoothed = 1.0, adaptiveHz = 2500.0, adaptiveQ = 1.0;
-    int adaptiveCountdown = 0;
+    int adaptiveDue = 0;  // samples until its next step (steps lie at fixed distances, whatever the blocks)
+    int adaptiveRest = 0; // samples until the network may be redesigned again
     bool adaptiveDirty = false;
+    [[nodiscard]] bool adaptiveInLoop() const noexcept { return current.smart.dampInLoop && current.smart.dampDepthDb > 0.0; }
+    [[nodiscard]] bool adaptiveRuns() const noexcept { return adaptiveInLoop() || adaptiveApplied != 1.0 || adaptiveSmoothed != 1.0; }
     [[nodiscard]] DecaySpec withAdaptive (const DecaySpec& d) const noexcept;
     void updateAdaptiveDecay (int samples) noexcept;
     SmartProcessor smart;
-    DelayLine<float> preEarly[2], preLate[2];
-    OnePoleSmoother preEarlySamples, preLateSamples;
+    DelayLine<float> preEarly[2], preLate[2], earlyToLate[2];
+    OnePoleSmoother preEarlySamples, preLateSamples, lateOffsetSamples;
     double earlyPatternGain = 1.0;
 
     // Graph state

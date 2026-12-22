@@ -25,7 +25,8 @@ struct HasEditHistory
     preset, a mode, APPLY RECOMMENDED, an A/B switch), however many parameters it changes. A step
     stores, for each parameter the action changed, the value before and after it, so undo and redo
     touch only those parameters: a gesture records only the parameters it touched, a compound
-    action every parameter that changed while it ran. Parameter changes without a gesture (host
+    action every parameter that changed while it ran. Gestures on the same controls in quick
+    succession (the notches of a mouse wheel) are one step. Parameter changes without a gesture (host
     automation, the host's own controls) and changes bracketed with ScopedIgnore are not steps.
     The monitoring switches (bypass) are never part of a step.
 
@@ -80,7 +81,9 @@ public:
     void commitOpenActions();
     [[nodiscard]] int getNumUndoSteps() const;
 
-    /** Optional context saved with each step (the preset name), restored by undo and redo. */
+    /** Optional context kept with each step and each A/B slot (what is no parameter: the preset's name,
+        the impulse-response file), restored by undo, redo and an A/B switch. An empty string means
+        "unknown": nothing is restored. */
     std::function<juce::String()> getContext;
     std::function<void (const juce::String&)> setContext;
 
@@ -93,6 +96,8 @@ public:
     void copyToOtherSlot();
     /** Normalised values of the inactive slot (empty: the same as the live state). */
     [[nodiscard]] std::vector<float> getOtherSlotValues() const;
+    /** Its context (empty: none kept). */
+    [[nodiscard]] juce::String getOtherSlotContext() const;
 
     static const juce::Identifier kCompareType;
     /** The A/B state as a child for the saved session (the inactive slot by parameter ID, plain values). */
@@ -114,7 +119,11 @@ private:
         std::vector<Change> changes;
         int slotBefore = 0, slotAfter = 0;
         juce::String contextBefore, contextAfter;
+        bool gesture = false;       // of controls (not a compound action)
+        juce::uint32 finished = 0;  // milliseconds
     };
+    static constexpr juce::uint32 kMergeMs = 500;
+    [[nodiscard]] bool continues (const Step& last, const Step& next) const noexcept;
 
     [[nodiscard]] std::vector<float> capture() const;
     void applyValue (int index, float value);

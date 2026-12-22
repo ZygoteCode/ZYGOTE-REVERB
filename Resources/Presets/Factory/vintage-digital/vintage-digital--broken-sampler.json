@@ -206,7 +206,7 @@
     "envAttack": 10.0,
     "envRelease": 300.0,
     "mod1Src": "LFO 1",
-    "mod1Dst": 337,
+    "mod1Dst": 392,
     "mod1Amt": 32.0,
     "mod2Src": "Off",
     "mod2Dst": 0,

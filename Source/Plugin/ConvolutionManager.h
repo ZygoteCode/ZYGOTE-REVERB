@@ -36,8 +36,11 @@ class ConvolutionManager final : private juce::Thread
 {
 public:
     using InUseQuery = std::function<bool (const PreparedConvolution*)>;
+    /** Fills the parameter values to build from; returns the IR file that goes with them, or an empty string
+        for the one set with setUserIrFile(). Called from the worker thread. */
+    using Settings = std::function<juce::String (std::array<float, kMaxParameters>&)>;
 
-    ConvolutionManager (const ParameterReader& reader, InUseQuery inUse);
+    ConvolutionManager (Settings readSettings, InUseQuery inUse);
     ~ConvolutionManager() override;
 
     // ---- audio thread ----------------------------------------------------------------------
@@ -60,8 +63,8 @@ public:
     void setSampleRate (double sampleRate);
     void setUserIrFile (const juce::String& path);
     [[nodiscard]] juce::String getUserIrFile() const;
-    /** Renders the current algorithmic setting into a true-stereo IR file in the capture folder
-        (worker thread), then makes it the user IR file. `onDone` runs on the message thread. */
+    /** Renders an algorithmic setting into a true-stereo IR file in the capture folder (worker thread).
+        `onDone` runs on the message thread; it is up to it to use the file. */
     void requestCapture (const std::array<float, kMaxParameters>& values, double tempoBpm,
                          std::function<void (const juce::Result&, const juce::File&)> onDone);
     [[nodiscard]] ui::IrInfo getInfo() const;
@@ -80,9 +83,9 @@ public:
     /** The algorithmic part of a setting (convolution node off, wet bus only, no output
         protection, intelligent controls, ducking and freezes off) as a 4-channel true-stereo IR
         (LL, LR, RL, RR), trimmed at -100 dB, <= 10 s. With `convolution` the convolution node
-        plays its part too (tail analysis). */
+        plays its part too (tail analysis). Empty soon after `cancelled` returns true. */
     static IrData renderCapture (const std::array<float, kMaxParameters>& values, double tempoBpm, double sampleRate,
-                                 const PreparedConvolution* convolution = nullptr);
+                                 const PreparedConvolution* convolution = nullptr, const std::function<bool()>& cancelled = {});
     /** The node data built last (any thread); null before the first build. Stays valid while held. */
     [[nodiscard]] std::shared_ptr<const PreparedConvolution> getLatest() const;
 
@@ -108,7 +111,7 @@ private:
     };
 
     void run() override;
-    Key desiredKey (const std::array<float, kMaxParameters>& v) const;
+    Key desiredKey (const std::array<float, kMaxParameters>& v, const juce::String& otherFile) const;
     void build (const Key& key);
     void publish (std::unique_ptr<PreparedConvolution> p);
     void collectGarbage();
@@ -116,7 +119,7 @@ private:
     void setInfo (ui::IrInfo info);
     void setStatus (bool busy, bool error, const juce::String& message);
 
-    const ParameterReader& reader;
+    Settings readSettings;
     InUseQuery inUse;
 
     std::atomic<const PreparedConvolution*> pending { nullptr };

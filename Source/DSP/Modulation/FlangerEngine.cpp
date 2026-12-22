@@ -17,6 +17,7 @@ void FlangerEngine::prepare (double sampleRate)
     lagW = 1.0 / (0.025 * fs); // critically damped hand-over (as quick as the former 50 ms exponential)
     lagDecay = std::exp (-lagW);
     splitStep = 1.0 / (0.010 * fs);
+    crossover.prepare (fs);
     configured = false;
     setSettings (requested);
     reset();
@@ -41,6 +42,7 @@ void FlangerEngine::reset() noexcept
     manual.snapToTarget();
     for (OnePoleSmoother* s : { &depth, &feedback, &mix, &throughZero, &lowDepth })
         s->snapToTarget();
+    crossover.snap();
     lag[0] = lag[1] = lagSpeed[0] = lagSpeed[1] = 0.0;
     sweepBefore[0] = sweep[0];
     sweepBefore[1] = sweep[1];
@@ -74,8 +76,7 @@ void FlangerEngine::setSettings (const FlangerSettings& in) noexcept
     depth.setTarget (clamp01 (in.depth));
     feedback.setTarget (std::clamp (in.feedback, -0.95, 0.95));
     mix.setTarget (std::clamp (in.mix, -1.0, 1.0));
-    splitLp = svfLowPass (std::clamp (in.crossoverHz, 20.0, 0.45 * fs), 0.70710678118654752440, fs);
-    splitHp = svfHighPass (std::clamp (in.crossoverHz, 20.0, 0.45 * fs), 0.70710678118654752440, fs);
+    crossover.setFrequency (in.crossoverHz, ! running);
     lowDepth.setTarget (in.lowDepth >= 0.999 ? 1.0 : clamp01 (in.lowDepth));
 }
 
@@ -124,8 +125,8 @@ double FlangerEngine::processChannel (int c, double x, double lfoValue) noexcept
     // Modulation EQ: the band below the crossover passes unflanged, the band above it is flanged on
     // its own (same delays and feedback); blended with the full-band flanger by the low depth. A
     // band split inside one comb would rotate the delayed path's phase and move the notches.
-    const double lo = splitLo[c][1].process (splitLp, splitLo[c][0].process (splitLp, x));
-    const double hi = splitHi[c][1].process (splitHp, splitHi[c][0].process (splitHp, x));
+    const double lo = splitLo[c][1].process (crossover.low, splitLo[c][0].process (crossover.low, x));
+    const double hi = splitHi[c][1].process (crossover.high, splitHi[c][0].process (crossover.high, x));
     high[c].push (smoothStep (splitFade) * (hi + feedback.value() * fbHigh[c]));
     const double sweptHigh = high[c].readHermite (tau);
     fbHigh[c] = sweptHigh;
@@ -143,6 +144,7 @@ void FlangerEngine::process (double inL, double inR, double& outL, double& outR)
     mix.next();
     throughZero.next();
     lowDepth.next();
+    crossover.next();
     const bool split = lowDepth.value() != 1.0;
     if (split && ! splitting) // it was idle: start from silence, at no weight
     {

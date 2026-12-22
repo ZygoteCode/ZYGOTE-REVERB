@@ -72,12 +72,14 @@ namespace
 
             on.setTooltip ("Switches this band on or off (crossfaded).");
             on.setTitle ("Band " + juce::String (band + 1) + " on");
+            on.setParameterMenu (state, id (F::On));
             addAndMakeVisible (on);
             onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, id (F::On), on);
 
             fillChoices (state, typeId, type);
             type.setTooltip ("Filter type. Cuts (12 / 24 dB per octave) use Q as resonance; Tilt pivots around the frequency.");
             type.setTitle ("Band " + juce::String (band + 1) + " type");
+            type.setParameterMenu (state, typeId);
             addAndMakeVisible (type);
             typeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, typeId, type);
 
@@ -98,6 +100,7 @@ namespace
 
             fillChoices (state, id (F::Stereo), stereo);
             stereo.setTooltip ("What the band acts on: both channels, the mid or side component, or one channel.");
+            stereo.setParameterMenu (state, id (F::Stereo));
             addAndMakeVisible (stereo);
             stereoAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, id (F::Stereo), stereo);
         }
@@ -139,8 +142,8 @@ namespace
         juce::AudioProcessorValueTreeState& state;
         juce::String typeId;
         juce::Label number;
-        juce::ToggleButton on;
-        juce::ComboBox type, stereo;
+        ParameterToggle on;
+        ParameterCombo type, stereo;
         ParameterSlider freq, gain, q;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAttachment, stereoAttachment;
@@ -238,7 +241,8 @@ namespace
             for (int b = 0; b < reverb::DecaySpec::kParametricBands; ++b)
             {
                 const juce::String base = "decB" + juce::String (b + 1);
-                auto* t = bandOn.add (new juce::ToggleButton ("BAND " + juce::String (b + 1)));
+                auto* t = bandOn.add (new ParameterToggle ("BAND " + juce::String (b + 1)));
+                t->setParameterMenu (state, base + "On");
                 t->setTooltip ("Parametric decay band: changes the decay time around one frequency.");
                 addAndMakeVisible (t);
                 buttonAttachments.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (state, base + "On", *t));
@@ -261,6 +265,7 @@ namespace
                 unitBox.addItemList (p->choices, 1);
             unitBox.setTooltip ("Multiplier: each band multiplies the decay time at its centre. Decay Rate: each band adds "
                                 "dB per second to the decay rate, the same whatever the decay set in the Reverb panel.");
+            unitBox.setParameterMenu (state, "decBandUnit");
             addAndMakeVisible (unitBox);
             unitAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, "decBandUnit", unitBox);
             refresh();
@@ -329,10 +334,10 @@ namespace
         juce::AudioProcessorValueTreeState& state;
         juce::OwnedArray<ParameterSlider> sliders, bandSliders;
         juce::OwnedArray<juce::Label> labels;
-        juce::OwnedArray<juce::ToggleButton> bandOn;
+        juce::OwnedArray<ParameterToggle> bandOn;
         juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> attachments;
         juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAttachments;
-        juce::ComboBox unitBox;
+        ParameterCombo unitBox;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> unitAttachment;
         int lastRate = -1;
         juce::Rectangle<int> bandArea;

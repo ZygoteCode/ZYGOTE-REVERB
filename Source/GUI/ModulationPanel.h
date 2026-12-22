@@ -11,7 +11,7 @@
 namespace zygote::ui
 {
 /** v0.5 modulation matrix page: two LFOs and the input envelope on the left, six slots on the right
-    (source, target, amount, live value). The target menu lists every continuous control by panel. */
+    (source, target, amount, live value). The target menu lists the continuous controls by panel, and the sends. */
 class ModulationPanel final : public juce::Component, private juce::Timer
 {
 public:
@@ -35,9 +35,9 @@ private:
 
     struct Slot
     {
-        juce::ComboBox source;
+        ParameterCombo source;
         juce::TextButton target;
-        juce::Slider amount;
+        ParameterSlider amount;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> sourceAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> amountAttachment;
         juce::Rectangle<int> bar;

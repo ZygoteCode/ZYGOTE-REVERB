@@ -11,8 +11,9 @@ A tail without metallic ringing, two impulse responses computed from physics, vi
 - **Hybrid convolution without the dip** where the algorithmic tail takes over: within −1.0 to +1.3 dB of the full convolution around the split, was −4.2 to +2.4 dB.
 - **Decay EQ** within 4.7 % of the requested decay on the rendered sound in the worst case (was 6.2 % in the same test).
 - **Graphic EQ at ±18 dB** within 0.35 dB at the band centres and 0.30 dB between them (was up to 2.9 dB).
-- **High cut of 24 dB/octave** within 0.42 dB of the analogue prototype up to 20 kHz (was 1.6 dB at 44.1 kHz).
-- **Click-free controls**: in a scan of all 1129 single-parameter jumps on a sounding tone, none is louder than −60 dB above the tone's own band any more (v0.4: 120 were, 5 above −30 dB). The two pre-delays glide on purpose.
+- **High cut of 24 dB/octave** within 0.4 dB of the analogue prototype up to 20 kHz at 48 kHz and 1.0 dB at 44.1 kHz (was 0.6 and 1.7 dB).
+- **One pre-delay**: the tail's share of the early reflections got the pre-delay twice, so with a long one the tail began a second time (at 250 ms, half a second after the sound, up to 4 dB more). Now it comes once.
+- **Click-free controls**: in a scan of all 1129 single-parameter jumps on a sounding tone, none is louder than −60 dB above the tone's own band any more (v0.4: 120 were, 5 above −30 dB). The two pre-delays glide on purpose. With the new switches on, 359 more: a gate that snaps open (−50 dB) and two others just above.
 
 ### Added
 - **Motion**: a tail that keeps moving without detuning. The feedback matrix turns; no delay changes, so pitch stays put.
@@ -21,15 +22,15 @@ A tail without metallic ringing, two impulse responses computed from physics, vi
 - **Decay bands in dB per second**, and **Adaptive Decay**: the adaptive damping can shorten the decay of a ringing band instead of only lowering its level.
 - **Vintage Digital**: the converters of an early digital reverb around the reflections and the tail — their own clock (4–40 kHz, can be modulated), 6–16 bits with gain ranging, fold-over. A model of the technique, not of a unit.
 - **Gated reverb** with input or wet key, drawn in the SHAPE panel.
-- **Physical Plate** (IR source): a steel plate computed mode by mode from its physics, about 17 000 modes at the default size.
+- **Physical Plate** (IR source): a steel plate computed mode by mode from its physics, about 17 000 modes at the default size and 33 600 at the largest.
 - **Room Designer** (IR source): a room from its dimensions and materials — Eyring decay per octave, mirror images with ten materials, scattering, and a diffuse field with the level, density and stereo coherence that room acoustics predicts.
-- **MATCH REVERB TO IR**: sets the algorithmic decay, in ten octaves, to that of the loaded response.
+- **MATCH REVERB TO IR**: sets the algorithmic decay, in ten octaves, to that of the loaded response. Tested on the reverb itself with a known decay EQ, it finds every octave from 63 Hz to 8 kHz within 11 %.
 - **Repeat Pitch**: delay repeats transposed again at every pass, −24 to +24 semitones, in time and unable to run away.
-- **Modulation matrix**: two LFOs and the input envelope, six slots, on any continuous control including the EQ bands and the A/B Morph.
+- **Modulation matrix**: two LFOs and the input envelope, six slots, on the continuous controls including EQ bands, sends and the A/B Morph (not on those an impulse response is built from).
 - **Right-click menu** on every control: reset, modulate with an LFO or the envelope, and the host's own entries (automation, MIDI learn).
 - **Undo and redo**, **A/B compare** with a continuous, automatable **Morph** between the two settings.
 - **MIDI**: notes freeze the tail (hold or toggle), a controller drives the Morph.
-- **Surround and immersive layouts** up to 9.1.6, with levels for centre, surrounds and heights.
+- **Surround and immersive layouts** up to 9.1.6 (VST3), with levels for centre, surrounds and heights.
 - **Assistant**: listens for eight seconds, names the kind of source and proposes a setting with its reasons, including a small EQ that leaves room for the source. Explicit rules, nothing learned, nothing sent.
 - **Graphical routing editor**: drag from effect to effect.
 - **Preset search** with tags, **Wet Lock**, **IR browser** with tags and quick audition, impulse responses by **drag and drop**.
@@ -42,7 +43,7 @@ A tail without metallic ringing, two impulse responses computed from physics, vi
 
 ### Changed
 - The library uses the new engine; the 281 earlier presets carry individually measured level trims.
-- **Sessions and user presets saved by v0.4 load with the Classic 0.4 engine**, bit-identical to v0.4.0 (checked on all of its 281 factory presets); older ones with Classic 0.3.
+- **Sessions and user presets saved by v0.4 load with the Classic 0.4 engine**, bit-identical to v0.4.0 (checked on all of its 281 factory presets) as long as no control moves; older ones with Classic 0.3. While a control moves, every engine uses the new click-free transitions.
 - *Sound Engine*, *IR Source* and *IR Source B* have more entries. Values stored in sessions and presets stay valid; host automation written on these selectors must be redrawn.
 - IR analysis: a noise floor in a recording no longer lengthens the measured decay times.
 - On its own panel an effect's name is left out of the labels, so none is cut off any more.
@@ -51,6 +52,12 @@ A tail without metallic ringing, two impulse responses computed from physics, vi
 - The routing preset *Experimental Network* was described as guaranteed stable but no longer was since v0.4 (a more careful bound of the tail). Its loop is a little weaker now, and a test checks every routing preset with every engine.
 - Audio blocks longer than the host had announced no longer lose the sidechain and the bypass fade.
 - Low-Mid and adaptive-damping cuts no longer drop out for an instant when their frequency or width changes.
+- Moving *Mod Crossover* clicked in the chorus and, with the low depth down, in the flanger.
+- Closing the plug-in's window with a preset dialog open could crash the host.
+- After a change of sample rate, the low-mid tamer and the adaptive damping kept the time constants of the old one.
+- Hybrid mode gave a tail to responses of a few milliseconds.
+- Saving a preset under the name of another one asks first. The star of an edited preset is still there when the window opens again.
+- A damaged value in a session (not a number) falls back to its default.
 
 ### Known limits
 - The surround reverb is a stereo engine with decorrelated outputs, not one reverb per speaker.

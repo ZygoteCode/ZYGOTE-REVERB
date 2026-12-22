@@ -79,7 +79,11 @@ Il traspositore passivo dello shimmer ([FDN_THEORY.md](FDN_THEORY.md) §10, gran
 sia in uscita sia nel percorso di feedback, quindi la prima ripetizione è trasposta una volta, la seconda due… Legge la linea
 in anticipo del proprio ritardo medio (30 ms): le ripetizioni restano **a tempo** per tempi oltre 30 ms (test: centro
 dell'energia entro 20 ms). `‖P‖ ≤ 1`: l'anello resta una contrazione con qualunque intervallo (test: −24…+24 semitoni a
-feedback 0,98). Con *Reverse* anche ciò che suona all'indietro è trasposto, con voci proprie. Durante il *Freeze* l'anello
+feedback 0,98). Sotto i 30 ms le ripetizioni distano 30 ms. Con *Reverse* anche ciò che suona all'indietro è trasposto, con voci
+proprie, e arriva 30 ms più tardi: ciò che servirebbe in anticipo non è ancora stato registrato. Un intervallo nuovo entra con una
+dissolvenza di 30 ms; quelli che arrivano intanto aspettano la fine (l'ultimo vince), perché attraverso l'unisono le testine leggono in
+altri punti: senza attesa un controllo mosso in fretta, o un LFO, lasciava −5…−20 dB sopra i 6 kHz, ora meno di −60. Le testine
+ripartono sempre dalla stessa fase: due rendering sono uguali. Durante il *Freeze* l'anello
 ricircola la lettura **non** trasposta, altrimenti la coda tenuta salirebbe fino a spegnersi. I tap del Multi-Tap tengono
 l'intonazione. A 0 semitoni il percorso è quello di prima, campione per campione.
 
@@ -128,6 +132,8 @@ Dalla v0.4 nessun controllo di questi nodi fa saltare il segnale (misure in [VAL
 - **voci e pan del chorus**, modo e *Mod Low Depth* del flanger: dissolvenza (20–30 ms). Nella media di
   feedback del chorus i pesi delle voci sommano a 1 in ogni istante, quindi il limite di stabilità vale
   anche durante il cambio;
+- **taglio della Modulation EQ** (`GlidingSplit`, v0.5): la frequenza arriva in circa 60 ms, campione per campione, con due
+  livellamenti in serie sul suo logaritmo; fino alla v0.4 saltava (−35 dB sopra 6 kHz con un tono di 1 kHz fra 300 Hz e 2 kHz);
 - **delay**: profondità di wow e flutter, modo mono, prese e drive sfumano. La diffusione a zero esce del
   tutto dal percorso (con g = 0 gli allpass ritarderebbero ancora);
 - **ping-pong**: pan e pesi d'ingresso sfumano; l'anello si allunga e si accorcia con una dissolvenza e uno
@@ -147,8 +153,9 @@ esattamente. L'inviluppo dell'ingresso va da 0 a −60 dBFS a 1 a 0 dBFS, con at
 `clamp(n + q·s, 0, 1)` lungo il **suo** intervallo (con la sua curva), una volta per blocco dell'host; i livellamenti del
 motore rendono il movimento continuo. Il controllo sullo schermo non si muove. Gli slot si sommano.
 
-**Bersagli.** Ogni controllo continuo o intero, comprese le bande degli EQ parametrici e i cursori dei grafici: l'elenco
-numerato è in [PARAMETERS.md](PARAMETERS.md). La lista cresce solo in fondo, quindi i numeri salvati restano validi. Il
+**Bersagli.** Ogni controllo continuo o intero, comprese le bande degli EQ parametrici, i cursori dei grafici e le 72 mandate,
+tranne i 17 da cui si costruisce un'IR (inizio, lunghezza, split, morphing, molla, piastra, stanza): una risposta si calcola fuori
+dal thread audio e non può cambiare a ogni blocco. L'elenco numerato è in [PARAMETERS.md](PARAMETERS.md). La lista cresce solo in fondo, quindi i numeri salvati restano validi. Il
 bersaglio è una regolazione, non una corsia d'automazione.
 
 **A/B Morph.** L'ordine è valori dell'host → MIDI → morphing → matrice. Se un bersaglio è *A/B Morph* la sorgente ha un blocco di

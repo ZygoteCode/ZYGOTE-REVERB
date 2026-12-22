@@ -196,6 +196,8 @@ double VintageConverter::gainBound() const noexcept
     if (! settings.on)
         return 1.0;
     // Sampling and reconstructing at rate 1/T: gain^2 <= sup sum_m |G(f + m/T)|^2 sup sum_m |R(f + m/T)|^2.
+    // Rounding: half a step at most, against a peak of at least half the range. In the lowest range the converter
+    // truncates and never adds anything, so a loop dies away completely.
     const double copies = settings.alias > 0.0 ? (place == Place::Output ? 2.0 : std::numbers::sqrt2) : 1.0;
     return 1.001 * copies * (1.0 + std::ldexp (1.0, 2 - settings.bits));
 }
@@ -218,7 +220,10 @@ void VintageConverter::convertOne (int position) noexcept
     const double step = std::ldexp (1.0, std::min (e, 16) + 1 - settings.bits), inverse = 1.0 / step;
     newest = (newest + 1) & (kVirtual - 1);
     for (int ch = 0; ch < 2; ++ch)
-        converted[ch][newest] = converted[ch][newest + kVirtual] = (float) (step * std::nearbyint (x[ch] * inverse));
+    {
+        const double steps = x[ch] * inverse;
+        converted[ch][newest] = converted[ch][newest + kVirtual] = (float) (step * (e > -8 ? std::nearbyint (steps) : std::trunc (steps)));
+    }
 }
 
 void VintageConverter::glide() noexcept

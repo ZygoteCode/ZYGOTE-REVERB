@@ -33,7 +33,7 @@ private:
     std::function<void (const reverb::Suggestion&)> apply;
     juce::TextButton listenButton { "LISTEN (8 s)" }, applyButton { "APPLY" };
     std::vector<float> recording;
-    int readPosition = -1;
+    std::int64_t readPosition = -1;
     bool listening = false;
     reverb::SourceProfile profile;
     reverb::Suggestion suggestion;

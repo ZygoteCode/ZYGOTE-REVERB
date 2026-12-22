@@ -46,16 +46,19 @@ SourceProfile analyseSource (const std::vector<float>& x, double fs)
     const double gate = 0.001; // -60 dBFS
     std::vector<double> db ((std::size_t) frames);
     double activeEnergy = 0.0;
-    int active = 0, onsets = 0, sinceOnset = 1000;
+    int active = 0, playing = 0, sinceActive = 1000, onsets = 0, sinceOnset = 1000;
     for (int f = 0; f < frames; ++f)
     {
         const double r = rms[(std::size_t) f];
         db[(std::size_t) f] = 20.0 * std::log10 (std::max (r, 1.0e-9));
+        ++sinceActive;
         if (r > gate)
         {
             ++active;
             activeEnergy += r * r;
+            sinceActive = 0;
         }
+        playing += sinceActive < 100 ? 1 : 0; // up to 1 s between two sounds belongs to the rhythm
     }
     // Onsets on a 30 ms envelope (beating tones do not count): 9 dB above the quietest of the previous
     // 80 ms, at most one per 100 ms.
@@ -101,12 +104,13 @@ SourceProfile analyseSource (const std::vector<float>& x, double fs)
         return p; // less than 1 s of signal
     p.seconds = active * 0.010;
     p.levelDb = 10.0 * std::log10 (activeEnergy / active);
-    p.onsetsPerSecond = onsets / p.seconds;
+    p.onsetsPerSecond = onsets / (0.010 * playing);
 
-    // Long-term spectrum: Hann frames of 8192, half overlap.
-    constexpr int kOrder = 13, kN = 1 << kOrder;
+    // Long-term spectrum: Hann frames of about 0.17 s (8192 samples at 48 kHz) with half overlap, long enough
+    // for several bins in every third octave from 40 Hz on.
+    const int order = 13 + std::max (0, (int) std::lround (std::log2 (fs / 48000.0))), kN = 1 << order;
     RealFft<float> fft;
-    fft.prepare (kOrder);
+    fft.prepare (order);
     std::vector<float> buf ((std::size_t) kN);
     std::vector<std::complex<float>> bins ((std::size_t) (kN / 2 + 1));
     std::vector<double> power ((std::size_t) (kN / 2 + 1), 0.0);

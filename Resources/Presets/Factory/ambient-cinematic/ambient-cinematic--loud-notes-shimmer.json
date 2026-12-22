@@ -206,7 +206,7 @@
     "envAttack": 15,
     "envRelease": 900,
     "mod1Src": "Envelope",
-    "mod1Dst": 307,
+    "mod1Dst": 376,
     "mod1Amt": 70.0,
     "mod2Src": "Off",
     "mod2Dst": 0,

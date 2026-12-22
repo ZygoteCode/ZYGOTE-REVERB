@@ -3,6 +3,7 @@
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Eq/EqBand.h"
 #include "DSP/Core/Smoothing.h"
+#include "DSP/Modulation/GlidingSplit.h"
 #include "DSP/Modulation/Lfo.h"
 
 namespace zygote::reverb
@@ -60,7 +61,7 @@ private:
     DelayLine<double> high[2];   // modulation EQ: flanger of the band above the crossover only
     double fbHigh[2] {};
     SvfState splitLo[2][2], splitHi[2][2]; // [channel][stage], Linkwitz-Riley 4th order
-    SvfCoefficients splitLp, splitHp;
+    GlidingSplit crossover;
     bool splitting = false;      // the modulation EQ runs
     double splitFade = 1.0, splitStep = 0.0; // what enters its delay lines fades in when it starts
     ControlRateLfo lfo[2];

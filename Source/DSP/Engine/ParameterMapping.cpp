@@ -73,6 +73,26 @@ std::vector<float> defaultValues()
     return d;
 }
 
+void applyDecayEq (const float* v, DecaySpec& d) noexcept
+{
+    for (int k = 0; k < DecaySpec::kGraphicBands; ++k)
+        d.graphicScale[(std::size_t) k] = v[decEq01 + k];
+    d.bands[0] = { on (v, decB1On), (double) v[decB1Freq], (double) v[decB1Q], (double) v[decB1Scale] };
+    d.bands[1] = { on (v, decB2On), (double) v[decB2Freq], (double) v[decB2Q], (double) v[decB2Scale] };
+    if (choice (v, decBandUnit) != 1)
+        return;
+    // v0.5 decay rate: the band adds `rate` dB/s to the decay at its centre (60 / T60 dB/s), so a
+    // change of Decay keeps its absolute effect; lengthening stops at 1 dB/s (T60 60 s), and a rate of 0
+    // changes nothing.
+    const float rates[2] = { v[decB1Rate], v[decB2Rate] };
+    for (int b = 0; b < 2; ++b)
+    {
+        auto& band = d.bands[(std::size_t) b];
+        const double base = 60.0 / d.baseTime (std::clamp (band.freqHz, 20.0, 20000.0));
+        band.scale = std::clamp (base / std::max (base + (double) rates[b], std::min (base, 1.0)), 0.05, 20.0);
+    }
+}
+
 EngineSettings mapToEngine (const float* v, double bpm, double fs) noexcept
 {
     SpaceModel unused;
@@ -119,25 +139,10 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.late = model.late;
     e.late.freezeMode = (FreezeMode) std::clamp (choice (v, freezeMode), 0, (int) FreezeMode::Count - 1);
     e.late.shimmer = { pct (v, shimAmount), (double) v[shimPitch], (double) v[shimTone] };
-    // Decay EQ (v0.3) on top of the model's three-band decay.
-    for (int k = 0; k < DecaySpec::kGraphicBands; ++k)
-        e.late.decay.graphicScale[(std::size_t) k] = v[decEq01 + k];
-    e.late.decay.bands[0] = { on (v, decB1On), (double) v[decB1Freq], (double) v[decB1Q], (double) v[decB1Scale] };
-    e.late.decay.bands[1] = { on (v, decB2On), (double) v[decB2Freq], (double) v[decB2Q], (double) v[decB2Scale] };
-    if (choice (v, decBandUnit) == 1)
-    {
-        // v0.5 decay rate: the band adds `rate` dB/s to the decay at its centre (60 / T60 dB/s), so a
-        // change of Decay keeps its absolute effect; lengthening stops at 1 dB/s (T60 60 s).
-        const float rates[2] = { v[decB1Rate], v[decB2Rate] };
-        for (int b = 0; b < 2; ++b)
-        {
-            auto& band = e.late.decay.bands[(std::size_t) b];
-            const double base = 60.0 / e.late.decay.baseTime (std::clamp (band.freqHz, 20.0, 20000.0));
-            band.scale = std::clamp (base / std::max (base + (double) rates[b], 1.0), 0.05, 20.0);
-        }
-    }
+    applyDecayEq (v, e.late.decay); // on top of the model's three-band decay
     e.early = model.early;
     e.lateOffsetS = model.lateOffsetS;
+    e.earlyOnTime = c.generation >= 5;
     e.earlyLevelDb = v[earlyLevel] + model.earlyOffsetDb;
     e.lateLevelDb = v[lateLevel];
     // v0.5: the pre-delay may follow the tempo (note values; at most the 500 ms of the delay line).
@@ -305,7 +310,8 @@ ConvolutionBuildSpec convolutionBuildSpec (const float* v) noexcept
     b.splitS = v[convSplit] * 1.0e-3;
     b.classic = b.mode == ConvolutionMode::Hybrid && choice (v, engine) == 1; // (irrelevant without a tail)
     b.smooth = b.mode == ConvolutionMode::Hybrid && engineGeneration (v) >= 5; // v0.5 hand-over (Classic 0.4: as v0.4)
-    b.processing.trimOnset = true;
+    const auto recipe = irRecipe (v);
+    b.processing.trimOnset = recipe.sourceA != roomSource() || recipe.sourceB != roomSource(); // (its first gap belongs to the room)
     b.processing.startMs = v[convStart];
     b.processing.lengthFraction = std::clamp (pct (v, convLength), 0.01, 1.0);
     b.processing.fadeOutMs = 20.0;

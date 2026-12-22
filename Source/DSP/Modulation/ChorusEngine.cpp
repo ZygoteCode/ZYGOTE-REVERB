@@ -22,6 +22,7 @@ void ChorusEngine::prepare (double sampleRate)
     lagW = 1.0 / (0.025 * fs); // critically damped (v0.5): no jump in pitch when a delay moves
     lagDecay = std::exp (-lagW);
     aGain = onePoleCoefficient (0.020, fs);
+    crossover.prepare (fs);
     configured = false;
     setSettings (requested);
     reset();
@@ -49,6 +50,7 @@ void ChorusEngine::reset() noexcept
     lowR.reset();
     for (SvfState* st : { &splitLoL[0], &splitLoL[1], &splitLoR[0], &splitLoR[1], &splitHiL[0], &splitHiL[1], &splitHiR[0], &splitHiR[1] })
         st->reset();
+    crossover.snap();
     fbSignal = 0.0;
     const int V = settings.voices;
     for (int v = 0; v < kMaxVoices; ++v)
@@ -103,8 +105,7 @@ void ChorusEngine::setSettings (const ChorusSettings& in) noexcept
     feedbackSmoothed.setTarget (settings.feedback);
     // Modulation EQ: Linkwitz-Riley 4th-order split (LP and HP Butterworth squared: the bands sum to
     // an allpass, flat in magnitude), depth scaled below the crossover.
-    splitLp = svfLowPass (std::clamp (in.crossoverHz, 20.0, 0.45 * fs), 0.70710678118654752440, fs);
-    splitHp = svfHighPass (std::clamp (in.crossoverHz, 20.0, 0.45 * fs), 0.70710678118654752440, fs);
+    crossover.setFrequency (in.crossoverHz, ! running);
     lowDepth = clamp01 (in.lowDepth);
     if (running)
     {
@@ -123,10 +124,11 @@ void ChorusEngine::process (double inL, double inR, double& outL, double& outR) 
     running = true;
     const double fb = feedbackSmoothed.next();
     const double wL = inL + fb * fbSignal, wR = inR + fb * fbSignal;
-    lowL.push (splitLoL[1].process (splitLp, splitLoL[0].process (splitLp, wL)));
-    lowR.push (splitLoR[1].process (splitLp, splitLoR[0].process (splitLp, wR)));
-    lineL.push (splitHiL[1].process (splitHp, splitHiL[0].process (splitHp, wL)));
-    lineR.push (splitHiR[1].process (splitHp, splitHiR[0].process (splitHp, wR)));
+    crossover.next();
+    lowL.push (splitLoL[1].process (crossover.low, splitLoL[0].process (crossover.low, wL)));
+    lowR.push (splitLoR[1].process (crossover.low, splitLoR[0].process (crossover.low, wR)));
+    lineL.push (splitHiL[1].process (crossover.high, splitHiL[0].process (crossover.high, wL)));
+    lineR.push (splitHiR[1].process (crossover.high, splitHiR[0].process (crossover.high, wR)));
 
     const double depth = depthSmoothed.next();
     const double rho = settings.randomness;

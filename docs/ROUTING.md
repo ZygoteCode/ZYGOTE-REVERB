@@ -35,7 +35,7 @@ dai suoi parametri:
 
 | Nodo | Bound γ |
 |---|---|
-| EARLY | somma dei moduli dei guadagni delle riflessioni × livello early |
+| EARLY | somma dei moduli dei guadagni delle riflessioni, parte speculare e parte diffusa (*Wall Diffusion*), × livello early |
 | TAIL | livello coda / (1 − max_i \|H_i\|) — `‖(I − D(z)A)⁻¹‖ ≤ 1/(1 − max\|g\|)` per A ortogonale |
 | DELAY | (1 + Σ livelli dei tap) / (1 − feedback) — percorso di feedback passivo, matrice di cross-feed di norma = feedback |
 | PING-PONG | 1 / (1 − feedback) — anello di K stadi con guadagno fb per salto |
@@ -57,6 +57,9 @@ Collatz-Wielandt `ρ = min_{v>0} max_i (G v)_i / v_i`, iterata su `G + I` (stess
 ma matrice primitiva anche per cicli periodici: su un ciclo di due nodi l'iterazione semplice oscilla
 per sempre). Ogni vettore positivo dà un limite superiore, quindi il valore riportato non è mai ottimista.
 I cicli si trovano con la chiusura transitiva della relazione d'arco.
+
+Il rapporto segue la rete: quando i tempi di decadimento cambiano a suono in corso il progetto dura al più 0,2 s, e il bound della
+coda si aggiorna alla fine.
 
 Esiti, mostrati nel display GRAPH:
 

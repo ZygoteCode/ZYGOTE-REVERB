@@ -8,12 +8,13 @@
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
+#include <exception>
 #include <mutex>
 #include <vector>
 
 namespace zygote::reverb
 {
-IrData generatePlateIr (const PlateSettings& s, double fs)
+IrData generatePlateIr (const PlateSettings& s, double fs, const std::function<bool()>& cancelled)
 {
     IrData out;
     out.sampleRate = fs;
@@ -26,7 +27,9 @@ IrData generatePlateIr (const PlateSettings& s, double fs)
     const double decay = std::clamp (s.decayS, 0.2, 20.0), damp = std::clamp (s.dampingHz, 200.0, 20000.0);
     const int length = std::max (1024, (int) std::lround (std::min (1.6 * decay + 0.2, 10.0) * fs));
     const double ex = 0.37, ey = 0.43, spread = 0.12 + 0.18 * std::clamp (s.width, 0.0, 1.0);
-    const double px[2] = { 0.5 - spread, 0.5 + spread }, py[2] = { 0.62, 0.38 };
+    // Not mirror images of each other: then every mode would be purely mid or purely side, and half of them would
+    // vanish in mono.
+    const double px[2] = { 0.5 - spread, 0.5 + 0.91 * spread }, py[2] = { 0.62, 0.345 };
 
     struct Mode
     {
@@ -73,6 +76,7 @@ IrData generatePlateIr (const PlateSettings& s, double fs)
     constexpr int kBlock = 1024, kChunk = 8 * kBlock;
     const int chunks = (length + kChunk - 1) / kChunk;
     std::atomic<int> next { 0 };
+    std::atomic<bool> stopped { false };
     auto alive = [&] (int t) {
         return (int) (std::upper_bound (modes.begin(), modes.end(), 11.5 / std::max (t, 1), [] (double v, const Mode& md) { return v < md.sigma; }) - modes.begin());
     };
@@ -81,6 +85,11 @@ IrData generatePlateIr (const PlateSettings& s, double fs)
         std::vector<double> sr (modes.size()), si (modes.size());
         for (int c = next++; c < chunks; c = next++)
         {
+            if (cancelled && (stopped || cancelled()))
+            {
+                stopped = true;
+                return;
+            }
             const int c0 = c * kChunk;
             const int live = c0 == 0 ? (int) modes.size() : alive (c0);
             for (int i = 0; i < live; ++i)
@@ -122,6 +131,8 @@ IrData generatePlateIr (const PlateSettings& s, double fs)
         }
     };
     parallelFor (8, 8, [&] (int) { work(); });
+    if (stopped)
+        return {};
 
     // A gentle fade at the end, unit energy on the louder pickup.
     const int fade = std::min (length, (int) (0.05 * fs));
@@ -221,7 +232,7 @@ std::array<double, kRoomOctaves> designedDecayTimes (const RoomDesign& r)
     return t;
 }
 
-IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
+IrData generateDesignedRoomIr (const RoomDesign& r, double fs, const std::function<bool()>& cancelled)
 {
     const RoomBox box (r);
     const auto t60 = designedDecayTimes (r);
@@ -244,7 +255,20 @@ IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
     for (int k = 0; k < 3; ++k)
         scattering += box.share[(std::size_t) k] * std::max (0.10, material (r, k).scattering);
     const double freePath = 4.0 * box.volume / box.surface, perMetre = -std::log (1.0 - scattering) / freePath;
-    const double radius = std::min ({ 9.2 / perMetre, std::cbrt (250000.0 * box.volume * 3.0 / (4.0 * kPi)), kSound * length / fs + direct });
+    // In a long, narrow room the sound that travels along it meets few walls: the first-order images always
+    // count in full.
+    double nearest = 1.0e9, farthest = 0.0;
+    for (std::size_t axis = 0; axis < 3; ++axis)
+        for (double wall : { 0.0, box.size[axis] })
+        {
+            std::array<double, 3> d { src[0] - mic[0], src[1] - mic[1], src[2] - mic[2] };
+            d[axis] = 2.0 * wall - src[axis] - mic[axis];
+            const double path = std::hypot (d[0], d[1], d[2]);
+            nearest = std::min (nearest, path);
+            farthest = std::max (farthest, path);
+        }
+    const double radius = std::min ({ std::max (9.2 / perMetre, farthest / 0.75), std::cbrt (250000.0 * box.volume * 3.0 / (4.0 * kPi)),
+                                      kSound * length / fs + direct });
     auto edgeFade = [&] (double metres) { return smoothStep (clamp01 ((radius - metres) / (0.25 * radius))); };
     auto specularShare = [&] (double metres) { return std::exp (-perMetre * metres) * edgeFade (metres); };
 
@@ -268,6 +292,9 @@ IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
     Random rng (0x500Dull);
     const int reach[3] = { (int) std::ceil (radius / (2.0 * w)), (int) std::ceil (radius / (2.0 * l)), (int) std::ceil (radius / (2.0 * h)) };
     for (int nx = -reach[0]; nx <= reach[0]; ++nx)
+    {
+        if (cancelled && cancelled())
+            return {};
         for (int ny = -reach[1]; ny <= reach[1]; ++ny)
             for (int nz = -reach[2]; nz <= reach[2]; ++nz)
                 for (int q = 0; q < 8; ++q)
@@ -301,6 +328,7 @@ IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
                     }
                     arrivals.push_back (a);
                 }
+    }
 
     // 2. The scattered sound: arrivals from random directions with random signs. Statistical room
     //    acoustics gives its energy per second, c / (4 pi V) 10^(-6 t / T60) times the share that is no
@@ -310,7 +338,7 @@ IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
     //    in +-spacing: exactly the coherence of a diffuse field, sin(kd) / kd.
     // 3. Octaves: with x_b the signal as octave b hears it and L_b the low-pass at its upper edge, the sum of the bands
     //    is x_top + sum of L_b (x_b - x_(b+1)): equal octaves add up to the signal itself, uncoloured.
-    int first = length;
+    int first = (int) std::lround ((nearest - direct) / kSound * fs);
     for (const auto& a : arrivals)
         first = std::min ({ first, a.at[0], a.at[1] });
     IrData out;
@@ -320,8 +348,9 @@ IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
     std::mutex adding;
     std::condition_variable added;
     int turn = 0; // the bands are added in order: the same samples on every run
-    parallelFor (kRoomOctaves, 4, [&] (int b) {
-        std::vector<float> x[2];
+    std::atomic<bool> stopped { false };
+    auto stop = [&] { return cancelled && (stopped || (cancelled() && (stopped = true))); };
+    auto render = [&] (int b, std::vector<float> (&x)[2]) {
         const bool top = b == kRoomOctaves - 1;
         for (auto& c : x)
             c.assign ((std::size_t) length, 0.0f);
@@ -340,6 +369,8 @@ IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
         double diffuse = 0.0;
         for (int i = 0; i < length; ++i)
         {
+            if ((i & 0x3FFF) == 0 && stop())
+                break;
             const double t = i / fs + direct / kSound;
             if ((i & 31) == 0 || i == first)
                 diffuse = i < first ? 0.0 : std::sqrt (energy * std::max (0.0, 1.0 - specularShare (kSound * t)));
@@ -360,17 +391,35 @@ IrData generateDesignedRoomIr (const RoomDesign& r, double fs)
             level[0] *= fall[0];
             level[1] *= fall[1];
         }
-        if (const double edge = 63.0 * std::pow (2.0, b + 0.5); ! top && edge < 0.45 * fs)
+        if (const double edge = 63.0 * std::pow (2.0, b + 0.5); ! top && edge < 0.45 * fs && ! stop())
             for (auto& c : x)
                 zeroPhaseButterworth4 (c, false, edge, fs);
+    };
+    parallelFor (kRoomOctaves, 4, [&] (int b) {
+        std::vector<float> x[2];
+        std::exception_ptr failure;
+        try
+        {
+            render (b, x);
+        }
+        catch (...)
+        {
+            failure = std::current_exception(); // (its turn below still comes, the other bands wait for it)
+        }
         std::unique_lock lock (adding);
         added.wait (lock, [&] { return turn == b; });
-        for (int c = 0; c < 2; ++c)
-            for (int i = 0; i < length; ++i)
-                sum[c][(std::size_t) i] += x[c][(std::size_t) i];
+        if (failure == nullptr)
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < length; ++i)
+                    sum[c][(std::size_t) i] += x[c][(std::size_t) i];
         ++turn;
         added.notify_all();
+        lock.unlock();
+        if (failure != nullptr)
+            std::rethrow_exception (failure);
     });
+    if (stopped)
+        return {};
 
     // Pickup high-pass at 30 Hz (causal), a fade at the end (longer when the tail is cut by the
     // 10 s limit), unit energy on the louder channel.

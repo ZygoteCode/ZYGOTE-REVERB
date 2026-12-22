@@ -3,6 +3,7 @@
 #include "DSP/Convolution/PhysicalIr.h"
 #include "DSP/Convolution/SpringIr.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -37,8 +38,9 @@ struct IrRecipe
     others), e.g. to cache generated IRs by what they depend on. */
 [[nodiscard]] IrRecipe settingsForSource (const IrRecipe& recipe, int source);
 
-/** Generates source `source` (>= 1) at `sampleRate` from the settings of `recipe`. Not real-time. */
-[[nodiscard]] IrData generateIrSource (int source, const IrRecipe& recipe, double sampleRate);
+/** Generates source `source` (>= 1) at `sampleRate` from the settings of `recipe`. Not real-time. The
+    plate and the room give up (empty) soon after `cancelled` returns true; it is called from several threads. */
+[[nodiscard]] IrData generateIrSource (int source, const IrRecipe& recipe, double sampleRate, const std::function<bool()>& cancelled = {});
 
 /** The morph of two sources, each trimmed to its onset, resampled and normalised first. */
 [[nodiscard]] IrData morphIrSources (const IrData& a, const IrData& b, double morph, double sampleRate);

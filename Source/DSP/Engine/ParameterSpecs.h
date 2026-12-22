@@ -353,10 +353,14 @@ const std::vector<Spec>& specs();
 const std::vector<std::string>& noteDivisionNames();
 
 /** v0.5 modulation matrix: the parameters a slot can modulate (indices into specs()), in a fixed
-    order: the bands of the parametric EQs (frequency, gain, Q) and the graphic EQ sliders, then
-    every continuous or integer parameter of the fixed table except the matrix's own. Later versions
-    only append, so a saved target index keeps its meaning. */
+    order: the bands of the parametric EQs (frequency, gain, Q), the graphic EQ sliders, the sends, then
+    every continuous or integer parameter of the fixed table except the matrix's own and those an
+    impulse response is built from (buildsImpulse). Later versions only append, so a saved target index
+    keeps its meaning. */
 const std::vector<int>& modulationTargets();
+/** Parameters the impulse response of the convolution node is built from, off the audio thread: they
+    can be set and automated, but not modulated from block to block. */
+bool buildsImpulse (int index) noexcept;
 inline constexpr int kModSlots = 6;
 int modSourceIndex (int slot) noexcept; // parameter index of slot's source / target / amount
 int modTargetIndex (int slot) noexcept;

@@ -6,6 +6,7 @@
 #include "DSP/Convolution/SyntheticIr.h"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 
 namespace zygote::ui
@@ -24,53 +25,100 @@ namespace
             if (lower.contains (w))
                 tags.addIfNotAlreadyThere (w);
     }
+
+    std::vector<IrEntry> builtInResponses()
+    {
+        std::vector<IrEntry> out;
+        const auto names = reverb::irSourceNames();
+        const auto& recipes = reverb::builtInSyntheticIrs();
+        static const char* const kShapes[] = { "natural", "gated", "reverse", "nonlinear", "bloom" };
+        for (int i = 1; i < (int) names.size(); ++i)
+        {
+            IrEntry e;
+            e.name = juce::String (names[(std::size_t) i]);
+            e.source = i;
+            if (i - 1 < (int) recipes.size())
+            {
+                const auto& r = recipes[(std::size_t) i - 1];
+                const double longest = std::max ({ r.t60Low, r.t60Mid, r.t60High });
+                e.lengthS = r.lengthS > 0.0 ? r.lengthS : std::min (1.5 * longest, 10.0);
+                e.decayS = r.t60Mid;
+                e.channels = r.trueStereo ? 4 : 2;
+                e.tags.add ("built-in");
+                e.tags.add (kShapes[juce::jlimit (0, 4, (int) r.shape)]);
+                if (r.t60High < 0.5 * r.t60Mid)
+                    e.tags.add ("dark");
+                else if (r.t60High >= 0.85 * r.t60Mid)
+                    e.tags.add ("bright");
+                if (r.trueStereo)
+                    e.tags.add ("true stereo");
+            }
+            else // computed from physics (spring, plate, room): the length follows their own controls
+            {
+                e.tags.addArray ({ "built-in", "modelled" });
+                if (i == reverb::springSource() || i == reverb::plateSource())
+                    e.tags.add ("vintage");
+            }
+            addNameWords (e.tags, e.name);
+            if (e.lengthS > 0.0)
+                e.tags.addIfNotAlreadyThere (lengthClass (e.lengthS));
+            out.push_back (std::move (e));
+        }
+        return out;
+    }
 } // namespace
 
-std::vector<IrEntry> collectImpulseResponses (const juce::File& folder)
+IrBrowser::IrBrowser (const juce::File& f, std::function<void (const IrEntry&)> pick)
+    : juce::Thread ("ZYGOTE REVERB IR folder"), folder (f), entries (builtInResponses()), onPick (std::move (pick))
 {
-    std::vector<IrEntry> out;
-    const auto names = reverb::irSourceNames();
-    const auto& recipes = reverb::builtInSyntheticIrs();
-    static const char* const kShapes[] = { "natural", "gated", "reverse", "nonlinear", "bloom" };
-    for (int i = 1; i < (int) names.size(); ++i)
-    {
-        IrEntry e;
-        e.name = juce::String (names[(std::size_t) i]);
-        e.source = i;
-        if (i - 1 < (int) recipes.size())
+    query.setTextToShowWhenEmpty ("Search IRs: name, folder, tags", colours::textMuted);
+    query.setFont (font (13.0f));
+    query.onTextChange = [this] { update(); };
+    addAndMakeVisible (query);
+    sortBox.addItemList ({ "Sort: name", "Sort: length", "Sort: decay" }, 1);
+    sortBox.setSelectedId (1, juce::dontSendNotification);
+    sortBox.onChange = [this] { update(); };
+    addAndMakeVisible (sortBox);
+    list.setModel (this);
+    list.setRowHeight (32);
+    list.setColour (juce::ListBox::backgroundColourId, colours::panel);
+    addAndMakeVisible (list);
+    footer.setFont (font (10.5f));
+    footer.setColour (juce::Label::textColourId, colours::textMuted);
+    footer.setText ("Reading " + folder.getFullPathName() + " ...", juce::dontSendNotification);
+    addAndMakeVisible (footer);
+    rebuildTags();
+    setSize (560, 460);
+    update();
+    startThread();
+}
+
+IrBrowser::~IrBrowser()
+{
+    stopThread (-1); // (ends after the file it is reading)
+    cancelPendingUpdate();
+}
+
+void IrBrowser::run()
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::vector<IrEntry> batch;
+    auto hand = [&] (bool last) {
         {
-            const auto& r = recipes[(std::size_t) i - 1];
-            const double longest = std::max ({ r.t60Low, r.t60Mid, r.t60High });
-            e.lengthS = r.lengthS > 0.0 ? r.lengthS : std::min (1.5 * longest, 10.0);
-            e.decayS = r.t60Mid;
-            e.channels = r.trueStereo ? 4 : 2;
-            e.tags.add ("built-in");
-            e.tags.add (kShapes[juce::jlimit (0, 4, (int) r.shape)]);
-            if (r.t60High < 0.5 * r.t60Mid)
-                e.tags.add ("dark");
-            else if (r.t60High >= 0.85 * r.t60Mid)
-                e.tags.add ("bright");
-            if (r.trueStereo)
-                e.tags.add ("true stereo");
+            const std::lock_guard<std::mutex> lock (foundLock);
+            std::move (batch.begin(), batch.end(), std::back_inserter (found));
+            finished = last;
         }
-        else // computed from physics (spring, plate, room): the length follows their own controls
-        {
-            e.tags.addArray ({ "built-in", "modelled" });
-            if (i == reverb::springSource() || i == reverb::plateSource())
-                e.tags.add ("vintage");
-        }
-        addNameWords (e.tags, e.name);
-        if (e.lengthS > 0.0)
-            e.tags.addIfNotAlreadyThere (lengthClass (e.lengthS));
-        out.push_back (std::move (e));
-    }
+        batch.clear();
+        triggerAsyncUpdate();
+    };
+    int count = 0;
     if (folder.isDirectory())
-    {
-        juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
-        int count = 0;
         for (const auto& item : juce::RangedDirectoryIterator (folder, true, "*.wav;*.aif;*.aiff;*.flac", juce::File::findFiles))
         {
+            if (threadShouldExit())
+                return;
             if (++count > 2000)
                 break;
             IrEntry e;
@@ -86,33 +134,47 @@ std::vector<IrEntry> collectImpulseResponses (const juce::File& folder)
             if (e.channels >= 4)
                 e.tags.add ("true stereo");
             e.tags.addIfNotAlreadyThere (lengthClass (e.lengthS));
-            out.push_back (std::move (e));
+            batch.push_back (std::move (e));
+            if (batch.size() >= 100)
+                hand (false);
         }
-    }
-    return out;
+    hand (true);
 }
 
-IrBrowser::IrBrowser (std::vector<IrEntry> list_, std::function<void (const IrEntry&)> pick, const juce::String& folderText)
-    : entries (std::move (list_)), onPick (std::move (pick))
+void IrBrowser::handleAsyncUpdate()
 {
-    query.setTextToShowWhenEmpty ("Search IRs: name, folder, tags", colours::textMuted);
-    query.setFont (font (13.0f));
-    query.onTextChange = [this] { update(); };
-    addAndMakeVisible (query);
-    sortBox.addItemList ({ "Sort: name", "Sort: length", "Sort: decay" }, 1);
-    sortBox.setSelectedId (1, juce::dontSendNotification);
-    sortBox.onChange = [this] { update(); };
-    addAndMakeVisible (sortBox);
+    bool complete = false;
+    {
+        const std::lock_guard<std::mutex> lock (foundLock);
+        std::move (found.begin(), found.end(), std::back_inserter (entries));
+        found.clear();
+        complete = finished;
+    }
+    if (complete)
+    {
+        footer.setText ("IR folder: " + folder.getFullPathName() + "   (a click loads the IR: quick audition)", juce::dontSendNotification);
+        rebuildTags();
+        resized();
+    }
+    update();
+}
+
+void IrBrowser::rebuildTags()
+{
     std::map<juce::String, int> count;
     for (const auto& e : entries)
         for (const auto& t : e.tags)
             ++count[t];
     std::vector<std::pair<juce::String, int>> sorted (count.begin(), count.end());
     std::stable_sort (sorted.begin(), sorted.end(), [] (const auto& a, const auto& b) { return a.second > b.second; });
-    for (int i = 0; i < juce::jmin (12, (int) sorted.size()); ++i)
+    tagButtons.clear();
+    for (const auto& [tag, uses] : sorted)
     {
-        auto* b = tagButtons.add (new juce::TextButton (sorted[(std::size_t) i].first));
+        if (tagButtons.size() >= 12 && ! selectedTags.contains (tag))
+            continue;
+        auto* b = tagButtons.add (new juce::TextButton (tag));
         b->setClickingTogglesState (true);
+        b->setToggleState (selectedTags.contains (tag), juce::dontSendNotification);
         b->onClick = [this, b] {
             if (b->getToggleState())
                 selectedTags.addIfNotAlreadyThere (b->getButtonText());
@@ -122,16 +184,6 @@ IrBrowser::IrBrowser (std::vector<IrEntry> list_, std::function<void (const IrEn
         };
         addAndMakeVisible (b);
     }
-    list.setModel (this);
-    list.setRowHeight (32);
-    list.setColour (juce::ListBox::backgroundColourId, colours::panel);
-    addAndMakeVisible (list);
-    footer.setFont (font (10.5f));
-    footer.setColour (juce::Label::textColourId, colours::textMuted);
-    footer.setText ("IR folder: " + folderText + "   (a click loads the IR: quick audition)", juce::dontSendNotification);
-    addAndMakeVisible (footer);
-    setSize (560, 460);
-    update();
 }
 
 void IrBrowser::update()

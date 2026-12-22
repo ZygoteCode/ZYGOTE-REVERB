@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <numeric>
 
 namespace zygote::reverb
 {
@@ -75,6 +77,29 @@ namespace
         else
             for (auto& v : x)
                 run (v);
+    }
+
+    /** Octave band through 12th-order Butterworth filters: 36 dB down at the centre of the next octave (the
+        4th order of octaveBand(): 12 dB). */
+    constexpr int kSteepOrder = 12;
+    std::vector<float> steepOctaveBand (const std::vector<float>& x, double centreHz, double fs)
+    {
+        Biquad section[kSteepOrder];
+        for (int i = 0; i < kSteepOrder / 2; ++i)
+        {
+            const double q = 0.5 / std::cos (kPi * (2 * i + 1) / (2.0 * kSteepOrder));
+            section[2 * i].setCoefficients (designBiquad (FilterType::HighPass, centreHz / std::numbers::sqrt2, q, 0.0, fs));
+            section[2 * i + 1].setCoefficients (designBiquad (FilterType::LowPass, std::min (centreHz * std::numbers::sqrt2, 0.45 * fs), q, 0.0, fs));
+        }
+        auto y = x;
+        for (auto& v : y)
+        {
+            double s = v;
+            for (auto& f : section)
+                s = f.process (s);
+            v = (float) s;
+        }
+        return y;
     }
 } // namespace
 
@@ -369,11 +394,92 @@ double measureDecayTimeCompensated (const std::vector<float>& h, double fs)
     return h.size() < 64 ? 0.0 : decayTime (energyDecayCurveDbCompensated (h, fs), fs);
 }
 
+namespace
+{
+    using Octaves = std::array<double, 10>;
+
+    /** The true decay times behind the times `measured` in octave bands (docs/CONVOLUTION_ENGINE.md section 6). */
+    Octaves withoutLeakage (const Octaves& measured, const Octaves& energy, double fs)
+    {
+        constexpr int kBands = 10, kPerOctave = 8, kPoints = (kBands + 2) * kPerOctave + 1, kTimes = 400;
+        const double total = std::accumulate (energy.begin(), energy.end(), 0.0);
+        if (! (total > 0.0))
+            return measured;
+        // Power gains of the octave filters at the points of the model, one octave beyond the bands on either side.
+        std::array<double, kPoints> width {};
+        std::array<std::array<double, kPoints>, kBands> through {};
+        auto tangent = [fs] (double f) { return std::tan (kPi * std::min (f, 0.499 * fs) / fs); };
+        for (int p = 0; p < kPoints; ++p)
+        {
+            const double f = 31.25 * std::exp2 ((double) p / kPerOctave - 1.0);
+            width[(std::size_t) p] = f < 0.499 * fs ? f : 0.0; // (points at equal distances on a logarithmic axis)
+            for (int k = 0; k < kBands; ++k)
+            {
+                const double low = tangent (31.25 * (1 << k) / std::sqrt (2.0)), high = tangent (std::min (31.25 * (1 << k) * std::sqrt (2.0), 0.45 * fs));
+                through[(std::size_t) k][(std::size_t) p] = 1.0 / ((1.0 + std::pow (low / tangent (f), 2.0 * kSteepOrder)) * (1.0 + std::pow (tangent (f) / high, 2.0 * kSteepOrder)));
+            }
+        }
+        auto at = [] (const Octaves& v, int p) { // logarithmic interpolation between the centres
+            const double place = std::clamp ((double) p / kPerOctave - 1.0, 0.0, kBands - 1.0);
+            const int k = std::min (kBands - 2, (int) place);
+            return std::exp (std::lerp (std::log (v[(std::size_t) k]), std::log (v[(std::size_t) k + 1]), place - k));
+        };
+        Octaves t = measured, density {};
+        for (int k = 0; k < kBands; ++k)
+            density[(std::size_t) k] = std::max (energy[(std::size_t) k], 1.0e-9 * total) / (31.25 * (1 << k) * t[(std::size_t) k]);
+        const double span = 1.2 * *std::max_element (measured.begin(), measured.end()), rate = kTimes / span;
+        for (int round = 0; round < 24; ++round)
+        {
+            std::array<double, kPoints> time {}, power {};
+            for (int p = 0; p < kPoints; ++p)
+            {
+                time[(std::size_t) p] = at (t, p);
+                power[(std::size_t) p] = at (density, p) * width[(std::size_t) p] * time[(std::size_t) p]; // energy
+            }
+            auto improved = t;
+            for (int k = 0; k < kBands; ++k)
+            {
+                // What the octave filter lets through, as an energy decay curve, and the time it reads.
+                std::array<double, kPoints> part {}, fall {};
+                double sum = 0.0;
+                for (int p = 0; p < kPoints; ++p)
+                {
+                    part[(std::size_t) p] = power[(std::size_t) p] * through[(std::size_t) k][(std::size_t) p];
+                    fall[(std::size_t) p] = std::pow (10.0, -6.0 / (time[(std::size_t) p] * rate));
+                    sum += part[(std::size_t) p];
+                }
+                std::vector<double> edc ((std::size_t) kTimes);
+                for (auto& level : edc)
+                {
+                    double left = 0.0;
+                    for (int p = 0; p < kPoints; ++p)
+                    {
+                        left += part[(std::size_t) p];
+                        part[(std::size_t) p] *= fall[(std::size_t) p];
+                    }
+                    level = 10.0 * std::log10 (std::max (left / sum, 1.0e-30));
+                }
+                const double got = decayTime (edc, rate);
+                const auto i = (std::size_t) k;
+                // Never far from the reading: an octave with next to no energy of its own would drift away.
+                if (got > 0.0)
+                    improved[i] = std::clamp (t[i] * std::clamp (measured[i] / got, 0.7, 1.4), 0.25 * measured[i], 1.25 * measured[i]);
+                density[i] *= std::clamp (std::max (energy[i], 1.0e-9 * total) / (sum * std::numbers::ln2 / kPerOctave), 0.25, 4.0);
+            }
+            t = improved;
+        }
+        return t;
+    }
+} // namespace
+
 DecayMatch matchDecay (const IrAnalysis& a)
 {
     DecayMatch m;
-    auto t60 = a.octaveT60;
-    const double middle = t60[5] > 0.0 ? t60[5] : a.t30Compensated;
+    auto t60 = a.steepT60;
+    for (double& t : t60)
+        if (t > 3.0 * a.lengthS) // (a few echoes and nothing else: no decay to speak of)
+            t = 0.0;
+    double middle = t60[5] > 0.0 ? t60[5] : a.t30Compensated;
     if (! a.valid || ! (middle > 0.0))
         return m;
     double previous = middle;
@@ -382,10 +488,27 @@ DecayMatch matchDecay (const IrAnalysis& a)
     previous = middle;
     for (int k = 6; k < 10; ++k)
         previous = t60[(std::size_t) k] = t60[(std::size_t) k] > 0.0 ? t60[(std::size_t) k] : previous;
-    // The decay is the one at 1 kHz, unless the octaves then leave the range of the decay EQ.
-    const auto [shortest, longest] = std::minmax_element (t60.begin(), t60.end());
-    const bool fits = *longest <= 4.0 * middle && *shortest >= 0.25 * middle;
-    m.decayS = std::clamp (fits ? middle : std::sqrt (*shortest * *longest), 0.1, 30.0);
+    t60 = withoutLeakage (t60, a.steepEnergy, a.sampleRate);
+    middle = t60[5];
+    // The decay is the one at 1 kHz. If octaves then leave the range of the decay EQ (a quarter to four times),
+    // it moves to where they are missed by least, the outer octaves counting less; at a draw, as little as possible.
+    constexpr double kWeight[10] = { 0.1, 0.4, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.4, 0.1 };
+    auto missed = [&t60, &kWeight] (double decay) {
+        double sum = 0.0;
+        for (std::size_t k = 0; k < t60.size(); ++k)
+            sum += kWeight[k] * std::pow (std::log (t60[k] / (decay * std::clamp (t60[k] / decay, 0.25, 4.0))), 2.0);
+        return sum;
+    };
+    double best = missed (middle);
+    m.decayS = middle;
+    for (int step = 1; step <= 200 && best > 1.0e-9; ++step)
+        for (double decay : { middle * std::exp2 (step / 50.0), middle * std::exp2 (-step / 50.0) }) // up to four octaves away
+            if (const double sum = missed (decay); sum < best - 1.0e-9)
+            {
+                best = sum;
+                m.decayS = decay;
+            }
+    m.decayS = std::clamp (m.decayS, 0.1, 30.0);
     for (std::size_t k = 0; k < t60.size(); ++k)
         m.scale[k] = std::clamp (t60[k] / m.decayS, 0.25, 4.0);
     return m;
@@ -422,8 +545,15 @@ IrAnalysis analyseImpulseResponse (const IrData& ir)
         a.edtCompensated = decayFit (compensated, fs, 0.0, -10.0);
         parallelFor ((int) a.octaveT60.size(), 4, [&] (int k) {
             if (const double f = 31.25 * (1 << k); f * 1.42 < 0.5 * fs)
+            {
                 a.octaveT60[(std::size_t) k] = measureDecayTimeCompensated (octaveBand (m, f, fs), fs);
+                const auto band = steepOctaveBand (m, f, fs);
+                a.steepT60[(std::size_t) k] = measureDecayTimeCompensated (band, fs);
+                for (float v : band)
+                    a.steepEnergy[(std::size_t) k] += (double) v * v;
+            }
         });
+        a.sampleRate = fs;
         a.t30LowCompensated = a.octaveT60[2];
         a.t30MidCompensated = a.octaveT60[5];
         a.t30HighCompensated = a.octaveT60[8];

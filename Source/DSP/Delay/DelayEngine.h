@@ -67,8 +67,9 @@ struct DelaySettings
 
     With a Repeat Pitch (v0.5) P(r_c) takes the place of r_c, both heard and in the feedback path: the first
     repeat is transposed once, the second twice... P is the passive shifter of the shimmer (PitchVoice, norm
-    <= 1); it reads the line earlier by its own mean delay (30 ms), so the repeats stay in time. While frozen
-    the loop itself is not transposed: the held repeats keep their pitch.
+    <= 1); it reads the line earlier by its own mean delay (30 ms), so the repeats stay in time (times below
+    30 ms repeat every 30 ms; repeats played backwards come 30 ms late: what they need has not been
+    recorded yet). While frozen the loop itself is not transposed: the held repeats keep their pitch.
 
     Stability: the one-pole filters and the allpass diffuser have |H| <= 1, the saturation has
     slope <= 1 through the origin, and the 2x2 feedback matrix fb [[1-k, k], [k, 1-k]] has spectral
@@ -80,6 +81,7 @@ class DelayEngine
 {
 public:
     static constexpr double kMaxTimeS = 6.0;
+    static constexpr double kPitchDelayS = 0.030; // mean delay of the Repeat Pitch shifters
 
     void prepare (double sampleRate);
     void reset (bool clearMemory = true) noexcept;

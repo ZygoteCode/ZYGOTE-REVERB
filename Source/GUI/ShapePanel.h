@@ -54,6 +54,8 @@ private:
     [[nodiscard]] std::vector<Handle> handles() const;
     [[nodiscard]] int handleAt (juce::Point<float> p) const;
     void setParameter (const char* id, double plain, bool gesture);
+    void hold (const char* id); // its gesture lasts until release()
+    void release();
     void applyFit (const reverb::DecaySlopes& d);
     [[nodiscard]] float xFor (double seconds) const noexcept { return plot.getX() + plot.getWidth() * (float) (seconds / axisS); }
     [[nodiscard]] float yFor (double db) const noexcept { return plot.getY() + plot.getHeight() * juce::jlimit (0.0f, 1.0f, (float) (-db / kRangeDb)); }
@@ -66,6 +68,7 @@ private:
     std::vector<juce::Point<float>> drawing; // while the mouse is down
     std::vector<juce::Point<double>> drawn;  // the last drawing (seconds, dB), shown behind the fit
     int hovered = -1, dragged = -1;
+    std::vector<juce::RangedAudioParameter*> held;
     juce::String note;
 };
 

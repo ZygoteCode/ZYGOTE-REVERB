@@ -29,7 +29,7 @@ void showParameterMenu (juce::AudioProcessorValueTreeState& state, const juce::S
     juce::PopupMenu menu;
     menu.addSectionHeader (parameter->getName (64));
     const float standard = parameter->getDefaultValue();
-    menu.addItem ("Reset to " + parameter->getText (standard, 32) + (parameter->getLabel().isNotEmpty() ? " " + parameter->getLabel() : juce::String()),
+    menu.addItem ("Reset to " + parameter->getText (standard, 64).trim(), // (the text holds the unit)
                   parameter->getValue() != standard, false, [parameter, standard] { set (parameter, parameter->convertFrom0to1 (standard)); });
 
     if (found != targets.end())
@@ -137,7 +137,8 @@ SegmentedSelector::SegmentedSelector (juce::AudioProcessorValueTreeState& state,
     const auto names = dynamic_cast<juce::AudioParameterChoice*> (parameter)->choices;
     for (int i = 0; i < names.size(); ++i)
     {
-        auto* b = buttons.add (new juce::TextButton (names[i].toUpperCase()));
+        auto* b = buttons.add (new ParameterButton (names[i].toUpperCase()));
+        b->setParameterMenu (state, parameterId);
         b->setClickingTogglesState (false);
         b->setTooltip (tooltipFor ? tooltipFor (i, names[i]) : names[i]);
         b->setTitle (names[i]);

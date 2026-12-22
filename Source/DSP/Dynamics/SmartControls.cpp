@@ -38,6 +38,7 @@ void SmartProcessor::prepare (double sampleRate) noexcept
     const auto s = settings;
     settings = SmartSettings {};
     settings.deEssHz = -1.0; // force the coefficient set-up
+    lowMid.aAttack = damp.aAttack = 0.0;
     setSettings (s);
     reset();
 }

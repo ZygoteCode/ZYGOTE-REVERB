@@ -38,51 +38,22 @@ PresetBar::PresetBar (presets::PresetManager& m, juce::AudioProcessorValueTreeSt
         update();
     };
     saveButton.onClick = [this] {
-        askForName ("Save preset", manager.getCurrentName(), [this] (juce::String name) {
-            const auto r = manager.saveUser (name, "User", {});
-            if (r.failed())
-                showError (r);
-            snapshotValues();
-            update();
-        });
+        askForName ("Save preset", manager.getCurrentName(), [] (PresetBar& bar, juce::String name) { bar.saveAs (name); });
     };
     moreButton.onClick = [this] { showActionsMenu(); };
-    snapshotValues();
     update();
 }
 
-void PresetBar::snapshotValues()
+PresetBar::~PresetBar()
 {
-    loadedValues.clear();
-    for (auto* p : state.processor.getParameters())
-        loadedValues.push_back (p->getValue());
-}
-
-bool PresetBar::valuesChanged() const
-{
-    const auto& params = state.processor.getParameters();
-    if ((int) loadedValues.size() != params.size())
-        return true;
-    for (int i = 0; i < params.size(); ++i)
-    {
-        auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (params[i]);
-        if (ranged != nullptr && ranged->getParameterID() == "bypass")
-            continue;
-        if (std::abs (params[i]->getValue() - loadedValues[(size_t) i]) > 1.0e-4f)
-            return true;
-    }
-    return false;
+    nameDialog.deleteAndZero(); // (its callback finds this bar gone)
 }
 
 void PresetBar::update()
 {
+    manager.setKept (wetLocked() ? juce::StringArray { "dry", "wet" } : juce::StringArray());
     const auto name = manager.getCurrentName();
-    if (name != shownName)
-    {
-        shownName = name;
-        snapshotValues(); // the preset changed elsewhere (host session restore, another instance)
-    }
-    modified = name.isNotEmpty() && valuesChanged();
+    const bool modified = manager.isModified();
     nameButton.setButtonText ((name.isNotEmpty() ? name : juce::String ("Init (no preset)")) + (modified ? "  *" : ""));
     nameButton.setTitle ("Current preset: " + (name.isNotEmpty() ? name : juce::String ("none")) + (modified ? ", modified" : ""));
     lockButton.setToggleState (wetLocked(), juce::dontSendNotification);
@@ -98,26 +69,12 @@ bool PresetBar::wetLocked() const
 
 void PresetBar::loadWith (const std::function<bool()>& doLoad)
 {
+    // With Wet Lock the preset does not touch the dry and wet levels at all: nothing of the dry leaks
+    // through while it loads.
+    manager.setKept (wetLocked() ? juce::StringArray { "dry", "wet" } : juce::StringArray());
     {
         const reverb::plugin::EditHistory::ScopedAction step (history); // one undo step (v0.5)
-        const char* const kLocked[] = { "dry", "wet" };
-        float kept[2] {};
-        const bool locked = wetLocked();
-        for (int i = 0; i < 2; ++i)
-            if (auto* p = state.getParameter (kLocked[i]))
-                kept[i] = p->getValue();
-        if (doLoad())
-        {
-            if (locked)
-                for (int i = 0; i < 2; ++i)
-                    if (auto* p = state.getParameter (kLocked[i]); p != nullptr && p->getValue() != kept[i])
-                    {
-                        p->beginChangeGesture();
-                        p->setValueNotifyingHost (kept[i]);
-                        p->endChangeGesture();
-                    }
-            snapshotValues();
-        }
+        doLoad();
     }
     update();
 }
@@ -167,10 +124,11 @@ void PresetBar::showPresetMenu()
     if (list.empty())
         menu.addItem (-1, "No presets found", false);
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&nameButton), [this] (int result) {
-        if (result > 0)
-            loadIndex (result - 1);
-    });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&nameButton),
+                        [safe = juce::Component::SafePointer<PresetBar> (this)] (int result) {
+                            if (safe != nullptr && result > 0)
+                                safe->loadIndex (result - 1);
+                        });
 }
 
 void PresetBar::showActionsMenu()
@@ -200,82 +158,116 @@ void PresetBar::showActionsMenu()
                 menu.addItem (-1, line, false);
     }
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreButton), [this, index] (int result) {
-        switch (result)
-        {
-            case 1:
-                askForName ("Save as new preset", manager.getCurrentName(), [this] (juce::String name) {
-                    const auto r = manager.saveUser (name, "User", {});
-                    if (r.failed()) showError (r);
-                    snapshotValues();
-                    update();
-                });
-                break;
-            case 2:
-                askForName ("Rename preset", manager.getCurrentName(), [this, index] (juce::String name) {
-                    const auto r = manager.renameUser (index, name);
-                    if (r.failed()) showError (r);
-                    update();
-                });
-                break;
-            case 3:
-                if (const auto r = manager.duplicate (index); r.failed()) showError (r);
-                update();
-                break;
-            case 4:
-            {
-                const auto name = manager.getPresets()[(size_t) index].name;
-                const auto options = juce::MessageBoxOptions()
-                                         .withIconType (juce::MessageBoxIconType::WarningIcon)
-                                         .withTitle ("Delete preset")
-                                         .withMessage ("Move the user preset \"" + name + "\" to the recycle bin?")
-                                         .withButton ("Delete", 1)
-                                         .withButton ("Cancel", 0)
-                                         .withAssociatedComponent (this);
-                juce::AlertWindow::showAsync (options, [this, index] (int choice) {
-                    if (choice == 1)
-                        if (const auto r = manager.deleteUser (index); r.failed()) showError (r);
-                    update();
-                });
-                break;
-            }
-            case 6:
-                juce::URL ("https://github.com/ZygoteCode/ZYGOTE-REVERB/blob/main/docs/USER_MANUAL.md").launchInDefaultBrowser();
-                break;
-            case 5:
-            {
-                const auto dir = presets::PresetManager::getUserPresetDirectory();
-                dir.createDirectory();
-                dir.revealToUser();
-                break;
-            }
-            default:
-                break;
-        }
-    });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreButton),
+                        [safe = juce::Component::SafePointer<PresetBar> (this), index] (int result) {
+                            if (safe != nullptr)
+                                safe->runAction (result, index);
+                        });
 }
 
-void PresetBar::askForName (const juce::String& title, const juce::String& initial, std::function<void (juce::String)> onOk)
+void PresetBar::runAction (int action, int index)
+{
+    if (action >= 2 && action <= 4 && index >= (int) manager.getPresets().size())
+        return;
+    switch (action)
+    {
+        case 1:
+            askForName ("Save as new preset", manager.getCurrentName(), [] (PresetBar& bar, juce::String name) { bar.saveAs (name); });
+            break;
+        case 2:
+            askForName ("Rename preset", manager.getCurrentName(), [index] (PresetBar& bar, juce::String name) {
+                if (const auto r = bar.manager.renameUser (index, name); r.failed())
+                    bar.showError (r);
+                bar.update();
+            });
+            break;
+        case 3:
+            if (const auto r = manager.duplicate (index); r.failed())
+                showError (r);
+            update();
+            break;
+        case 4:
+        {
+            const auto options = juce::MessageBoxOptions()
+                                     .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                     .withTitle ("Delete preset")
+                                     .withMessage ("Move the user preset \"" + manager.getPresets()[(size_t) index].name + "\" to the recycle bin?")
+                                     .withButton ("Delete", 1)
+                                     .withButton ("Cancel", 0)
+                                     .withAssociatedComponent (this);
+            messageBox = juce::AlertWindow::showScopedAsync (options, [safe = juce::Component::SafePointer<PresetBar> (this), index] (int choice) {
+                if (safe == nullptr || choice != 1)
+                    return;
+                if (const auto r = safe->manager.deleteUser (index); r.failed())
+                    safe->showError (r);
+                safe->update();
+            });
+            break;
+        }
+        case 5:
+        {
+            const auto dir = presets::PresetManager::getUserPresetDirectory();
+            dir.createDirectory();
+            dir.revealToUser();
+            break;
+        }
+        case 6:
+            juce::URL ("https://github.com/ZygoteCode/ZYGOTE-REVERB/blob/main/docs/USER_MANUAL.md").launchInDefaultBrowser();
+            break;
+        default:
+            break;
+    }
+}
+
+void PresetBar::askForName (const juce::String& title, const juce::String& initial, std::function<void (PresetBar&, juce::String)> onOk)
 {
     auto* w = new juce::AlertWindow (title, "Preset name:", juce::MessageBoxIconType::NoIcon, this);
+    nameDialog = w;
     w->addTextEditor ("name", initial);
     w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
     w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([w, onOk] (int result) {
-        if (result == 1 && onOk)
-            onOk (w->getTextEditorContents ("name"));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<PresetBar> (this), w, ok = std::move (onOk)] (int result) {
+        if (result == 1 && safe != nullptr && ok)
+            ok (*safe, w->getTextEditorContents ("name"));
     }), true);
+}
+
+void PresetBar::saveAs (const juce::String& name)
+{
+    if (! manager.userPresetExists (name))
+    {
+        saveNow (name);
+        return;
+    }
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                             .withTitle ("Save preset")
+                             .withMessage ("Replace your preset \"" + name.trim() + "\" with the current setting?")
+                             .withButton ("Replace", 1)
+                             .withButton ("Cancel", 0)
+                             .withAssociatedComponent (this);
+    messageBox = juce::AlertWindow::showScopedAsync (options, [safe = juce::Component::SafePointer<PresetBar> (this), name] (int choice) {
+        if (safe != nullptr && choice == 1)
+            safe->saveNow (name);
+    });
+}
+
+void PresetBar::saveNow (const juce::String& name)
+{
+    if (const auto r = manager.saveUser (name, "User", {}); r.failed())
+        showError (r);
+    update();
 }
 
 void PresetBar::showError (const juce::Result& r)
 {
-    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                      .withIconType (juce::MessageBoxIconType::WarningIcon)
-                                      .withTitle ("Preset")
-                                      .withMessage (r.getErrorMessage())
-                                      .withButton ("OK", 1)
-                                      .withAssociatedComponent (this),
-                                  nullptr);
+    messageBox = juce::AlertWindow::showScopedAsync (juce::MessageBoxOptions()
+                                                         .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                                         .withTitle ("Preset")
+                                                         .withMessage (r.getErrorMessage())
+                                                         .withButton ("OK", 1)
+                                                         .withAssociatedComponent (this),
+                                                     nullptr);
 }
 
 void PresetBar::resized()

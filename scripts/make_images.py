@@ -19,6 +19,8 @@ SNAPSHOT = ROOT / "build" / "release" / "Tools" / "zygote_reverb_ui_snapshot.exe
 IMAGES = ROOT / "docs" / "images"
 VERSION = re.search(r"VERSION\s+(\d+\.\d+)", (ROOT / "CMakeLists.txt").read_text(encoding="utf-8").split("project(")[1])[1]
 PANEL = (0, 458, 1200, 800)  # the panel with its row of tabs
+TARGETS = {name: number for number, name in re.findall(r"(\d+) `([^`]+)`", (ROOT / "docs" / "PARAMETERS.md").read_text(encoding="utf-8")
+                                                      .split("## Modulation targets", 1)[1])}  # "modNDst=@id"
 
 EQ = ["eqOutOn=1", "eqOutB2On=1", "eqOutB2Type=0", "eqOutB2Freq=350", "eqOutB2Gain=-5", "eqOutB2Q=1.1", "eqOutB6On=1", "eqOutB6Type=0",
       "eqOutB6Freq=3200", "eqOutB6Gain=3", "decEq03=0.7", "decEq04=0.6", "decEq08=1.4", "eqPage=4"]
@@ -34,7 +36,7 @@ PICTURES = [
     ("manual/convolution", ROOM, True),
     ("manual/eq", ["3", "9", *EQ], False),
     ("manual/smart", ["4", "10", "duckRange=8", "duckTarget=0", "tgAmount=6", "clrDeEss=6", "adDepth=6"], True),
-    ("manual/mod", ["0", "11", "mod1Src=1", "mod1Dst=321", "mod1Amt=40", "mod2Src=3", "mod2Dst=337", "mod2Amt=-25", "lfo1Rate=0.4"], True),
+    ("manual/mod", ["0", "11", "mod1Src=1", "mod1Dst=@abMorph", "mod1Amt=40", "mod2Src=3", "mod2Dst=@vinRate", "mod2Amt=-25", "lfo1Rate=0.4"], True),
     ("manual/routing", ["2", "12", "2"], True),
     ("manual/output", ["4", "13", "bassMono=1"], True),
     ("manual/assistant", ["0", "0", "callOut=3"], False),
@@ -51,6 +53,7 @@ def make(picture) -> str:
     name, args, panel_alone = picture
     target = IMAGES / f"{name}.png"
     target.parent.mkdir(parents=True, exist_ok=True)
+    args = [re.sub(r"@(\w+)", lambda m: TARGETS[m[1]], a) for a in args]
     subprocess.run([str(SNAPSHOT), str(target), *args], check=True, capture_output=True)
     if panel_alone:
         with Image.open(target) as im:
@@ -60,5 +63,5 @@ def make(picture) -> str:
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(5) as pool:
+    with ThreadPoolExecutor(3) as pool:
         print("wrote", ", ".join(pool.map(make, PICTURES)))

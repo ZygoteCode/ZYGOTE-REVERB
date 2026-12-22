@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace zygote::reverb
 {
@@ -164,6 +165,11 @@ void ParametricEq::reset() noexcept
         b.mix = b.mixTarget;
         b.smoothing = false;
         b.gainSpeed = 0.0;
+        if (isFitted (b))
+        {
+            aimFit (b);
+            std::memcpy (b.fit, b.fitTarget, sizeof (b.fit));
+        }
         redesign (b);
     }
     for (int i = 0; i < kParametricBands; ++i)
@@ -221,17 +227,40 @@ void ParametricEq::settle() noexcept
 
 void ParametricEq::redesign (Band& b) noexcept
 {
-    b.design = designEqBand (b.type, std::exp (b.logF), std::exp (b.logQ), b.gain, fs, settings.matching);
+    const bool onTheWay = b.smoothing && isFitted (b);
+    b.design = designEqBand (b.type, std::exp (b.logF), std::exp (b.logQ), b.gain, fs, onTheWay ? EqMatching::Matched : settings.matching);
+    if (onTheWay)
+        for (std::size_t st = 0; st < 2; ++st)
+        {
+            b.design.stage[st].m0 += b.fit[st][0];
+            b.design.stage[st].m1 += b.fit[st][1];
+            b.design.stage[st].m2 += b.fit[st][2];
+        }
+}
+
+void ParametricEq::aimFit (Band& b) noexcept
+{
+    // What the fit adds to the matched pair at the target.
+    const auto fitted = designEqBand (b.type, b.target.freqHz, b.target.q, 0.0, fs, EqMatching::MatchedFit);
+    const auto plain = designEqBand (b.type, b.target.freqHz, b.target.q, 0.0, fs, EqMatching::Matched);
+    for (std::size_t st = 0; st < 2; ++st)
+    {
+        b.fitTarget[st][0] = fitted.stage[st].m0 - plain.stage[st].m0;
+        b.fitTarget[st][1] = fitted.stage[st].m1 - plain.stage[st].m1;
+        b.fitTarget[st][2] = fitted.stage[st].m2 - plain.stage[st].m2;
+    }
 }
 
 void ParametricEq::setSettings (const ParametricEqSettings& s) noexcept
 {
     if (s == settings)
         return;
+    const bool everything = s.matching != settings.matching, wasFitting = settings.matching == EqMatching::MatchedFit;
     settings = s;
     for (std::size_t i = 0; i < bands.size(); ++i)
     {
         auto& b = bands[i];
+        const auto before = b.target;
         b.target = s.bands[i];
         b.target.freqHz = std::clamp (b.target.freqHz, 10.0, 0.45 * fs);
         b.target.q = std::clamp (b.target.q, 0.1, 40.0);
@@ -240,7 +269,15 @@ void ParametricEq::setSettings (const ParametricEqSettings& s) noexcept
             b.mixTarget = 0.0; // fade out, switch at silence, fade back in (updateControl)
         else
             b.mixTarget = wantOn ? 1.0 : 0.0;
+        if (! everything && b.target.freqHz == before.freqHz && b.target.q == before.q && b.target.gainDb == before.gainDb)
+            continue; // (a band that stays where it is needs no new design)
         b.smoothing = true;
+        if (isFitted (b))
+        {
+            if (! wasFitting)
+                std::memset (b.fit, 0, sizeof (b.fit));
+            aimFit (b);
+        }
     }
     active = true;
     settled = false;
@@ -259,6 +296,11 @@ void ParametricEq::updateControl() noexcept
             clearState ((int) (&b - bands.data()));
             b.mixTarget = (settings.on && b.target.on) ? 1.0 : 0.0;
             b.smoothing = true;
+            if (isFitted (b))
+            {
+                aimFit (b);
+                std::memcpy (b.fit, b.fitTarget, sizeof (b.fit));
+            }
         }
         b.interpolating = false;
         if (b.smoothing)
@@ -268,6 +310,8 @@ void ParametricEq::updateControl() noexcept
             const double tf = std::log (b.target.freqHz), tq = std::log (b.target.q), tg = b.target.gainDb;
             b.logF += aControl * (tf - b.logF);
             b.logQ += aControl * (tq - b.logQ);
+            for (int k = 0; k < 6; ++k)
+                b.fit[k / 3][k % 3] += aControl * (b.fitTarget[k / 3][k % 3] - b.fit[k / 3][k % 3]);
             // v0.5: the gain glides as a critically damped system (it starts and lands without a jump in
             // speed) and at most 400 dB per second, so a jump of tens of dB is a glide of about 120 ms
             // instead of most of it in the first milliseconds.

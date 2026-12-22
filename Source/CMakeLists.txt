@@ -95,9 +95,12 @@ target_link_libraries(ZygoteReverb PRIVATE zygote_reverb_plugin_shared)
 # CLAP (v0.5): clap-juce-extensions (MIT), fetched into External/ by scripts/fetch_dependencies.ps1.
 if (EXISTS "${ZYGOTE_CLAP_DIR}/CMakeLists.txt")
     add_subdirectory("${ZYGOTE_CLAP_DIR}" "${CMAKE_BINARY_DIR}/External/clap-juce-extensions" EXCLUDE_FROM_ALL)
+    # Switches and lists with their real values (hosts show and automate steps); stereo only: the wrapper
+    # offers no other layouts.
     clap_juce_extensions_plugin(TARGET ZygoteReverb
         CLAP_ID "com.zygotecode.zygote-reverb"
-        CLAP_FEATURES audio-effect reverb delay chorus flanger multi-effects mixing mono stereo surround)
+        CLAP_USE_JUCE_PARAMETER_RANGES DISCRETE
+        CLAP_FEATURES audio-effect reverb delay chorus flanger multi-effects mixing stereo)
 else()
     message(WARNING "clap-juce-extensions not found in ${ZYGOTE_CLAP_DIR}: no CLAP build. Run scripts/fetch_dependencies.ps1.")
 endif()

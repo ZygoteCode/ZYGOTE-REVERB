@@ -201,7 +201,26 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
     dichiarava "sparsa" — riscritta con immagini per ottava, pareti diffondenti e campo diffuso statistico;
   - un salto del clock dei convertitori d'epoca lasciava −53 dB sopra 6 kHz — ora due livellamenti in serie;
   - in un preset (*Ambient Feedback*) il nuovo limite della coda superava l'unità di 0,2 dB — mandata abbassata.
+- **Tre revisioni indipendenti del codice** prima del rilascio (motore; plug-in e interfaccia; convoluzione, fisica e analisi): 45
+  difetti, tutti corretti o, dove è un limite, scritti nei documenti. I gravi:
+  - il limite di stabilità delle riflessioni non contava la parte diffusa: un anello poteva essere dichiarato sicuro senza
+    esserlo (nuovo);
+  - accorciare molto il decadimento a coda accesa gonfiava i bassi di 6–13 dB, guadagno d'anello fino a 9,9 (nuovo: la dissolvenza
+    dei coefficienti, allungata contro i click, attraversava più passaggi);
+  - finestre di dialogo che sopravvivevano all'editor (già nella v0.4);
+  - chiudere il plug-in durante il calcolo di una piastra poteva interrompere il thread a forza (nuovo);
+  - il motore riposava fra un giro e l'altro di un anello di effetti lento (nuovo);
+  - primo blocco in surround con il downmix nei frontali (nuovo).
+  Fra gli altri: bassi mono che specchiavano l'immagine attorno al taglio, *Repeat Pitch* mosso in fretta (−5 dB sopra 6 kHz), stanze
+  lunghe e assorbenti in silenzio, assistente sbagliato sopra i 48 kHz, *Adaptive Decay* dipendente dal blocco, piastra che
+  perdeva metà dei modi in mono, accordo all'IR fino al doppio del vero. `ReviewTests` e `PluginReviewTests` li tengono fermi.
+- **Trovati scrivendo quei test e rifacendo le misure:** la correzione tonale dava uno scatto di −38 dB quando un decadimento
+  saltava (dieci bande a scalini); il taglio della Modulation EQ scattava nel chorus (dalla v0.3); la modulazione della coda non ripartiva dall'inizio dopo un `reset()` (due bounce diversi); il
+  rapporto di stabilità restava quello del decadimento di prima; il percorso riflessioni → coda prendeva il pre-delay due volte
+  (dalla v0.1).
 - **Scelte:** convertitori con clock proprio invece di decimare la griglia dell'host; piastra e stanza come IR calcolate e
   convolute, non come elaborazione modale in tempo reale; matrice di modulazione per blocco; surround da un motore stereo
   decorrelato.
-
+- **Decisioni del titolare (22/12/2026):** pubblicare con *Adaptive Decay* e *Physical Plate* nonostante le segnalazioni
+  brevettuali ([RESEARCH.md](RESEARCH.md), addendum v0.5), come già per il decay EQ nella v0.3; nessun nome né numero di altri
+  prodotti nei documenti pubblici; per ora nessuna misura di CPU.

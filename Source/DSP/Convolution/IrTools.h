@@ -70,12 +70,18 @@ struct IrAnalysis
     // v0.5: compensated decay time per octave, 31.25 Hz .. 16 kHz (the octaves of the decay EQ); 0 where
     // the response holds no measurable decay or the sample rate no such octave.
     std::array<double, 10> octaveT60 {};
+    // The same through steep filters (12th order), which keep the neighbours out: for matchDecay().
+    std::array<double, 10> steepT60 {}, steepEnergy {};
+    double sampleRate = 48000.0;
 };
 
 IrAnalysis analyseImpulseResponse (const IrData& ir);
 
 /** v0.5: the settings of the algorithmic tail that ring like an impulse response: the decay and the ten octave
-    multipliers of the decay EQ (0.25 .. 4). Octaves the response does not reach take their neighbour's. */
+    multipliers of the decay EQ (0.25 .. 4). Octaves the response does not reach take their neighbour's. The
+    slow edge of an octave dominates its late decay: the times are found for which a model of the response
+    (exponential decays, their times interpolated as the decay EQ does) measures the same through the same
+    filters. */
 struct DecayMatch
 {
     double decayS = 0.0;

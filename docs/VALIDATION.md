@@ -128,13 +128,13 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
 
 ## 5. Test automatici
 
-**Stato alla release v0.5.0:** @@TESTS@@ voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti,
+**Stato alla release v0.5.0:** 235 voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti,
 ciascuno in un host del suo formato. Rispetto alla v0.4 si aggiungono:
 
 - **identità**: i 281 preset della v0.4.0 resi dal programma di allora e con *Classic 0.4*, campioni confrontati (script di
   sviluppo, 281 su 281);
 - **rete**: dispersione spettrale, matrice rotante, correzione tonale, bande in dB/s, Adaptive Decay, cambi di struttura con
-  scattering lungo;
+  scattering lungo, un solo pre-delay per riflessioni e coda;
 - **filtri**: EQ grafico a ±18 dB, high cut a 24 dB/ottava, ogni salto di controllo sotto −60 dB;
 - **riflessioni**: figure polari, diffusione delle pareti a energia costante;
 - **convoluzione**: aggancio ibrido, rumore di fondo, piastra e stanza contro le loro leggi, accordo all'IR;
@@ -142,7 +142,11 @@ ciascuno in un host del suo formato. Rispetto alla v0.4 si aggiungono:
 - **delay**: ripetizioni intonate a tempo, passive, senza click, ferme durante il freeze;
 - **grafo**: ogni preset di routing senza cicli o garantito stabile con ogni motore;
 - **plug-in**: annulla (un'azione, un passo), A/B e morphing, MIDI, matrice di modulazione, riposo sul silenzio, surround,
-  blocchi più lunghi di quelli annunciati, tag e ricerca, tutti i 335 preset resi.
+  blocchi più lunghi di quelli annunciati, tag e ricerca, tutti i 335 preset resi;
+- **revisioni** (`ReviewTests`, `PluginReviewTests`): tre revisioni indipendenti del codice prima del rilascio hanno trovato 45
+  difetti; per ognuno che si possa provare senza una DAW c'è il controllo che l'avrebbe trovato. Fra questi: nessun rigonfiamento
+  della coda quando il decadimento si accorcia (2,5, 10 e 30 → 0,1 s, tutti i motori), stesso suono dopo un cambio di frequenza o un
+  `reset()` e con ogni dimensione di blocco, tutti i salti dei controlli dietro a un interruttore.
 
 **Stato alla release v0.4.0:** 157 voci CTest superate — 140 casi Catch2 della libreria DSP, 14 casi
 d'integrazione del plug-in, 3 casi di hosting VST3 reale. I casi DSP sono eseguiti anche sotto
@@ -248,7 +252,7 @@ Vedi §1. Gli stadi spenti non costano nulla di misurabile.
 | Bande matched contro prototipo analogico, 20 Hz–20 kHz, 44,1–192 kHz | bell, shelf, tilt, tagli a 12 dB ≤ 1,2 dB; tagli a 24 dB ≤ 2,2 dB (di solito ≤ 0,5 dB); bilineari: fino a 8 dB (bell) e 27 dB (passa-basso) | `EqTests` |
 | EQ grafico, ±12 dB (10/15/31 bande, 44,1–192 kHz) | < 1,0 dB ai centri, < 1,25 dB tra i centri | `EqTests` |
 | EQ grafico, ±18 dB | v0.5: ≤ 0,35 dB ai centri, ≤ 0,30 dB tra i centri (v0.4: fino a 2,9 e 2,8 dB) | `EqTests`, [EQ.md](EQ.md) §3 |
-| High cut a 24 dB/ottava contro il prototipo, fino a 20 kHz | v0.5: ≤ 0,42 dB (v0.4: 1,6 dB a 44,1 kHz) | `EqTests` |
+| High cut a 24 dB/ottava contro il prototipo, fino a 20 kHz (6700 progetti per frequenza, Q 0,1–12) | v0.5: ≤ 0,96 dB a 44,1 kHz, ≤ 0,37 dB a 48 kHz (v0.4: 1,66 e 0,60) | `EqTests`, [EQ.md](EQ.md) §2 |
 | Decay EQ, progetto per linea | entro il 3 % del T60 richiesto ai centri delle bande | `FdnTests` |
 | Decay EQ sul suono renderizzato | vedi §8 | `FdnTests`, §8 |
 | Feedback EQ | guadagno di picco del loop ≤ 0,98 con qualunque boost; senza boost limite invariato | `TimeEffectsTests` |
@@ -342,8 +346,13 @@ sopra 2 kHz (passa-alto di ordine 8), vale il peggiore dei due. Livelli rispetto
 | Duck Range | −23 | −92 |
 
 **v0.5.0**: 1129 salti (i controlli sono di più), **nessuno sopra −60 dB**; nella v0.4.0 erano 120 sopra −60 dB, cinque sopra
-−30. Le bande EQ muovono i coefficienti campione per campione, i ritardi di chorus e flanger sono livellati al secondo ordine,
-la rete allunga le dissolvenze quando il decadimento cambia molto.
+−30. Le bande EQ, parametriche e grafiche, muovono i coefficienti campione per campione, i ritardi di chorus e flanger sono
+livellati al secondo ordine, la rete passa per progetti intermedi quando il decadimento cambia molto.
+
+**Dietro a un interruttore** (bassi mono, gate, convertitori, correzione tonale, bande in dB/s, Adaptive Decay, Motion e pareti
+diffondenti accesi): altri 359 salti. Sopra −60 dB restano un gate che si spalanca in 0,5 ms (soglia da 0 a −80 dB: −50), i
+convertitori che si accendono (−59,8) e una terza pendenza che diventa 200 volte più breve (−57). Questo giro ha trovato la
+correzione tonale: dieci bande insieme a scalini di 16 campioni, −38 dB; ora −65.
 
 Nella v0.4.0 i tre casi rimasti sopra −30 dB erano salti istantanei di 48 dB di una banda EQ. Esclusi i due pre-delay, che
 scorrono di proposito con una piega d'intonazione, e i controlli che traspongono il tono (shimmer, Repeat Pitch). La regressione è coperta da `SmoothChangeTests`, che

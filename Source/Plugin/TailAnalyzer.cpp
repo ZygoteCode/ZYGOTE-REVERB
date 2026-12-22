@@ -8,15 +8,16 @@ namespace zygote::reverb::plugin
 {
 TailAnalyzer::~TailAnalyzer()
 {
+    stopping.store (true);
     if (worker.joinable())
         worker.join();
 }
 
 TailAnalysis TailAnalyzer::analyse (const std::array<float, kMaxParameters>& values, double tempoBpm, double sampleRate,
-                                    const PreparedConvolution* convolution)
+                                    const PreparedConvolution* convolution, const std::function<bool()>& cancelled)
 {
-    const auto ir = ConvolutionManager::renderCapture (values, tempoBpm, sampleRate, convolution);
-    return analyseTail (ir.channels, ir.sampleRate);
+    const auto ir = ConvolutionManager::renderCapture (values, tempoBpm, sampleRate, convolution, cancelled);
+    return cancelled && cancelled() ? TailAnalysis {} : analyseTail (ir.channels, ir.sampleRate);
 }
 
 void TailAnalyzer::publish (TailAnalysis a, std::uint64_t hash, bool recorded)
@@ -39,7 +40,15 @@ bool TailAnalyzer::request (const std::array<float, kMaxParameters>& values, dou
         worker.join(); // the previous analysis has finished (busy is false)
     busy.store (true, std::memory_order_release);
     worker = std::thread ([this, values, tempoBpm, sampleRate, conv = std::move (convolution)] {
-        publish (analyse (values, tempoBpm, sampleRate, conv.get()), hashValues (values, conv), false);
+        TailAnalysis found;
+        try
+        {
+            found = analyse (values, tempoBpm, sampleRate, conv.get(), [this] { return stopping.load(); });
+        }
+        catch (const std::exception&) // (out of memory: nothing found)
+        {
+        }
+        publish (std::move (found), hashValues (values, conv), false);
     });
     return true;
 }
@@ -56,7 +65,15 @@ bool TailAnalyzer::requestRecorded (TailRecorder& recorder, std::uint64_t settin
         worker.join();
     busy.store (true, std::memory_order_release);
     worker = std::thread ([this, settingHash, sampleRate, tail = std::move (channels)] {
-        publish (analyseTail (tail, sampleRate), settingHash, true);
+        TailAnalysis found;
+        try
+        {
+            found = analyseTail (tail, sampleRate);
+        }
+        catch (const std::exception&)
+        {
+        }
+        publish (std::move (found), settingHash, true);
     });
     return true;
 }

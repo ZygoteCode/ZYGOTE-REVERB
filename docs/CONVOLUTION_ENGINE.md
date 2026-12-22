@@ -99,9 +99,18 @@ decadimento avrebbe portato. Decadimento di 1,2 s con fondo a −50 dB: T30 semp
 **Dieci ottave (v0.5).** `IrAnalysis::octaveT60` tiene il decadimento compensato da 31,25 Hz a 16 kHz.
 
 **MATCH REVERB TO IR (v0.5).** `matchDecay` traduce le dieci ottave nei controlli del riverbero algoritmico: *Decay* = T60 a
-1 kHz, decay EQ = T60(f)/Decay in ×0,25…×4. Le ottave senza misura prendono la vicina; se il rapporto fra la più lunga e la più
-corta esce dall'intervallo, *Decay* si sposta sulla loro media geometrica. *Low/High Decay* tornano a ×1, bande parametriche e
-pendenze si spengono.
+1 kHz, decay EQ = T60(f)/Decay in ×0,25…×4. *Low/High Decay* tornano a ×1, bande parametriche e pendenze si spengono.
+
+Il T60 letto in un'ottava è quello del suo bordo più lento, e un filtro del 4° ordine lascia entrare anche la vicina (−12 dB al
+suo centro): un'ottava breve accanto a una lunga si leggeva fino al doppio del vero. L'accordo usa quindi filtri del 12° ordine
+(−36 dB) e poi cerca, con 24 passi di punto fisso, i dieci tempi per i quali un **modello** della risposta (esponenziali con
+T60 interpolato fra i centri come fa il decay EQ, energia d'ottava misurata) si legge uguale attraverso gli stessi filtri. Prova
+ad anello chiuso: la rete stessa con un decay EQ noto, resa e accordata. Con ottave alternate 2,0 / 1,2 s la lettura semplice dà
+1,5–1,7 s per le brevi, l'accordo 1,07–1,17 s; con due profili da sala l'errore massimo è l'11 % da 63 Hz a 8 kHz.
+
+Le ottave senza misura, o con un tempo oltre il triplo della risposta, prendono la vicina. Se le ottave non stanno tutte
+nell'intervallo del decay EQ, *Decay* si sposta quanto basta perché l'errore sia minimo; le ottave estreme (31 Hz e 16 kHz, poi 63 Hz e
+8 kHz) contano meno.
 
 Non implementato: energy decay relief.
 
@@ -183,8 +192,10 @@ Lamiera d'acciaio di 0,5 mm, proporzioni 2:1, lunga 1,0–2,4 m, appoggiata ai b
     k² = (mπ/L_x)² + (nπ/L_y)²,   ω² = (D/ρh) k⁴ + (T/ρh) k²
 
 (flessione di Kirchhoff più il termine di membrana della tensione, velocità 25 m/s). Tutti i modi fino a 18 kHz: circa
-17 000 alla dimensione predefinita. Ogni modo pesa quanto la sua forma nel punto dell'eccitatore e in quello del pick-up; due
-pick-up danno sinistra e destra (*Pickups* li allontana). Smorzamento `T60(f) = Decay / √(1 + (f/Damping)²)`; passa-alto a 40 Hz.
+17 000 alla dimensione predefinita, 33 589 alla massima. Ogni modo pesa quanto la sua forma nel punto dell'eccitatore e in quello del
+pick-up; due pick-up danno sinistra e destra (*Pickups* li allontana). I due non sono l'uno l'immagine dell'altro rispetto al
+centro: lì ogni modo avrebbe a destra la stessa ampiezza che a sinistra, a meno del segno, e metà dei modi sparirebbe in mono (ora
+uno su dieci perde oltre 15 dB, come per due punti qualsiasi). Smorzamento `T60(f) = Decay / √(1 + (f/Damping)²)`; passa-alto a 40 Hz.
 
 La somma è **esatta nel tempo**: ogni modo è una ricorsione complessa che avanza di 8 campioni alla volta; un modo si lascia quando
 è sceso di 100 dB. Nessuna riga spettrale troncata, quindi nessun attacco sbavato e nessun pre-eco. Misura: T20 a 200–600 Hz di
@@ -198,10 +209,12 @@ brevetti segnalati in [RESEARCH.md](RESEARCH.md) (non è un parere legale).
 Parallelepipedo di dimensioni date, un materiale per pareti, pavimento e soffitto (dieci, con assorbimento per ottava da tabelle
 pubblicate e un valore tipico di diffusione). Nove ottave, 63 Hz–16 kHz.
 
-1. **Decadimento**: Eyring per ottava, `T60 = 0,161 V / (−S ln(1 − ᾱ) + 4 m V)`, con l'assorbimento dell'aria m (ISO 9613-1).
+1. **Decadimento**: Eyring per ottava, `T60 = 0,161 V / (−S ln(1 − ᾱ) + 4 m V)`, con l'assorbimento dell'aria m (ISO 9613-1);
+   limitato a 0,1–20 s.
 2. **Immagini speculari** di ogni ordine (Allen & Berkley): ampiezza `1/(4πr)` per i fattori di riflessione delle superfici colpite
    e l'aria, per ottava. Ogni urto diffonde una quota s dell'energia, quindi lungo il cammino speculare resta `(1 − s)^(ct/ℓ)`,
-   ℓ = 4V/S cammino libero medio; si seguono finché ne resta lo 0,01 %, o fino a 250 000 immagini con una dissolvenza al bordo. Le
+   ℓ = 4V/S cammino libero medio; si seguono finché ne resta lo 0,01 %, o fino a 250 000 immagini con una dissolvenza al bordo, e
+   sempre almeno le sei del primo ordine (in un corridoio lungo e assorbente il suono diretto percorre più strada di quella). Le
    immagini oltre il primo ordine sono spostate di pochi centimetri (De Sena et al. 2015): un reticolo perfetto darebbe echi
    che scivolano in frequenza.
 3. **Suono diffuso**: arrivi casuali di segno casuale con l'energia dell'acustica statistica,
@@ -212,7 +225,9 @@ pubblicate e un valore tipico di diffusione). Nove ottave, 63 Hz–16 kHz.
 4. **Ottave**: detta x_b la somma degli arrivi come la sente l'ottava b e L_b il passa-basso al suo bordo superiore, l'uscita è
    `x_ultima + Σ L_b (x_b − x_(b+1))`: con decadimenti uguali è il segnale stesso, senza colorazione.
 
-Rapporto fra riflessioni e coda, costruzione dell'eco e larghezza stereo seguono dalla stanza; nulla è regolato a orecchio.
+Rapporto fra riflessioni e coda, costruzione dell'eco e larghezza stereo seguono dalla stanza; nulla è regolato a orecchio. La
+risposta comincia quando arriva il suono diretto, che è il dry: il vuoto prima della prima riflessione resta (è l'unica sorgente a cui
+non si taglia l'attacco). Il livello è normalizzato come per ogni IR.
 
 | Stanza | T60 a 1 kHz, Eyring → misurato (T20) | Tempo di mixing | L/R |
 |---|---|---|---|
@@ -263,6 +278,9 @@ decimo; nella v0.3 era più corto del 2–21 %), T30 d'ottava entro il 6 %, C80 
 +2 dB), livello dopo lo split entro ±1 dB. Il calo di 1–3 dB nei 10 ms in cui la coda comincia, rimasto nella v0.4, è tolto nella v0.5. Le IR non esponenziali (gated,
 reverse, bloom) si accordano peggio: la modalità ibrida è pensata per decadimenti naturali.
 
+Un'IR che finisce prima che la finestra si chiuda la lascia aperta: non c'è nulla che la coda debba continuare (nella v0.4
+un'IR di pochi campioni riceveva una coda).
+
 Con il motore *Classic 0.3* restano la coda, l'accordo in tre bande e la finestra di 30 ms della v0.3; con *Classic 0.4* l'aggancio della v0.4, identico al bit.
 
 ## 9. Nodo CONV nel grafo ZUEIM
@@ -299,7 +317,10 @@ attraverso CONV richiede mandate basse.
   attivazione; fino alla v0.3 dopo una seconda chiamata la convoluzione restava muta finché un controllo
   dell'IR non si muoveva. Per un'altra frequenza il thread ricostruisce; in rendering offline
   `prepareToPlay` aspetta il risultato (al massimo 30 s).
-- Chiudere il plug-in annulla una costruzione in corso (l'ibrido a 192 kHz richiede secondi).
+- Chiudere il plug-in annulla una costruzione in corso: ogni passo lungo (piastra, stanza, accordo ibrido, cattura) guarda se deve
+  smettere, e il distruttore aspetta che il thread finisca da sé. Un thread interrotto a forza porterebbe con sé l'host.
+- Se la memoria non basta (`std::bad_alloc`, anche in un thread d'appoggio di `parallelFor`) resta la risposta di prima e il
+  pannello lo dice.
 - Stato: il percorso del file IR dell'utente è salvato con la sessione (`convIrFile`); i preset utente
   in cui il file è sorgente A, o sorgente B con morphing, salvano `irFile`. I preset di fabbrica usano solo le IR incorporate.
 - **Cattura**: il riverbero algoritmico corrente (tutti i nodi tranne CONV, solo wet, senza protezione

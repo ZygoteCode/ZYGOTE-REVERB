@@ -41,7 +41,9 @@ ModulationPanel::ModulationPanel (juce::AudioProcessorValueTreeState& s, std::fu
             sl.source.addItem (juce::String (srcSpec.choices[c]), (int) c + 1);
         sl.source.setTooltip ("Source of slot " + juce::String (i + 1) + ": an LFO (bipolar) or the input envelope (0 at -60 dBFS, 1 at 0 dBFS).");
         sl.sourceAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, juce::String (srcSpec.id), sl.source);
-        sl.target.setTooltip ("Control this slot moves (every continuous control, by panel).");
+        sl.source.setParameterMenu (state, juce::String (srcSpec.id));
+        sl.amount.setParameterMenu (state, juce::String (table[(std::size_t) reverb::params::modAmountIndex (i)].id));
+        sl.target.setTooltip ("Control this slot moves: any continuous control, by panel, and the sends. Not those an impulse response is built from.");
         sl.target.onClick = [this, i] { chooseTarget (i); };
         sl.amount.setSliderStyle (juce::Slider::LinearHorizontal);
         sl.amount.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 18);
@@ -92,6 +94,12 @@ void ModulationPanel::chooseTarget (int slot)
             group = name.upToFirstOccurrenceOf (marker, true, false).trim();
             name = name.fromFirstOccurrenceOf (marker, false, false);
         }
+        else if (group == "Routing")
+        {
+            // "Send Input > Tail" -> menu "Sends from Input", item "to Tail"
+            group = "Sends from " + name.fromFirstOccurrenceOf ("Send ", false, false).upToFirstOccurrenceOf (" > ", false, false);
+            name = "to " + name.fromFirstOccurrenceOf (" > ", false, false);
+        }
         if (! groups.count (group))
             order.add (group);
         groups[group].addItem (t + 1, name);
@@ -100,10 +108,10 @@ void ModulationPanel::chooseTarget (int slot)
     for (const auto& g : order)
         menu.addSubMenu (g, groups[g]);
     auto* button = &slots[(std::size_t) slot].target;
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [this, slot] (int chosen) {
-        if (chosen <= 0)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [safe = juce::Component::SafePointer<ModulationPanel> (this), slot] (int chosen) {
+        if (safe == nullptr || chosen <= 0)
             return;
-        if (auto* p = state.getParameter (juce::String (reverb::params::specs()[(std::size_t) reverb::params::modTargetIndex (slot)].id)))
+        if (auto* p = safe->state.getParameter (juce::String (reverb::params::specs()[(std::size_t) reverb::params::modTargetIndex (slot)].id)))
         {
             p->beginChangeGesture();
             p->setValueNotifyingHost (p->convertTo0to1 ((float) (chosen - 1)));

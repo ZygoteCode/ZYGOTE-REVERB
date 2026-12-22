@@ -78,15 +78,15 @@ ConvolutionPanel::ConvolutionPanel (juce::AudioProcessorValueTreeState& s, Convo
         if (! host.capture)
             return;
         captureButton.setEnabled (false);
-        host.capture ([safe = juce::Component::SafePointer<ConvolutionPanel> (this)] (bool ok, const juce::String&) {
+        host.capture ([safe = juce::Component::SafePointer<ConvolutionPanel> (this)] (const juce::File& file) {
             if (safe == nullptr)
                 return;
             safe->captureButton.setEnabled (true);
-            if (ok)
+            if (file != juce::File())
             {
                 const OneUndoStep step (safe->state);
                 safe->setParameter ("convOrder", 0.0f); // captures are written LL, LR, RL, RR
-                safe->useUserFile();
+                safe->loadFile (file);
             }
             safe->refresh();
         });
@@ -172,22 +172,34 @@ void ConvolutionPanel::setParameter (const char* id, float plainValue)
     }
 }
 
-void ConvolutionPanel::useUserFile()
+void ConvolutionPanel::useSource (int sourceIndex)
 {
-    const OneUndoStep step (state);
-    setParameter ("convSource", 0.0f);
-    setParameter ("convMorph", 0.0f); // hear the file itself, not a morph that may hide it
+    setParameter ("convSource", (float) sourceIndex);
+    setParameter ("convMorph", 0.0f); // hear this one, not a morph that may hide it
+    connectNode();
+}
+
+void ConvolutionPanel::connectNode()
+{
+    namespace params = reverb::params;
+    constexpr int node = (int) reverb::Node::Convolution;
     if (auto* on = state.getRawParameterValue ("onConv"); on != nullptr && on->load() < 0.5f)
-    {
         setParameter ("onConv", 1.0f);
-        const auto* in = state.getRawParameterValue ("snd_in_conv");
-        const auto* out = state.getRawParameterValue ("snd_conv_out");
-        if (in != nullptr && out != nullptr && in->load() <= 0.0f && out->load() <= 0.0f)
-        {
-            setParameter ("snd_in_conv", 100.0f);
-            setParameter ("snd_conv_out", 100.0f);
-        }
+    auto used = [this] (int from, int to) {
+        const int index = params::sendIndex (from, to);
+        const auto* send = index >= 0 ? state.getRawParameterValue (juce::String (params::specs()[(std::size_t) index].id)) : nullptr;
+        return send != nullptr && send->load() > 0.0f;
+    };
+    bool fed = used (reverb::kInputSource, node), heard = used (node, reverb::kWetOutput);
+    for (int n = 0; n < reverb::kNumNodes; ++n)
+    {
+        fed = fed || (n != node && used (n, node));
+        heard = heard || (n != node && used (node, n));
     }
+    if (! fed)
+        setParameter ("snd_in_conv", 100.0f);
+    if (! heard)
+        setParameter ("snd_conv_out", 100.0f);
 }
 
 void ConvolutionPanel::showBrowser()
@@ -195,24 +207,16 @@ void ConvolutionPanel::showBrowser()
     const auto folder = presets::PresetManager::getRootDirectory().getChildFile ("IRs");
     folder.createDirectory();
     auto browser = std::make_unique<IrBrowser> (
-        collectImpulseResponses (folder),
+        folder,
         [safe = juce::Component::SafePointer<ConvolutionPanel> (this)] (const IrEntry& e) {
             if (safe == nullptr)
                 return;
             const OneUndoStep step (safe->state);
             if (e.source > 0)
-            {
-                safe->setParameter ("convSource", (float) e.source);
-                safe->setParameter ("convMorph", 0.0f);
-                if (auto* on = safe->state.getRawParameterValue ("onConv"); on != nullptr && on->load() < 0.5f)
-                    safe->setParameter ("onConv", 1.0f);
-            }
+                safe->useSource (e.source);
             else
-            {
                 safe->loadFile (e.file);
-            }
-        },
-        folder.getFullPathName());
+        });
     showCallOut (std::move (browser), browseButton);
 }
 
@@ -235,9 +239,10 @@ bool ConvolutionPanel::canLoad (const juce::String& path)
 
 void ConvolutionPanel::loadFile (const juce::File& file)
 {
+    const OneUndoStep step (state); // (the file is part of it)
     if (host.setUserFile)
         host.setUserFile (file);
-    useUserFile();
+    useSource (0);
 }
 
 void ConvolutionPanel::paint (juce::Graphics& g)

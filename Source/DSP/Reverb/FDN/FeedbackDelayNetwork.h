@@ -117,6 +117,8 @@ struct FdnStructure
     bool scatteredInput = false; // v0.5: the input enters before the mixing matrix (spread like every pass)
     double directInput = 0.0;    // v0.5: share of the input energy that still enters the lines directly
     bool lengthWeightedInput = false; // v0.5 hybrid tail: input energy of each line in proportion to its length
+    bool seededStart = false; // v0.5: after every reset() the modulation starts where the seed says, whatever has
+                              // sounded before (the earlier versions go on from where they are)
 
     [[nodiscard]] bool operator== (const FdnStructure&) const = default;
 };
@@ -220,6 +222,10 @@ public:
     void setStructure (const FdnStructure& s) noexcept;
     [[nodiscard]] const FdnStructure& getStructure() const noexcept { return structure; }
 
+    /** While running, a small change crossfades the filters in about 20 ms. A large one (more than 2 dB
+        per pass of any line) goes through a series of complete designs on the way, over up to 200 ms: the
+        loss per pass moves on a straight line in dB, so the loop gain is never above the larger of
+        its two ends (mixing the coefficients of two distant designs can exceed 1). */
     void setDecay (const DecaySpec& spec) noexcept;
     /** The depth glides to its new value while the network runs. */
     void setModulation (double depthSamples, double rateHz) noexcept;
@@ -283,7 +289,7 @@ private:
         int stages = 0;          // decay-EQ stages of the newest design ...
         int stagesRunning = 0;   // ... and those still processed while they fade out
         double filterFade = 1.0; // 0 .. 1 from the previous filters to the newest design
-        double fadeStep = 0.0;   // its step per sample (0: the standard 20 ms)
+        double fadeStep = 0.0;   // its step per sample (0: 20 ms)
     };
     struct Filters // attenuation filters of all lines as designed (the filter states are unused)
     {
@@ -327,6 +333,11 @@ private:
     void updateTaps() noexcept;
     void addTaps (double freezeBefore) noexcept;
     void designLine (int line) noexcept;
+    [[nodiscard]] double lossChangeDb() const noexcept;
+    void advanceDesign() noexcept;
+    void settleDesign() noexcept;
+    /** Delay per pass of a line over the decay ratio of its slope: its loss at f is 60 / (fs T60(f)) times this. */
+    [[nodiscard]] double passLength (int line) const noexcept { return effectiveLength (line) / slopeRatio (lines[(std::size_t) line].slope); }
     template <typename BaseDb> void solveOctaves (const double* logScale, double* gains, const BaseDb& baseDb) const noexcept;
     void designAll() noexcept;
     void updateStageCount() noexcept;
@@ -396,6 +407,12 @@ private:
 
     // Decay design
     DecaySpec decay;
+    DecaySpec designSpec;                        // what the lines are designed for now: `decay`, or a point on the way to it
+    std::array<double, kMaxLines> designPass {}; // passLength() they are designed for now
+    double glide = 1.0, glideStep = 0.0;         // 0 .. 1 along the way
+    double glideLeft = 1.0;                      // part of the distance that remains, since designSpec moved last
+    double designFadeStep = 0.0;                 // crossfade of the filters to a new design, per sample (0: 20 ms)
+    std::array<double, FdnStructure::kMaxSlopes> spreadLevel { 1.0, 1.0, 1.0 }; // v0.5: input level of the branches of each group
     GeqDesigner decayDesigner;     // ten octave bands (prepared in prepare())
     std::vector<GridPoint> grid;   // loop-gain grid, 20 Hz .. Nyquist
     std::vector<double> gridTan;   // tan(w/2) of the same points

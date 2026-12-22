@@ -86,8 +86,8 @@ Con `‖A‖₂ = 1` e `max_ω |H_i(e^{jω})| < 1` per ogni linea il guadagno d'
 i poli stanno dentro il cerchio unitario. `maxLoopGain()` misura questo massimo su una griglia
 logaritmica (20 Hz – Nyquist), affinata attorno alle bande parametriche del decay EQ (che possono essere più
 strette della griglia), ed è aggiornato linea per linea; comprende il guadagno massimo delle compensazioni
-dello scattering. Una linea che un boost porterebbe a 1 è riportata a 0,9995. Letture, voci di shimmer, scattering e tutte le dissolvenze sono passivi (norma ≤ 1)
-o combinazioni convesse di operatori passivi: la dimostrazione vale anche durante i cambi. Il bound del
+dello scattering. Una linea che un boost porterebbe a 1 è riportata a 0,9995. Letture, voci di shimmer, scattering e le loro dissolvenze sono
+passivi (norma ≤ 1) o combinazioni convesse di operatori passivi: la dimostrazione vale anche mentre cambiano. Il bound del
 nodo per l'analisi del grafo è `‖c‖ · √K / (1 − max_i |H_i|)` con K prese per linea.
 
 **Cambi a suono in corso** (v0.4). Tutto si muove in 20 ms lungo `t²(3 − 2t)`, senza spigoli:
@@ -95,9 +95,14 @@ nodo per l'analisi del grafo è `‖c‖ · √K / (1 − max_i |H_i|)` con K pr
 - *lunghezze e prese*: seconda lettura in dissolvenza; *matrice*: le due matrici in parallelo;
 - *numero di linee*: le linee nuove partono vuote; quelle tolte non ricevono più nulla e suonano finché
   sono vuote, poi si fermano;
-- *filtri di attenuazione*: i coefficienti vanno in linea retta dai vecchi ai nuovi. Ogni punto intermedio è
-  stabile: gli (a1, a2) stabili di un biquad formano un insieme convesso, e la matrice di stato di uno
-  stadio SVF è lineare nei coefficienti e non espansiva agli estremi;
+- *filtri di attenuazione*, cambi piccoli (fino a 2 dB di perdita per passaggio): i coefficienti vanno in linea retta dai
+  vecchi ai nuovi, in 20–33 ms. Ogni punto intermedio è stabile: gli (a1, a2) stabili di un biquad formano un insieme
+  convesso, e la matrice di stato di uno stadio SVF è lineare nei coefficienti e non espansiva agli estremi;
+- *filtri di attenuazione*, cambi grandi (v0.5): stabile non vuol dire contrattivo. A metà strada fra due progetti lontani
+  (decadimento da 30 a 0,1 s) il guadagno sui bassi può arrivare a 9,9. In 20 ms (v0.4) il tratto dura meno di un passaggio ma si
+  sente uno scatto; in 200 ms la coda si gonfierebbe di 6–13 dB prima di spegnersi. Si passa quindi per **progetti completi**: le velocità di decadimento vanno in linea retta, cioè la perdita in dB per passaggio di ogni
+  linea a ogni frequenza, e una linea dopo l'altra si riprogetta per il punto raggiunto, in 200 ms al più; l'ultimo giro è esatto. Il
+  guadagno resta fra quelli dei due estremi. Vale per tutti i motori: i *Classic* restano identici al bit a controlli fermi;
 - *guadagni di ingresso e uscita* e compensazioni dello scattering: scorrono;
 - *profondità di modulazione*: scorre; gli LFO non ripartono più a ogni cambio di dimensione;
 - *diffusori* prima della rete: letture, coefficiente e stadi in dissolvenza.
@@ -136,6 +141,8 @@ diagonale a blocchi, ogni blocco una Hadamard), ciascuno con il suo T60 e il suo
 decadimento è una somma di esponenziali, come in ambienti accoppiati. Ogni gruppo prende lunghezze da
 tutto l'intervallo. Il pannello SHAPE permette di **disegnare** la curva: `fitDecaySlopes` la approssima
 con al massimo tre esponenziali (minimi quadrati non negativi, errore relativo) e mostra il risultato.
+Con l'ingresso prima dello scattering (*Current*) i guadagni che compensano i ritardi della matrice toccano anche il primo passaggio:
+per una pendenza molto breve la loro media quadratica supera 1, e l'ingresso di quel gruppo si divide per essa.
 Una somma di esponenziali è convessa in dB: una gobba o uno stop improvviso non sono realizzabili, e
 l'interfaccia lo dice con la distanza dal disegno.
 
@@ -190,7 +197,7 @@ prima del mescolamento: `A(t) = M G(t)` è ortogonale a ogni campione (matrice t
 2015), quindi la dimostrazione di stabilità non cambia. Coseno e seno sono lineari dentro ogni blocco di 16 campioni e
 riportati sul cerchio unitario con un passo di Newton: una coda congelata con Motion al 100 % deriva di −0,017 dB in
 5 s. Nessun ritardo cambia: le risonanze si spostano, l'intonazione no (a 8 kHz la dispersione è quella della coda
-ferma, 0,03 cent).
+ferma, 0,03 cent). Quando le linee diminuiscono, quelle che si stanno svuotando continuano a girare con le altre.
 
 ### 11.3 Correzione tonale di Jot (*Tone Correction*, v0.5)
 

@@ -69,6 +69,7 @@ private:
 using ParameterSlider = WithParameterMenu<juce::Slider>;
 using ParameterToggle = WithParameterMenu<juce::ToggleButton>;
 using ParameterCombo = WithParameterMenu<juce::ComboBox>;
+using ParameterButton = WithParameterMenu<juce::TextButton>;
 
 /** Rotary control bound to a parameter: name label, value read-out, tooltip, keyboard focus,
     double-click to reset to the parameter's default, right-click for its menu. */
@@ -114,7 +115,7 @@ private:
 
     juce::RangedAudioParameter* parameter = nullptr;
     std::unique_ptr<juce::ParameterAttachment> attachment;
-    juce::OwnedArray<juce::TextButton> buttons;
+    juce::OwnedArray<ParameterButton> buttons;
 };
 
 /** Combo box bound to a choice parameter. */

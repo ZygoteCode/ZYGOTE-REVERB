@@ -72,5 +72,9 @@ Shimmer e decadimenti a più pendenze sono funzioni della rete ([FDN_THEORY.md](
 valgono per ogni modello. La molla (*Spring Tank*), le code gated, reverse, nonlinear e bloom sono
 risposte all'impulso generate per il nodo CONV ([CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md) §7). La
 molla è stata realizzata dopo la verifica dei brevetti (US 8,391,504: rivendica modelli con due o più
-modi di propagazione; qui c'è una sola serie di chirp per molla). Il riverbero modale resta escluso
-(US 9,805,704; US 10,019,980 e collegati).
+modi di propagazione; qui c'è una sola serie di chirp per molla).
+
+Dalla v0.5 anche una **piastra d'acciaio** e una **stanza** si calcolano dalle loro leggi fisiche come risposte all'impulso
+([CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md) §7.3 e §7.4), i **convertitori d'epoca** colorano ogni modello
+([CHARACTER.md](CHARACTER.md)) e *Motion* muove la coda senza cambiarne l'intonazione ([FDN_THEORY.md](FDN_THEORY.md) §11.2). Il
+riverbero modale in tempo reale (banchi di filtri risonanti sull'audio) resta escluso: US 9,805,704, US 10,019,980 e collegati.

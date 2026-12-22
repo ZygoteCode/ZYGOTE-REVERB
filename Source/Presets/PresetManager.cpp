@@ -1,5 +1,7 @@
 #include "Presets/PresetManager.h"
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 
 #include "Plugin/ParameterLayout.h"
@@ -288,43 +290,90 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
     for (auto* p : state.processor.getParameters())
     {
         auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p);
-        if (ranged == nullptr || zygote::reverb::plugin::isExcludedFromPresets (ranged->getParameterID()))
+        if (ranged == nullptr || zygote::reverb::plugin::isExcludedFromPresets (ranged->getParameterID()) || kept.contains (ranged->getParameterID()))
             continue;
-        const auto pid = ranged->getParameterID();
-        float normalised = ranged->getDefaultValue();
-        const auto value = params[juce::Identifier (pid)];
-        if (! value.isVoid())
-        {
-            if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (ranged); choice != nullptr && value.isString())
-            {
-                // Choices (algorithm, modes, shapes) are stored by name, which is robust to reordering.
-                int index = choice->choices.indexOf (value.toString(), true);
-                if (info.schemaVersion == 2 && pid == "engine" && index == 0)
-                    index = 2; // "Current" of v0.4: applied with Classic 0.4, so it sounds as it did
-                normalised = index >= 0 ? ranged->convertTo0to1 ((float) index) : ranged->getDefaultValue();
-            }
-            else if (value.isBool())
-            {
-                normalised = (bool) value ? 1.0f : 0.0f;
-            }
-            else
-            {
-                const auto range = ranged->getNormalisableRange();
-                normalised = ranged->convertTo0to1 (juce::jlimit (range.start, range.end, (float) (double) value));
-            }
-        }
-        else if (info.schemaVersion < 2 && pid == "engine")
-        {
-            normalised = ranged->convertTo0to1 (1.0f); // made with the v0.3 engine: sounds as it did
-        }
         ranged->beginChangeGesture();
-        ranged->setValueNotifyingHost (normalised);
+        ranged->setValueNotifyingHost (valueFor (*ranged, params, info.schemaVersion));
         ranged->endChangeGesture();
     }
     if (info.irFile.isNotEmpty() && setIrFile)
         setIrFile (info.irFile);
     setCurrentName (displayName.isNotEmpty() ? displayName : info.name);
+    takeReference();
     return juce::Result::ok();
+}
+
+float PresetManager::valueFor (juce::RangedAudioParameter& parameter, const juce::var& params, int schemaVersion)
+{
+    const auto pid = parameter.getParameterID();
+    const auto value = params[juce::Identifier (pid)];
+    if (value.isVoid())
+        return schemaVersion < 2 && pid == "engine" ? parameter.convertTo0to1 (1.0f) // made with the v0.3 engine: sounds as it did
+                                                    : parameter.getDefaultValue();
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (&parameter); choice != nullptr && value.isString())
+    {
+        // Choices (algorithm, modes, shapes) are stored by name, which is robust to reordering.
+        int index = choice->choices.indexOf (value.toString(), true);
+        if (schemaVersion == 2 && pid == "engine" && index == 0)
+            index = 2; // "Current" of v0.4: applied with Classic 0.4, so it sounds as it did
+        return index >= 0 ? parameter.convertTo0to1 ((float) index) : parameter.getDefaultValue();
+    }
+    if (value.isBool())
+        return (bool) value ? 1.0f : 0.0f;
+    const double plain = (double) value;
+    if (! std::isfinite (plain)) // (the text "nan" is a number to JUCE)
+        return parameter.getDefaultValue();
+    const auto range = parameter.getNormalisableRange();
+    return parameter.convertTo0to1 (juce::jlimit (range.start, range.end, (float) plain));
+}
+
+void PresetManager::takeReference()
+{
+    reference.clear();
+    for (auto* p : state.processor.getParameters())
+        reference.push_back (p->getValue());
+    referenceName = getCurrentName();
+}
+
+bool PresetManager::isModified()
+{
+    const auto name = getCurrentName();
+    if (name.isEmpty())
+        return false;
+    const auto& list = state.processor.getParameters();
+    if (name != referenceName || (int) reference.size() != list.size())
+    {
+        // The name came with a session, an undo or an A/B switch: compare with the preset itself.
+        takeReference();
+        if (const int index = getCurrentIndex(); index >= 0)
+        {
+            const auto& p = presets[(size_t) index];
+            PresetInfo info;
+            juce::var params;
+            if (parse (p.factory ? p.json : p.file.loadFileAsString(), info, params).wasOk())
+                for (int i = 0; i < list.size(); ++i)
+                    if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (list[i]))
+                        reference[(size_t) i] = valueFor (*ranged, params, info.schemaVersion);
+        }
+    }
+    for (int i = 0; i < list.size(); ++i)
+    {
+        auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (list[i]);
+        if (ranged == nullptr || std::abs (ranged->getValue() - reference[(size_t) i]) <= 1.0e-6f
+            || zygote::reverb::plugin::isExcludedFromPresets (ranged->getParameterID()) || kept.contains (ranged->getParameterID()))
+            continue;
+        // Preset files hold three decimals: a smaller difference is no change.
+        const auto range = ranged->getNormalisableRange();
+        const double difference = std::abs ((double) ranged->convertFrom0to1 (ranged->getValue()) - ranged->convertFrom0to1 (reference[(size_t) i]));
+        if (difference > std::max (0.00051, 1.0e-5 * (double) (range.end - range.start)))
+            return true;
+    }
+    return false;
+}
+
+bool PresetManager::userPresetExists (const juce::String& name) const
+{
+    return name.trim().isNotEmpty() && getUserPresetDirectory().getChildFile (sanitiseFileName (name) + ".json").existsAsFile();
 }
 
 bool PresetManager::load (int index)
@@ -355,15 +404,11 @@ int PresetManager::getCurrentIndex() const
     return -1;
 }
 
-juce::String PresetManager::getCurrentName() const
-{
-    return state.state.getProperty (kPresetNameProperty).toString();
-}
+juce::String PresetManager::nameIn (const juce::AudioProcessorValueTreeState& s) { return s.state.getProperty (kPresetNameProperty).toString(); }
+void PresetManager::setNameIn (juce::AudioProcessorValueTreeState& s, const juce::String& name) { s.state.setProperty (kPresetNameProperty, name, nullptr); }
 
-void PresetManager::setCurrentName (const juce::String& name)
-{
-    state.state.setProperty (kPresetNameProperty, name, nullptr);
-}
+juce::String PresetManager::getCurrentName() const { return nameIn (state); }
+void PresetManager::setCurrentName (const juce::String& name) { setNameIn (state, name); }
 
 //==================================================================================================
 juce::String PresetManager::captureCurrent (const juce::String& name, const juce::String& category,
@@ -419,6 +464,7 @@ juce::Result PresetManager::saveUser (const juce::String& name, const juce::Stri
         return juce::Result::fail ("Cannot write " + file.getFullPathName());
     refresh();
     setCurrentName (name.trim());
+    takeReference();
     return juce::Result::ok();
 }
 
@@ -440,7 +486,8 @@ juce::Result PresetManager::renameUser (int index, const juce::String& newName)
         return juce::Result::fail ("Cannot write " + target.getFullPathName());
     if (target != p.file)
         p.file.deleteFile();
-    const bool wasCurrent = getCurrentName() == p.name;
+    const auto oldName = p.name;
+    const bool wasCurrent = getCurrentName() == oldName;
     const int favouriteIndex = favourites.indexOf (p.key);
     if (favouriteIndex >= 0)
     {
@@ -449,7 +496,11 @@ juce::Result PresetManager::renameUser (int index, const juce::String& newName)
     }
     refresh();
     if (wasCurrent)
+    {
         setCurrentName (newName.trim());
+        if (referenceName == oldName)
+            referenceName = newName.trim(); // the same preset under another name
+    }
     return juce::Result::ok();
 }
 

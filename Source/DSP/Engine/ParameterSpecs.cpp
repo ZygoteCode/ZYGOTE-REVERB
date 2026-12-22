@@ -199,13 +199,21 @@ const std::vector<std::string>& noteDivisionNames()
     return v;
 }
 
+bool buildsImpulse (int index) noexcept
+{
+    static constexpr int own[] = { convStart, convLength, convSplit, convMorph, sprDecay, sprEcho, sprTone, sprCount, sprWash,
+                                   plSize, plDecay, plDamping, plWidth, rdWidth, rdLength, rdHeight, rdDistance };
+    return std::find (std::begin (own), std::end (own), index) != std::end (own);
+}
+
 const std::vector<int>& modulationTargets()
 {
     static const std::vector<int> targets = [] {
         std::vector<int> t;
         const auto& table = specs();
-        // First the bands of the parametric EQs (frequency, gain, Q) and the graphic EQ sliders: a
-        // structure that has not changed since v0.3; then the fixed table, which only grows at its end.
+        // First the bands of the parametric EQs (frequency, gain, Q), the graphic EQ sliders and the
+        // sends: structures that have not changed since v0.3; then the fixed table, which only grows at
+        // its end.
         for (int slot = 0; slot < kEqSlots; ++slot)
             for (int band = 0; band < eqSlotBands (slot); ++band)
                 for (auto field : { EqField::Freq, EqField::Gain, EqField::Q })
@@ -215,13 +223,17 @@ const std::vector<int>& modulationTargets()
             for (int iso = 0; iso < 31; ++iso)
                 if (const int idx = geqSliderIndex (slot, iso); idx >= 0)
                     t.push_back (idx);
+        for (int source = 0; source < kNumSendSources; ++source)
+            for (int destination = 0; destination < kNumSendDestinations; ++destination)
+                if (const int idx = sendIndex (source, destination); idx >= 0)
+                    t.push_back (idx);
         for (int i = 0; i < kNumFixed; ++i)
         {
             const auto& s = table[(std::size_t) i];
             const auto& id = s.id;
             const bool own = id.rfind ("lfo1", 0) == 0 || id.rfind ("lfo2", 0) == 0 || id == "envAttack" || id == "envRelease"
                              || (id.size() >= 4 && id[0] == 'm' && id[1] == 'o' && id[2] == 'd' && id[3] >= '1' && id[3] <= '9');
-            if (! own && (s.kind == Kind::Float || s.kind == Kind::Int))
+            if (! own && ! buildsImpulse (i) && (s.kind == Kind::Float || s.kind == Kind::Int))
                 t.push_back (i);
         }
         return t;

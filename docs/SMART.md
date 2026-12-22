@@ -94,7 +94,8 @@ accorcia il **decadimento** della banda dentro la rete. Il taglio c (dB) diventa
     m = 10^(−c/20),   0,2 ≤ m ≤ 1
 
 su una terza banda parametrica interna, livellato nel dominio logaritmico in 150 ms e riprogettato al massimo ogni 50 ms
-quando si è mosso di almeno il 3 %. Può solo accorciare: ogni progetto intermedio resta contrattivo e la dimostrazione di
+quando si è mosso di almeno il 3 %. Il passo è fisso (5 ms) e conta i campioni, non i blocchi dell'host: lo stesso suono con ogni
+dimensione di blocco. Quando il nodo si azzera riparte dal decadimento impostato. Può solo accorciare: ogni progetto intermedio resta contrattivo e la dimostrazione di
 stabilità della rete non cambia. Un tono a 2,5 kHz che risuona in una coda di 2,5 s è 35 dB più basso fra 0,5 e 2 s dopo la
 fine dell'ingresso; altrove −0,6 dB.
 

@@ -158,6 +158,10 @@ private:
         EqBandDesign design;
         EqBandDesign from;          // v0.5: design at the start of the control period while gliding ...
         bool interpolating = false; // ... and the coefficients move to `design` sample by sample
+        // The fitted 24 dB/octave high cut is worked out once per change, for the target. On the way
+        // the band runs the plain matched pair plus the difference of the output gains (the poles are
+        // the same), which glides along.
+        double fit[2][3] {}, fitTarget[2][3] {};
     };
     struct Run // neighbouring bands processed together, in left/right or in mid/side
     {
@@ -168,6 +172,8 @@ private:
     };
 
     void redesign (Band& b) noexcept;
+    void aimFit (Band& b) noexcept;
+    [[nodiscard]] bool isFitted (const Band& b) const noexcept { return settings.matching == EqMatching::MatchedFit && b.type == EqBandType::HighCut24; }
     void updateControl() noexcept;
     void clearState (int band) noexcept;
     void loadBand (int band) noexcept;

@@ -166,7 +166,7 @@ void FeedbackDelayNetwork::reset (bool clearMemory) noexcept
     writeIndex = 0;
     running = false;
     modDepthNow = modDepth;
-    if (reseed)
+    if (reseed || structure.seededStart)
         restartModulators();
     updateGainVectors(); // no lines left to drain, gains at their targets
     lengthFade = 1.0;
@@ -187,6 +187,10 @@ void FeedbackDelayNetwork::reset (bool clearMemory) noexcept
     }
     if (newMixer)
         setDecay (decay); // the scattering delays are part of the line lengths
+    if (glide < 1.0 || glideLeft < 1.0)
+        designRemaining = numLines;
+    glide = glideLeft = 1.0;
+    settleDesign();
     if (designRemaining > 0)
         designAll();
     for (int i = 0; i < numLines; ++i)
@@ -221,7 +225,7 @@ void FeedbackDelayNetwork::restartModulators() noexcept
     {
         lfos[i].setSeed (r.nextUInt() | ((std::uint64_t) r.nextUInt() << 32));
         lfos[i].reset (r.nextUniform());
-        modCurrent[i] = lfos[i].next();
+        modCurrent[i] = structure.seededStart ? lfos[i].value() : lfos[i].next();
         modStep[i] = 0.0;
     }
     modCounter = 0;
@@ -259,8 +263,12 @@ void FeedbackDelayNetwork::setNumLines (int n) noexcept
         // still hold the old matrix's sound for up to their longest delay.
         const double scatter = structure.scatteredInput ? std::min (structure.scatterMs * 1.0e-3, kMaxScatterS) * fs : 0.0;
         const double fade = structure.scatteredInput ? (kStructureFadeS + kWarmS) * fs + scatter : kStructureFadeS * fs;
+        // A fade of an earlier structure may still be running (up to 90 ms with long scattering delays), and
+        // its matrix holds sound for as long as its own longest delay.
+        const double before = mixerFade < 1.0 ? (1.0 - mixerFade) / mixerFadeStep : 0.0;
+        const double held = std::max ({ scatter, (double) mixers[0].longest, (double) mixers[1].longest });
         if (p < numLines)
-            drain = (int) (longest + std::max (modDepth, modDepthNow)) + 3 * kB + FdnBlock::kTaps + (int) (2.0 * fade + scatter);
+            drain = (int) (longest + std::max (modDepth, modDepthNow)) + 3 * kB + FdnBlock::kTaps + (int) (std::max (before, fade) + fade + held);
         activeLines = std::max (activeLines, p);
     }
     else
@@ -454,7 +462,11 @@ void FeedbackDelayNetwork::updateGainVectors() noexcept
     constexpr std::uint64_t kSpreadSigns = 0xB1E4D63A59C27F15ull;
     for (int i = 0; i < kMaxLines; ++i)
     {
-        const double sign = ((kSpreadSigns >> (i % 64)) & 1u) != 0 ? 1.0 : -1.0, scale = i < n ? 1.0 / std::sqrt ((double) n) : 0.0;
+        int group = 0;
+        while (group + 1 < groups && i >= first[group + 1])
+            ++group;
+        const double sign = ((kSpreadSigns >> (i % 64)) & 1u) != 0 ? 1.0 : -1.0;
+        const double scale = i < n ? spreadLevel[(std::size_t) group] / std::sqrt ((double) n) : 0.0; // (setDecay)
         spreadTarget[0][(std::size_t) i] = sign * scale;
         spreadTarget[1][(std::size_t) i] = (i % 2 == 0 ? sign : -sign) * scale;
     }
@@ -502,36 +514,35 @@ void FeedbackDelayNetwork::applyMotion (double (*y)[FdnBlock::kSamples]) noexcep
 {
     if (motionNow == 0.0 && motionTarget == 0.0)
         return;
-    const double glide = kB / (kMotionGlideS * fs);
-    motionNow = motionNow < motionTarget ? std::min (motionTarget, motionNow + glide) : std::max (motionTarget, motionNow - glide);
-    int first[3], size[3];
-    const int groups = groupLayout (numLines, structure.slopes, first, size);
-    std::size_t k = 0;
-    for (int g = 0; g < groups; ++g)
-        for (int i = first[g]; i + 1 < first[g] + size[g] && k < motionStep.size(); i += 2, ++k)
+    const double step = kB / (kMotionGlideS * fs);
+    motionNow = motionNow < motionTarget ? std::min (motionTarget, motionNow + step) : std::max (motionTarget, motionNow - step);
+    // Pairs (2k, 2k + 1): both lines always belong to the same decay group (four lines form one group,
+    // from eight on every group has an even size). Lines that are still draining go on turning.
+    for (int i = 0; i + 1 < activeLines; i += 2)
+    {
+        const auto k = (std::size_t) (i / 2);
+        double phase = motionPhase[k] + motionStep[k];
+        if (phase > 2.0 * kPi)
+            phase -= 2.0 * kPi;
+        motionPhase[k] = phase;
+        const double theta = kMotionMaxRad * motionNow * std::sin (phase);
+        const double c0 = motionCos[k], s0 = motionSin[k], c1 = std::cos (theta), s1 = std::sin (theta);
+        motionCos[k] = c1;
+        motionSin[k] = s1;
+        for (int s = 0; s < kB; ++s)
         {
-            double phase = motionPhase[k] + motionStep[k];
-            if (phase > 2.0 * kPi)
-                phase -= 2.0 * kPi;
-            motionPhase[k] = phase;
-            const double theta = kMotionMaxRad * motionNow * std::sin (phase);
-            const double c0 = motionCos[k], s0 = motionSin[k], c1 = std::cos (theta), s1 = std::sin (theta);
-            motionCos[k] = c1;
-            motionSin[k] = s1;
-            for (int s = 0; s < kB; ++s)
-            {
-                // Linear between the block ends, put back on the unit circle (one Newton step): the
-                // rotation stays orthogonal to rounding, so a held tail keeps its energy.
-                const double t = (s + 1.0) / kB;
-                double cs = c0 + t * (c1 - c0), sn = s0 + t * (s1 - s0);
-                const double r = 1.5 - 0.5 * (cs * cs + sn * sn);
-                cs *= r;
-                sn *= r;
-                const double a = y[i][s], b = y[i + 1][s];
-                y[i][s] = cs * a - sn * b;
-                y[i + 1][s] = sn * a + cs * b;
-            }
+            // Linear between the block ends, put back on the unit circle (one Newton step): the
+            // rotation stays orthogonal to rounding, so a held tail keeps its energy.
+            const double t = (s + 1.0) / kB;
+            double cs = c0 + t * (c1 - c0), sn = s0 + t * (s1 - s0);
+            const double r = 1.5 - 0.5 * (cs * cs + sn * sn);
+            cs *= r;
+            sn *= r;
+            const double a = y[i][s], b = y[i + 1][s];
+            y[i][s] = cs * a - sn * b;
+            y[i + 1][s] = sn * a + cs * b;
         }
+    }
 }
 
 void FeedbackDelayNetwork::setFreezeMode (FreezeMode m) noexcept
@@ -673,8 +684,17 @@ void FeedbackDelayNetwork::beginBlock() noexcept
     for (int i = 0; i < n; ++i)
         b.buffer[i] = ring.data() + (std::ptrdiff_t) i * (ringSize + FdnBlock::kGuard);
 
+    if (glide < 1.0)
+    {
+        const double after = std::min (1.0, glide + glideStep);
+        glideLeft *= 1.0 - fadeShare (glide, after);
+        glide = after;
+        designRemaining = numLines; // every line again and again on the way, and once more at its end
+    }
     if (designRemaining > 0 && --designCountdown <= 0)
     {
+        if (glideLeft < 1.0)
+            advanceDesign();
         designCountdown = designInterval;
         designCursor = designCursor < numLines ? designCursor : 0;
         designLine (designCursor++);

@@ -408,7 +408,7 @@ TEST_CASE ("v0.5 wet bass mono removes the side below its frequency, leaves the 
 {
     const auto in = noise (2.0, 0.3, 0.3, 33u);
     auto lowEnergy = [] (const std::vector<float>& a, const std::vector<float>& b, double sign) {
-        // (a + sign b) / 2 through four one-pole low-passes at 60 Hz, energy from 0.3 to 1.8 s.
+        // (a + sign b) / 2 through four one-pole low-passes at 60 Hz: the energy up to 1.8 s.
         double y[4] {}, e = 0.0;
         const double k = 1.0 - std::exp (-kTwoPi * 60.0 / kFs);
         for (std::size_t i = 0; i < a.size(); ++i)
@@ -416,7 +416,7 @@ TEST_CASE ("v0.5 wet bass mono removes the side below its frequency, leaves the 
             double x = 0.5 * ((double) a[i] + sign * (double) b[i]);
             for (double& s : y)
                 x = s += k * (x - s);
-            if (i > (std::size_t) (0.3 * kFs) && i < (std::size_t) (1.8 * kFs))
+            if (i < (std::size_t) (1.8 * kFs))
                 e += x * x;
         }
         return e;

@@ -1,7 +1,7 @@
 # ZYGOTE REVERB — Assistente
 
-Codice: `Source/DSP/Analysis/Assistant.*`, `Source/GUI/AssistantPanel.*`. Test: `Tests/Unit/AssistantTests`
-(casi "v0.5 assistant" di `TailAnalysisTests.cpp`).
+Codice: `Source/DSP/Analysis/Assistant.*`, `Source/GUI/AssistantPanel.*`. Test: i casi `[assistant]` di `ParameterTests.cpp` e
+`ReviewTests.cpp`.
 
 ## 1. Che cosa fa e che cosa non fa
 
@@ -19,8 +19,8 @@ Serve almeno 1 s di segnale sopra −60 dBFS. Finestre di 10 ms.
 | Grandezza | Definizione |
 |---|---|
 | Cresta dinamica | massimo dell'inviluppo a 30 ms sulla media di ogni secondo, mediana dei secondi (dB). Una nota tenuta ≈ 1 dB, un colpo > 6 dB; i battimenti si mediano via |
-| Attacchi al secondo | salite di 9 dB rispetto al minimo degli 80 ms precedenti, al più una ogni 100 ms |
-| Centroide | baricentro dello spettro a lungo termine (Hann 8192, 50 %) |
+| Attacchi al secondo | salite di 9 dB rispetto al minimo degli 80 ms precedenti, al più una ogni 100 ms, sul tempo in cui la sorgente suona (pause fino a 1 s comprese) |
+| Centroide | baricentro dello spettro a lungo termine (finestre di Hann di 0,17 s, 8192 campioni a 48 kHz, 50 %) |
 | Pendenza | retta sui livelli in terzi d'ottava rispetto al rumore rosa, 63 Hz–12,5 kHz (dB/ottava) |
 | Quota di voce | energia fra 200 Hz e 4 kHz × un peso che vale 1 fra 2 e 8 attacchi al secondo (le sillabe) |
 

@@ -34,7 +34,27 @@ DecayShapeCanvas::DecayShapeCanvas (juce::AudioProcessorValueTreeState& s) : sta
     startTimerHz (15);
 }
 
-DecayShapeCanvas::~DecayShapeCanvas() { stopTimer(); }
+DecayShapeCanvas::~DecayShapeCanvas()
+{
+    stopTimer();
+    release();
+}
+
+void DecayShapeCanvas::hold (const char* id)
+{
+    if (auto* p = state.getParameter (id))
+    {
+        p->beginChangeGesture();
+        held.push_back (p);
+    }
+}
+
+void DecayShapeCanvas::release()
+{
+    for (auto* p : held)
+        p->endChangeGesture();
+    held.clear();
+}
 
 reverb::DecaySlopes DecayShapeCanvas::readSlopes() const
 {
@@ -43,7 +63,7 @@ reverb::DecaySlopes DecayShapeCanvas::readSlopes() const
         return v != nullptr ? (double) v->load() : 0.0;
     };
     reverb::DecaySlopes d;
-    d.count = value ("engine") >= 0.5 ? 1 : 1 + juce::jlimit (0, 2, juce::roundToInt (value ("slopes")));
+    d.count = juce::roundToInt (value ("engine")) == 1 ? 1 : 1 + juce::jlimit (0, 2, juce::roundToInt (value ("slopes"))); // (Classic 0.3 has one)
     d.t60[0] = std::max (0.05, value ("decay"));
     for (int k = 1; k < 3; ++k)
     {
@@ -179,10 +199,25 @@ void DecayShapeCanvas::mouseMove (const juce::MouseEvent& e)
 
 void DecayShapeCanvas::mouseDown (const juce::MouseEvent& e)
 {
+    release();
     dragged = handleAt (e.position);
     drawing.clear();
     if (dragged < 0)
+    {
         drawing.push_back (e.position);
+        return;
+    }
+    // Everything the drag may move is one gesture: one undo step, one touch for the host.
+    if (const auto h = handles()[(std::size_t) dragged]; ! h.time)
+        hold (kLevelIds[h.slope]);
+    else if (h.slope > 0)
+        hold (kTimeIds[h.slope]);
+    else
+    {
+        hold ("decay");
+        for (int k = 1; k < slopes.count; ++k)
+            hold (kTimeIds[k]);
+    }
 }
 
 void DecayShapeCanvas::mouseDrag (const juce::MouseEvent& e)
@@ -203,7 +238,7 @@ void DecayShapeCanvas::mouseDrag (const juce::MouseEvent& e)
             // Level of this slope so that its line starts at the mouse (the others keep theirs).
             const double others = total - std::pow (10.0, 0.1 * slopes.levelDb[h.slope]);
             const double share = std::min (std::pow (10.0, 0.1 * db), 0.98);
-            setParameter (kLevelIds[h.slope], 10.0 * std::log10 (std::max (share * others / (1.0 - share), 1.0e-7)), true);
+            setParameter (kLevelIds[h.slope], 10.0 * std::log10 (std::max (share * others / (1.0 - share), 1.0e-7)), false);
         }
         else
         {
@@ -213,13 +248,13 @@ void DecayShapeCanvas::mouseDrag (const juce::MouseEvent& e)
             if (h.slope == 0)
             {
                 // The other slopes are set as multiples of this one: they keep their times.
-                setParameter ("decay", t60, true);
+                setParameter ("decay", t60, false);
                 const auto* now = state.getRawParameterValue ("decay");
                 for (int k = 1; k < slopes.count && now != nullptr; ++k)
-                    setParameter (kTimeIds[k], slopes.t60[k] / now->load(), true);
+                    setParameter (kTimeIds[k], slopes.t60[k] / now->load(), false);
             }
             else
-                setParameter (kTimeIds[h.slope], t60 / slopes.t60[0], true);
+                setParameter (kTimeIds[h.slope], t60 / slopes.t60[0], false);
         }
         drawn.clear();
         note.clear();
@@ -237,6 +272,7 @@ void DecayShapeCanvas::mouseDrag (const juce::MouseEvent& e)
 void DecayShapeCanvas::mouseUp (const juce::MouseEvent&)
 {
     dragged = -1;
+    release();
     if (drawing.size() < 6 || drawing.back().x - drawing.front().x < 20.0f)
     {
         drawing.clear();

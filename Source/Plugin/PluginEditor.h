@@ -101,7 +101,7 @@ private:
     juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, slotA { "A" }, slotB { "B" }, copyButton { "A > B" };
     juce::TextButton assistButton { "ASSIST" }; // v0.5 assistant
     void showAssistant();
-    juce::Slider morphSlider;
+    ui::ParameterSlider morphSlider;
     juce::Label morphLabel { {}, "MORPH" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> morphAttachment;
     int seenHistory = -1;

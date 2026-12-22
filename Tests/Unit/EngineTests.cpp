@@ -238,6 +238,13 @@ TEST_CASE ("Cycle Guard bounds a deliberately unstable feedback graph and report
     s.late.decay = { 2.0, 2.0, 2.0, 250.0, 4000.0 };
     s.cycleGuard = false;
     e.setSettings (s);
+    std::fill (l.begin(), l.end(), 0.0f);
+    std::fill (r.begin(), r.end(), 0.0f);
+    for (int block = 0; block < 40; ++block) // (the network takes up to 0.2 s to its new decay times, the report follows)
+    {
+        e.setSettings (s);
+        e.process (l.data(), r.data(), 512);
+    }
     REQUIRE (e.getTelemetry().stability.status == StabilityReport::Status::GuaranteedStable);
 }
 

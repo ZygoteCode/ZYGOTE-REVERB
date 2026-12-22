@@ -16,8 +16,9 @@ struct ConvolutionPanelHost
     std::function<IrInfo()> getInfo;
     std::function<std::uint64_t()> getInfoSerial;
     std::function<void (const juce::File&)> setUserFile;
-    /** Starts a capture of the current reverb; calls `done (ok, message)` on the message thread. */
-    std::function<void (std::function<void (bool, const juce::String&)> done)> capture;
+    /** Starts a capture of the current reverb; calls `done (file)` on the message thread, with no file if
+        it failed. */
+    std::function<void (std::function<void (const juce::File&)> done)> capture;
 };
 
 /** CONVOLUTION panel: IR source (built-in synthetic IRs or the user's file), file loading,
@@ -41,7 +42,9 @@ public:
 private:
     void timerCallback() override { refresh(); }
     void chooseFile();
-    void useUserFile();
+    void useSource (int sourceIndex);
+    /** Switches the node on; if nothing feeds it or it feeds nothing, connects it to the input or the output. */
+    void connectNode();
     void setParameter (const char* id, float plainValue);
     [[nodiscard]] bool usesSource (int sourceIndex) const;
     /** v0.5: 0 none, 1 spring, 2 plate, 3 room designer: the controls of the generated source in use. */

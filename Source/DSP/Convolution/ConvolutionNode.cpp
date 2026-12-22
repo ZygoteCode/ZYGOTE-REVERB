@@ -397,12 +397,14 @@ namespace
                 break;
             window.push_back (std::sqrt (left));
         }
-        // The steps of the window become 2 ms ramps.
+        // The steps of the window become 2 ms ramps. A response that ends before the window closes leaves it open
+        // (v0.5): there is nothing for the tail to take over.
+        const double beyond = smooth && ! window.empty() && window.size() == y.l.size() ? window.back() : 0.0;
         auto rampSteps = [&] (std::vector<double>& w) {
             const int half = std::max (1, (int) std::lround (0.001 * fs));
             const auto raw = w;
             double sum = 0.0;
-            auto at = [&raw] (int i) { return i < 0 ? 1.0 : (i < (int) raw.size() ? raw[(std::size_t) i] : 0.0); };
+            auto at = [&raw, beyond] (int i) { return i < 0 ? 1.0 : (i < (int) raw.size() ? raw[(std::size_t) i] : beyond); };
             w.resize (std::min (raw.size() + (std::size_t) half, y.l.size()));
             for (int i = -half; i <= half; ++i)
                 sum += at (i);
@@ -672,7 +674,7 @@ void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser 
         structure.polyphase = true;
         structure.scatterMs = kScatterMs;
         structure.outputTaps = FdnStructure::kMaxTaps;
-        structure.lengthWeightedInput = smooth;
+        structure.lengthWeightedInput = structure.seededStart = smooth;
     }
     fdn.setStructure (structure);
     setup::configureFdnLines (fdn, kLines, kMinDelayMs, kMaxDelayMs, kSeed, fs);

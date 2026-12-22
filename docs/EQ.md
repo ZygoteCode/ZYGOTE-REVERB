@@ -100,8 +100,10 @@ Lo stesso progetto vale per low/high cut del bus wet e del nodo CONV. Il motore 
 bande bilineari.
 
 **High cut a 24 dB/ottava (v0.5).** I due stadi si progettano insieme: i due numeratori sono i minimi quadrati alternati
-della risposta di potenza del prototipo, anche ripesati verso gli errori maggiori, e si tiene il migliore. Entro **0,42 dB** dal
-prototipo fino a 20 kHz a ogni taglio e frequenza (v0.4: 1,6 dB a 44,1 kHz). Il low cut resta quello *matched* (0,83 dB fino a
+della risposta di potenza del prototipo, anche ripesati verso gli errori maggiori, e si tiene il migliore. Errore massimo fino a
+20 kHz su 6700 progetti per frequenza (taglio 200 Hz–20 kHz, Q 0,1–12): **0,96 dB** a 44,1 kHz (v0.4: 1,66), **0,37 dB** a 48 kHz
+(0,60), sotto 0,01 dB da 88,2 kHz in su. Mentre il taglio si muove, i minimi quadrati si risolvono una volta sola, per il
+traguardo: per strada lavorano i due stadi *matched* più la differenza dei guadagni d'uscita, che scorre con loro. Il low cut resta quello *matched* (0,83 dB fino a
 un taglio di 15 kHz; con risonanza forte a 18 kHz e 44,1 kHz può mancare fino a 1,8 dB).
 
 ## 3. EQ grafico (`GraphicEq`)
@@ -132,7 +134,8 @@ casuali e alternati):
 Oltre ±12 dB l'errore tra i centri è strutturale (le bell del 2° ordine non riescono a seguire salti di
 36 dB tra bande adiacenti): la ricerca riporta ~2,2 dB a ±15 e ~4,1 dB a ±18 per l'ACGE pubblicato. Il
 range ±18 dB resta disponibile ma è documentato come meno preciso. Cambi di numero di bande o di modo
-stereo passano per una dissolvenza (fade-out, cambio, fade-in); i cursori hanno un glide.
+stereo passano per una dissolvenza (fade-out, cambio, fade-in); i cursori scorrono in 20 ms, e dalla v0.5 i coefficienti vanno in linea
+retta da un passo di 16 campioni al successivo, campione per campione.
 
 **Range ±18 dB (v0.5).** Con il range pieno dieci o quindici campane non bastano a seguire cursori vicini opposti: l'errore
 arrivava a 2,9 dB. Il motore *Current* mette una campana su ogni centro **e** su ogni punto medio geometrico, con peso 1 ai
@@ -259,8 +262,6 @@ automazione incluse).
 
 ## 9. Limiti noti e lavoro futuro
 
-- Decay band definite come variazione di velocità di decadimento (dB/s) invece che come moltiplicatore,
-  come suggerito dalla ricerca (i boost di T60 amplificano l'errore del filtro di un fattore k − 1).
 - Verifica della dispersione di T60 tra linee corte e lunghe del decadimento a tre bande già in uso.
 - Modo "risonante" del feedback EQ (guadagno di loop 1 − ε) e feedback > 100 % solo con saturatore.
 

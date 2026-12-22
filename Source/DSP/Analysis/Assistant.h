@@ -12,8 +12,8 @@ struct SourceProfile
     bool valid = false;
     double seconds = 0.0;
     double levelDb = -120.0;        // RMS of the active part
-    double crestDb = 0.0;           // dynamic crest: loudest 10 ms frame over each second's mean, median
-    double onsetsPerSecond = 0.0;   // rises 8 dB above the previous 50 ms (at most one per 100 ms)
+    double crestDb = 0.0;           // dynamic crest: loudest point of the 30 ms envelope over each second's mean, median
+    double onsetsPerSecond = 0.0;   // rises of 9 dB above the previous 80 ms (at most one per 100 ms); pauses over 1 s do not count
     double centroidHz = 1000.0;     // spectral centroid of the long-term spectrum
     double tiltDbPerOctave = 0.0;   // slope of the third-octave levels (pink noise: 0)
     double voiceShare = 0.0;        // energy share 200 Hz .. 4 kHz with syllabic level changes (0 .. 1)

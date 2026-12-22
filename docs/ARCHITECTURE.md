@@ -65,6 +65,10 @@ nodo già valutato in quel campione ("arco di ritorno") porta un campione di rit
 grafo, cicli compresi, è causale e produce esattamente lo stesso segnale per qualunque dimensione di
 blocco dell'host (verificato dai test).
 
+Il **pre-delay** sta all'ingresso di EARLY e di TAIL. Ciò che EARLY manda a TAIL lo ha già preso: nel motore *Current* entra nella
+coda con il solo scarto fra riflessioni e coda. Fino alla v0.4 (e nei *Classic*) lo prendeva due volte: con 250 ms di pre-delay e un
+decadimento di 1,2 s la coda ripartiva dopo mezzo secondo, fino a 4 dB in più.
+
 ### 2.2 Contratto real-time
 
 - Nessuna allocazione, lock, I/O o logging nel callback audio: tutte le linee di ritardo sono allocate
@@ -119,21 +123,28 @@ riposo) → bypass → A/B Morph → matrice di modulazione → consegna dell'IR
 bypass → meter.
 
 **Riposo sul silenzio.** Il motore smette di girare (0 % di CPU) quando l'ingresso è sotto −120 dBFS da più di `1,85·T + 0,25 s`
-(T = stima della coda a −60 dB, IR compresa) e l'uscita sta sotto −120 dBFS da 100 ms. Il primo campione sopra la soglia lo
+(T = stima della coda a −60 dB, IR compresa) e l'uscita sta sotto −120 dBFS da 100 ms. Se gli effetti si alimentano a vicenda, fra un
+giro e l'altro l'uscita può tacere: allora ai 100 ms si aggiunge il tempo più lungo che un suono può impiegare ad attraversare
+tutti i nodi (`longestTransitSeconds`). Il primo campione sopra la soglia lo
 risveglia nello stesso blocco. Non riposa mai con un freeze tenuto, mentre un controllo si muove o mentre suona un sidechain che
 comanda il ducking. Con un decadimento modulato conta la stima più lunga vista da quando l'ingresso tace.
 
-**Surround** fino a 9.1.6. Il motore gira una volta su un downmix stereo; il dry resta nel suo diffusore; davanti a sinistra e a
+**`reset()`** (stop o salto dell'host): code vuote, nessuna nota o controller MIDI, LFO dall'inizio, livellamenti già arrivati. Il
+bypass dell'host (`processBlockBypassed`) sfuma come il pulsante.
+
+**Surround** fino a 9.1.6 (VST3; CLAP e LV2 sono stereo). Il motore gira una volta su un downmix stereo; il dry resta nel suo diffusore; davanti a sinistra e a
 destra va il wet così com'è, agli altri il wet del loro lato attraverso un decorrelatore proprio (6 allpass, ritardi primi da 2 a
 23 ms). L'LFE non riceve riverbero. Nessuna latenza aggiunta. È un motore stereo decorrelato, non un riverbero per diffusore.
 
 ### 2.7 Annulla, A/B e morphing (v0.5)
 
 `EditHistory` (lo stesso componente di ZYGOTE COMP) registra i gesti: un passo è un gesto, o un'azione composta racchiusa in
-`OneUndoStep` (preset, preset di routing, decadimento disegnato, FLAT, IR caricata, proposta dell'assistente). L'automazione
-dell'host non è mai un passo. Lo slot inattivo di A/B è salvato con la sessione e arriva al thread audio sotto uno spin lock che il
+`OneUndoStep` (preset, preset di routing, decadimento disegnato, FLAT, IR caricata, proposta dell'assistente). Con ogni passo e
+con ogni slot viaggia un contesto: nome del preset e file dell'IR. Gesti sugli stessi controlli a meno di mezzo secondo (gli scatti
+della rotella) sono un passo solo. L'automazione dell'host non è mai un passo. Lo slot inattivo di A/B è salvato con la sessione e arriva al thread audio sotto uno spin lock che il
 thread audio prova soltanto; il morphing muove ogni controllo continuo lungo il proprio intervallo e scatta a metà per scelte e
-interruttori.
+interruttori. L'IR, che si costruisce fuori dal thread audio, cambia una volta sola, a metà. Un controller MIDI comanda il morphing
+finché il controllo sullo schermo non si muove.
 
 ## 3. ZAEA — ZYGOTE Acoustic Evolution Architecture
 

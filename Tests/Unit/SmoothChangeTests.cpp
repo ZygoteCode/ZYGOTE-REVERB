@@ -68,8 +68,12 @@ TEST_CASE ("No control clicks when it is changed while the engine sounds", "[eng
 {
     // A 1 kHz tone runs through the node of each group; every control of the group jumps to the far
     // end of its range and back. A step anywhere in the signal shows above 6 kHz.
-    const std::string group = GENERATE (as<std::string> {}, "Output", "Reverb", "Shape", "DecayEq", "Early", "Delay", "PingPong", "Chorus",
-                                        "Flanger", "Modulation", "Diffusion", "Convolution", "Smart");
+    // With a "+": the switches of the group are on, so that the controls behind them are heard.
+    const std::string name = GENERATE (as<std::string> {}, "Output", "Reverb", "Shape", "DecayEq", "Early", "Delay", "PingPong", "Chorus",
+                                       "Flanger", "Modulation", "Diffusion", "Convolution", "Smart", "Output+", "Reverb+", "Shape+", "DecayEq+",
+                                       "Early+", "Smart+");
+    const bool switched = name.back() == '+';
+    const std::string group = switched ? name.substr (0, name.size() - 1) : name;
     IrData ir;
     ir.sampleRate = kFs;
     ir.channels.assign (2, std::vector<float> (12000));
@@ -105,6 +109,13 @@ TEST_CASE ("No control clicks when it is changed while the engine sounds", "[eng
         v[decB1On] = v[decB2On] = 1.0f;
     if (group == "Smart")
         v[duckRange] = v[tgAmount] = v[clrDeEss] = v[clrMud] = v[adDepth] = 6.0f;
+    if (switched)
+    {
+        v[bassMono] = v[vinOn] = v[gateOn] = v[toneCorrection] = v[decBandUnit] = v[adMode] = 1.0f;
+        v[motion] = v[erScatter] = 50.0f;
+        v[erMicPattern] = 2.0f;
+        v[decB1Rate] = 30.0f;
+    }
 
     auto eOwner = std::make_unique<ZusteEngine>(); // (large: on the heap)
 
@@ -146,17 +157,18 @@ TEST_CASE ("No control clicks when it is changed while the engine sounds", "[eng
     for (int id = 0; id < kNumFixed; ++id)
     {
         const auto& p = all[(std::size_t) id];
-        // The two pre-delays glide on purpose (a pitch bend); shimmer and Repeat Pitch transpose the tone upwards.
-        if (p.group != group || id == preDelay || id == convPreDelay || id == shimAmount || id == shimPitch || id == shimTone || id == dlyPitch
-            || id == bypass)
+        // The two pre-delays glide on purpose (a pitch bend); shimmer and Repeat Pitch transpose the tone upwards; a
+        // gate snaps open in 0.5 ms; converters of 6 bits have a grain of their own.
+        if (p.group != group || id == preDelay || id == preDelaySync || id == convPreDelay || id == shimAmount || id == shimPitch
+            || id == shimTone || id == dlyPitch || id == bypass || id == gateThreshold || id == vinBits)
             continue;
         const float home = v[(std::size_t) id], away = std::abs (p.max - home) >= std::abs (home - p.min) ? p.max : p.min;
         for (const float value : { away, home })
         {
             v[(std::size_t) id] = value;
             const double high = run (15); // 80 ms
-            INFO (p.id << " -> " << value << ": " << amplitudeToDb (high) << " dB above 6 kHz, signal " << amplitudeToDb (signal) << " dB");
-            CHECK (high < dbToAmplitude (-30.0) * std::max (signal, 0.05));
+            INFO (name << ": " << p.id << " -> " << value << ": " << amplitudeToDb (high) << " dB above 6 kHz, signal " << amplitudeToDb (signal) << " dB");
+            CHECK (high < dbToAmplitude (-45.0) * std::max (signal, 0.05));
         }
         ++tested;
     }
@@ -252,6 +264,42 @@ TEST_CASE ("A network changed while running ends up identical to a new one", "[f
     }
     REQUIRE (peak > 1.0e-3);
     REQUIRE (worst < 1.0e-12);
+}
+
+//==================================================================================================
+TEST_CASE ("Motion goes on while the network gets fewer lines", "[fdn][motion][smoothing]")
+{
+    // The lines that are still draining once stood still from one block to the next.
+    std::vector<float> v = defaultValues();
+    routeNodes (v, { (int) Node::LateTail });
+    v[dry] = -60.0f;
+    v[motion] = 100.0f;
+    v[modRate] = 5.0f;
+    v[quality] = 2.0f;
+    v[modulation] = 0.0f;
+    auto e = std::make_unique<ZusteEngine>();
+    e->setSettings (mapToEngine (v.data(), 120.0, kFs));
+    e->prepare (kFs, 256);
+    ClickDetector detector (6000.0);
+    std::vector<float> l (256), r (256);
+    double phase = 0.0, high = 0.0, signal = 0.0;
+    for (int b = 0; b < 1200; ++b)
+    {
+        if (b >= 400 && b % 100 == 0)
+            v[quality] = (b / 100) % 2 == 0 ? 0.0f : 2.0f;
+        for (std::size_t i = 0; i < l.size(); ++i, phase += kTwoPi * 1000.0 / kFs)
+            l[i] = r[i] = (float) (0.2 * std::min (1.0, phase / 600.0) * std::sin (phase));
+        e->setSettings (mapToEngine (v.data(), 120.0, kFs));
+        e->process (l.data(), r.data(), 256);
+        for (float x : l)
+        {
+            const double h = detector.process (x);
+            high = std::max (high, b >= 300 ? h : 0.0);
+            signal = std::max (signal, (double) std::abs (x));
+        }
+    }
+    INFO (amplitudeToDb (high / signal) << " dB above 6 kHz");
+    CHECK (high < dbToAmplitude (-60.0) * signal);
 }
 
 //==================================================================================================
