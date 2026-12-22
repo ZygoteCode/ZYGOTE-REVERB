@@ -230,8 +230,14 @@ void ZygoteReverbProcessor::setStateInformation (const void* data, int sizeInByt
         {
             auto tree = juce::ValueTree::fromXml (*xml);
             // Parameters an older state does not know get their defaults, whatever this instance
-            // was set to before; sessions saved before v0.4 keep the sound engine they were made with.
-            const bool beforeEngines = (int) tree.getProperty (kStateVersionProperty, 1) < 2;
+            // was set to before; sessions saved before v0.4 keep the sound engine they were made with,
+            // and so do sessions of v0.4 made with its "Current" engine (now Classic 0.4).
+            const int version = (int) tree.getProperty (kStateVersionProperty, 1);
+            const bool beforeEngines = version < 2;
+            if (version == 2)
+                if (auto engineParam = tree.getChildWithProperty ("id", "engine"); engineParam.isValid())
+                    if ((int) std::lround ((double) engineParam.getProperty ("value", 0.0)) == 0)
+                        engineParam.setProperty ("value", 2.0f, nullptr);
             for (auto* p : getParameters())
                 if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
                     if (const auto id = ranged->getParameterID(); ! tree.getChildWithProperty ("id", id).isValid())

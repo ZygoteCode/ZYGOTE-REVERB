@@ -14,6 +14,11 @@ EngineSettings mapToEngine (const float* values, double tempoBpm, double sampleR
 /** Same, also returning the space model (for analysis displays). */
 EngineSettings mapToEngine (const float* values, double tempoBpm, double sampleRate, SpaceModel& modelOut) noexcept;
 
+/** Sound engine of a snapshot: 3 (Classic 0.3), 4 (Classic 0.4) or 5 (current). Parts of the sound
+    that changed in a release keep their earlier behaviour under the older engines, so sessions saved
+    by that release sound as they did (docs/ARCHITECTURE.md, compatibility). */
+int engineGeneration (const float* values) noexcept;
+
 /** Default values in specs() order. */
 std::vector<float> defaultValues();
 

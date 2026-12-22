@@ -81,6 +81,9 @@ struct FdnStructure
     int slopes = 1;           // number of decay slopes (groups of lines), 1 .. 3
     std::array<double, kMaxSlopes> slopeTime { 1.0, 1.0, 1.0 };        // T60 of each slope, times the main decay
     std::array<double, kMaxSlopes> slopeLevelDb { 0.0, -120.0, -120.0 }; // initial level of each slope
+    double outputScale = 1.0; // v0.5: output level, against the longer passes of a larger scattering
+    bool scatteredInput = false; // v0.5: the input enters before the mixing matrix (spread like every pass)
+    double directInput = 0.0;    // v0.5: share of the input energy that still enters the lines directly
 
     [[nodiscard]] bool operator== (const FdnStructure&) const = default;
 };
@@ -271,8 +274,8 @@ private:
     void configure (double sampleRate, double maxDelaySeconds, bool withSignal);
     void beginBlock() noexcept;
     void endBlock() noexcept;
-    void mix (Mixer& m, double (*x)[kBlock]) noexcept;
-    void feedBack (Mixer& m, double (*x)[kBlock]) noexcept;
+    void mix (Mixer& m, double (*x)[kBlock], const double (*input)[kBlock] = nullptr) noexcept;
+    void feedBack (Mixer& m, double (*x)[kBlock], const double (*input)[kBlock] = nullptr) noexcept;
     void configureMixer (Mixer& m) noexcept;
     void changeMixer() noexcept;
     void assignLengths() noexcept;
@@ -303,6 +306,7 @@ private:
     int activeLines = 16; // lines being processed: numLines, plus those still draining after a reduction
     int drain = 0;        // samples until they are empty
     std::array<double, kMaxLines> outGain[2] {}, outBefore[2] {}, outTarget[2] {}, inGain[2] {}, inTarget[2] {};
+    std::array<double, kMaxLines> inputSpread[2] {}; // v0.5: input of every matrix branch (scatteredInput)
     double gainFade = 1.0; // 0 .. 1 from the old gains to the targets (outBefore: at the start of the block)
     struct Tap
     {

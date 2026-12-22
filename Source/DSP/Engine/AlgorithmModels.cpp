@@ -23,6 +23,14 @@ namespace
     constexpr double kLateOffset = 0.25;       // tail start, times the mixing time
     constexpr double kDiffuserScale = 0.4;     // the network is dense by itself: less smearing at the input
     constexpr double kModalDensity = 0.30;     // total delay / (T60 fs), twice Schroeder's minimum
+    // v0.5: sum of the line delays and of the mean scattering delays of all lines. Every second of
+    // loop delay is one mode per hertz; at about one mode per hertz the late spectrum is as even as
+    // noise at 1 Hz resolution (VALIDATION section 8), so the tail stops ringing on single modes.
+    constexpr double kLoopDelayS = 1.3;
+    constexpr double kMaxScatterMeanMs = 30.0; // scattering delays spread over 0 .. 2 x mean
+    constexpr double kMaxHoldShare = 0.03;     // mean scattering delay at most 3 % of T60
+    constexpr double kDirectInput = 0.25;      // share of the input energy entering the lines at once
+    constexpr double kLn10 = 2.302585092994046;
 
     // Values are design choices documented in docs/ALGORITHMS.md; the delay ranges keep the
     // modal density above Schroeder's limit for the model's typical decay times.
@@ -154,6 +162,36 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
         s.slopes = slopes;
         s.slopeTime = c.slopeTime;
         s.slopeLevelDb = c.slopeLevelDb;
+        if (c.generation >= 5)
+        {
+            // Modal density from the scattering delays, which spread every echo over many arrival
+            // times instead of lengthening the lines (that would slow the build-up of the echoes).
+            // They never hold the sound back by more than 3 % of the decay time: short decays die
+            // out before single modes could be heard, and their level stays predictable.
+            const double lineSumS = totalDelaySamples (lines, lo, hi, fs) / fs;
+            const double meanLineMs = 1.0e3 * lineSumS / lines;
+            const double before = 0.5 * s.scatterMs;
+            const double wanted = 1.0e3 * std::max (0.0, kLoopDelayS - lineSumS) / lines;
+            const double mean = std::clamp (wanted, before, std::max (before, std::min (kMaxScatterMeanMs, kMaxHoldShare * 1.0e3 * t60)));
+            if (mean > before + 1.0e-6) // (long lines already give the density: the v0.4 network as it was)
+            {
+                s.scatterMs = 2.0 * mean;
+                // Three quarters of the input enter before the scattering delays (spread like every
+                // later pass), a quarter enters the lines at once so the tail starts without a gap.
+                s.scatteredInput = true;
+                s.directInput = kDirectInput;
+                // Level of the v0.4 network: the energy a tail returns is T60 / pass, and a pass now
+                // lasts longer (power ratio `pass`); the spread input reaches the lines later, by a
+                // delay spread evenly over 2 x the added mean, so the decay has less of its course
+                // behind it (`held`).
+                const double pass = (meanLineMs + mean) / (meanLineMs + before);
+                const double rate = 6.0 * kLn10 / (1.0e3 * t60); // natural-log power decay per ms
+                const double span = 2.0 * (mean - before);
+                const double grown = std::expm1 (rate * span) / (rate * span);
+                const double held = kDirectInput + (1.0 - kDirectInput) * grown;
+                s.outputScale = std::sqrt (pass / held);
+            }
+        }
     }
     m.earlyOffsetDb = t.earlyOffsetDb;
     if (! c.classic && t.earlyOffsetDb < 0.0 && t.earlyOffsetDb > -100.0)

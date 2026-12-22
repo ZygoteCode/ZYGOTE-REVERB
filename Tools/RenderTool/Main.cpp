@@ -8,7 +8,9 @@
 // channels, or for a 50 ms white-noise burst. Set dry=-60 to measure the wet response only.
 // --tune overrides a structural constant of the late network, for research only: scatter (ms),
 // taps (1..4), offset and dsize (times the model's tail offset and diffuser size), poly (0/1),
-// stages of the input diffuser, seed.
+// stages of the input diffuser, seed, lines (number of lines), lenscale (times both delay limits),
+// hiscale (times the longest delay only), outscale (output level of the network, v0.5), spreadin (0/1:
+// input before the scattering, v0.5).
 // With onConv=1 the convolution node is prepared exactly as in the plug-in (built-in synthetic IR,
 // or --ir for convSource=0), synchronously, before the first sample.
 #include "../Common/WavReader.h"
@@ -91,6 +93,16 @@ int main (int argc, char** argv)
         else if (key == "stages") settings.late.diffusionStages = (int) value;
         else if (key == "dsize") settings.late.diffusionSizeMs *= value;
         else if (key == "seed") settings.late.seed = (std::uint64_t) value;
+        else if (key == "lines") settings.late.lines = (int) value;
+        else if (key == "lenscale")
+        {
+            settings.late.minDelayMs *= value;
+            settings.late.maxDelayMs *= value;
+        }
+        else if (key == "hiscale") settings.late.maxDelayMs *= value;
+        else if (key == "outscale") settings.late.structure.outputScale = value;
+        else if (key == "spreadin") settings.late.structure.scatteredInput = value > 0.5;
+        else if (key == "direct") settings.late.structure.directInput = value;
         else
         {
             std::fprintf (stderr, "unknown tuning key '%s'\n", key.c_str());
@@ -148,9 +160,11 @@ int main (int argc, char** argv)
     for (auto& c : jsonPath)
         if (c == '\\')
             c = '/'; // JSON-safe path
-    std::printf ("{\"file\": \"%s\", \"lines\": %d, \"stability\": %d, \"rho\": %.6f, \"guardDb\": %.3f, \"protectDb\": %.3f",
-                 jsonPath.c_str(), engine.getLateNetwork().getNumLines(), (int) t.stability.status, t.stability.gainBound,
-                 t.guardReductionDb, t.protectionReductionDb);
+    std::printf ("{\"file\": \"%s\", \"lines\": %d, \"minMs\": %.3f, \"maxMs\": %.3f, \"scatterMs\": %.3f, \"outScale\": %.4f, "
+                 "\"stability\": %d, \"rho\": %.6f, \"guardDb\": %.3f, \"protectDb\": %.3f",
+                 jsonPath.c_str(), engine.getLateNetwork().getNumLines(), settings.late.minDelayMs, settings.late.maxDelayMs,
+                 settings.late.structure.scatterMs, settings.late.structure.outputScale, (int) t.stability.status,
+                 t.stability.gainBound, t.guardReductionDb, t.protectionReductionDb);
     if (conv != nullptr)
         std::printf (", \"conv\": {\"lengthS\": %.4f, \"t30\": %.4f, \"t30Low\": %.4f, \"t30Mid\": %.4f, \"t30High\": %.4f, "
                      "\"gainBound\": %.4f, \"hybrid\": %s, \"tailGain\": %.6f, \"matchErrorDb\": [%.3f, %.3f, %.3f]}",

@@ -67,7 +67,23 @@ void FeedbackDelayNetwork::setDecay (const DecaySpec& spec) noexcept
         double mean = 0.0;
         for (int k = 0; k < mixer.size[gi]; ++k)
             mean += (double) mixer.delay[(std::size_t) (mixer.first[gi] + k)] / mixer.size[gi];
-        const double t60 = std::max (spec.t60Mid * slopeRatio (g), 0.01);
+        // The gains even out the decay of paths through short and long scattering delays. v0.5
+        // (longer delays): at the longest T60 of the spec, so a decay that a band or the decay EQ
+        // stretches is never cut short by a compensation tuned for a faster one (the guard below
+        // would have to lower the loop gain); with the mixing, every path still decays on average
+        // as the lines are designed.
+        double longest = spec.t60Mid;
+        if (structure.scatteredInput)
+        {
+            double scale = 1.0;
+            for (double s : spec.graphicScale)
+                scale = std::max (scale, s);
+            for (const auto& b : spec.bands)
+                if (b.on)
+                    scale = std::max (scale, b.scale);
+            longest = std::max ({ spec.t60Low, spec.t60Mid, spec.t60High }) * scale;
+        }
+        const double t60 = std::max (longest * slopeRatio (g), 0.01);
         mixer.peakGain[gi] = 1.0;
         for (int k = 0; k < mixer.size[gi]; ++k)
         {
@@ -420,7 +436,7 @@ double FeedbackDelayNetwork::outputNorm() const noexcept
     // Each channel is a sum over lines and taps: |out| <= sqrt(sum c_i^2) * K |x| with K taps of
     // weight 1 / sqrt K already in c_i, and the two channels use orthogonal rows.
     const int k = std::clamp (structure.outputTaps, 1, FdnStructure::kMaxTaps);
-    if (k == 1 && structure.slopes == 1)
+    if (k == 1 && structure.slopes == 1 && structure.outputScale == 1.0)
         return 1.0;
     double worst = 0.0;
     for (const auto& gains : outTarget)

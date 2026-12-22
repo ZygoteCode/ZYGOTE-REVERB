@@ -64,6 +64,7 @@ void SmartProcessor::reset() noexcept
         b->bandPower = b->totalPower = 0.0;
         b->gr = 0.0;
         b->appliedGr = -1.0;
+        b->freqNow = b->qNow = 0.0;
         b->counter = 0;
     }
     activity = {};
@@ -78,7 +79,8 @@ void SmartProcessor::configureBand (DynamicBand& b, double freqHz, double q, dou
     b.aAttack = coefficient (attackS, fs);
     b.aRelease = coefficient (releaseS, fs);
     b.aPower = coefficient (0.010, fs);
-    b.appliedGr = -1.0; // redesign the cut
+    // The cut keeps its gain and glides to the new frequency (processWet). Until v0.4 its gain was
+    // marked unknown here, which left it out for up to one control period: a step in the signal.
 }
 
 void SmartProcessor::setSettings (const SmartSettings& s) noexcept
@@ -220,8 +222,29 @@ void SmartProcessor::processWet (double& l, double& r) noexcept
         auto& b = *job.band;
         const double previousApplied = b.appliedGr;
         runBand (b, mono, job.maxDb, job.threshold);
-        if (b.appliedGr != previousApplied)
-            b.cutCoeffs = svfBell (job.freq, job.q, -b.appliedGr, fs);
+        bool moved = false;
+        if (b.counter == 0) // control rate: the cut glides to a new frequency and Q in about 20 ms
+        {
+            if (b.freqNow <= 0.0)
+            {
+                b.freqNow = job.freq;
+                b.qNow = job.q;
+            }
+            else if (b.freqNow != job.freq || b.qNow != job.q)
+            {
+                const double step = 1.0 - std::exp (-kControlInterval / (0.020 * fs));
+                b.freqNow *= std::pow (job.freq / b.freqNow, step);
+                b.qNow *= std::pow (job.q / b.qNow, step);
+                if (std::abs (std::log (job.freq / b.freqNow)) < 1.0e-4 && std::abs (std::log (job.q / b.qNow)) < 1.0e-4)
+                {
+                    b.freqNow = job.freq;
+                    b.qNow = job.q;
+                }
+                moved = true;
+            }
+        }
+        if (b.appliedGr != previousApplied || (moved && b.appliedGr > 0.0))
+            b.cutCoeffs = svfBell (b.freqNow, b.qNow, -b.appliedGr, fs);
         if (b.appliedGr > 0.0)
         {
             l = b.cut[0].process (b.cutCoeffs, l);

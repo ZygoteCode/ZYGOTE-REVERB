@@ -10,8 +10,9 @@ namespace zygote::reverb::plugin
 {
 /** Version of the saved state layout (stored as an attribute to migrate old sessions).
       1  v0.1 - v0.3
-      2  v0.4: "engine" parameter; version 1 states load with the Classic 0.3 engine */
-inline constexpr int kStateVersion = 2;
+      2  v0.4: "engine" parameter; version 1 states load with the Classic 0.3 engine
+      3  v0.5: version 2 states made with the "Current" engine load with Classic 0.4 */
+inline constexpr int kStateVersion = 3;
 
 /** Upper bound of the parameter count (fixed table, sends, EQ parameters), for allocation-free
     snapshots. A test checks numParameters() stays below it. */

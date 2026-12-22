@@ -11,7 +11,7 @@ namespace
 {
     constexpr double kFreezeGain = 1.0 - 1.0e-6;
     constexpr double kFreezeFadeS = 0.050;
-    constexpr double kMaxScatterS = 0.005;
+    constexpr double kMaxScatterS = 0.060; // v0.5 spreads up to 60 ms (v0.4 used at most 4 ms)
     constexpr double kStructureFadeS = 0.020;
     constexpr double kLengthFadeS = 0.020;
     constexpr double kLinesPerSecond = 3000.0; // decay-EQ designs while the network runs
@@ -394,10 +394,20 @@ void FeedbackDelayNetwork::updateGainVectors() noexcept
             level /= std::sqrt ((double) std::clamp (structure.outputTaps, 1, FdnStructure::kMaxTaps));
             if (structure.levelled)
                 level *= std::sqrt (n / 16.0); // the stored energy spreads over n lines
+            level *= structure.outputScale;
             level *= outputSign (size[g], i - first[g]);
             outTarget[0][(std::size_t) i] = level * hadamardEntry (n / 2 + 1, i, n);
             outTarget[1][(std::size_t) i] = level * hadamardEntry (n / 2 + 2, i, n);
         }
+    // v0.5 input of the mixing matrix (scatteredInput): every branch gets 1 / sqrt n of each channel,
+    // signs from a fixed pseudo-random pattern, the two channels orthogonal (unit energy each).
+    constexpr std::uint64_t kSpreadSigns = 0xB1E4D63A59C27F15ull;
+    for (int i = 0; i < kMaxLines; ++i)
+    {
+        const double sign = ((kSpreadSigns >> (i % 64)) & 1u) != 0 ? 1.0 : -1.0, scale = i < n ? 1.0 / std::sqrt ((double) n) : 0.0;
+        inputSpread[0][(std::size_t) i] = sign * scale;
+        inputSpread[1][(std::size_t) i] = (i % 2 == 0 ? sign : -sign) * scale;
+    }
     for (int i = n; i < kMaxLines; ++i)
         for (int c = 0; c < 2; ++c)
         {
@@ -713,7 +723,7 @@ void FeedbackDelayNetwork::fadeOutputGains() noexcept
     }
 }
 
-void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
+void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock], const double (*input)[kBlock]) noexcept
 {
     m.fresh = false;
     auto transform = [&] (double (*v)[kBlock]) {
@@ -723,11 +733,22 @@ void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
             kernels->hadamard (v, m.first[(std::size_t) g], n, 1.0 / std::sqrt ((double) n));
         }
     };
+    auto inject = [&] {
+        if (input == nullptr)
+            return;
+        for (int i = 0; i < m.lines; ++i)
+        {
+            const double a = inputSpread[0][(std::size_t) i], b = inputSpread[1][(std::size_t) i];
+            for (int s = 0; s < kB; ++s)
+                x[i][s] += a * input[0][s] + b * input[1][s];
+        }
+    };
     if (m.longest <= 0)
     {
         if (matrix == FeedbackMatrixType::Hadamard)
         {
             transform (x);
+            inject();
             return;
         }
         double column[kMaxLines];
@@ -741,6 +762,7 @@ void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
                 for (int i = 0; i < n; ++i)
                     x[f + i][s] = column[i];
             }
+        inject();
         return;
     }
     if (m.gliding)
@@ -753,8 +775,9 @@ void FeedbackDelayNetwork::mix (Mixer& m, double (*x)[kBlock]) noexcept
             m.gliding = m.gliding || m.gain[i] != m.wantedGain[i];
         }
     }
-    // x <- H P D(z) H x
+    // x <- H P D(z) H x  (+ the spread input before D(z), v0.5)
     transform (x);
+    inject();
     alignas (32) double z[kMaxLines][kBlock];
     const int mask = scatterSize - 1;
     for (int i = 0; i < m.lines; ++i)
@@ -806,9 +829,9 @@ void FeedbackDelayNetwork::process (const double* inL, const double* inR, double
     }
 }
 
-void FeedbackDelayNetwork::feedBack (Mixer& m, double (*x)[kBlock]) noexcept
+void FeedbackDelayNetwork::feedBack (Mixer& m, double (*x)[kBlock], const double (*input)[kBlock]) noexcept
 {
-    mix (m, x);
+    mix (m, x, input);
     for (int i = m.lines; i < activeLines; ++i) // lines that are not part of this matrix get nothing
         std::fill (x[i], x[i] + kB, 0.0);
 }
@@ -832,12 +855,25 @@ void FeedbackDelayNetwork::endBlock() noexcept
             block.holdGain[i] = kFreezeGain * governor;
     }
 
+    // v0.5 (FdnStructure::scatteredInput): the input enters every branch of the mixing matrix before
+    // its scattering delays, so its first pass is spread like every later one and the tail does not
+    // start with a louder first pass.
+    const bool scatteredInput = structure.scatteredInput;
+    const double directShare = scatteredInput ? std::sqrt (clamp01 (structure.directInput)) : 1.0;
+    const double spreadShare = std::sqrt (1.0 - clamp01 (structure.directInput));
+    alignas (32) double injected[2][kBlock];
+    if (scatteredInput)
+        for (int c = 0; c < 2; ++c)
+            for (int s = 0; s < kB; ++s)
+                injected[c][s] = spreadShare * inputGain[s] * inBlock[c][s];
+    const double (*input)[kBlock] = scatteredInput ? injected : nullptr;
+
     if (mixerFade < 1.0)
     {
         alignas (32) double old[kMaxLines][kBlock];
         std::memcpy (old, y, sizeof (old));
-        feedBack (mixers[(std::size_t) (1 - activeMixer)], old);
-        feedBack (mixers[(std::size_t) activeMixer], y);
+        feedBack (mixers[(std::size_t) (1 - activeMixer)], old, input);
+        feedBack (mixers[(std::size_t) activeMixer], y, input);
         for (int s = 0; s < kB; ++s)
         {
             mixerFade = std::min (1.0, mixerFade + mixerFadeStep);
@@ -854,7 +890,7 @@ void FeedbackDelayNetwork::endBlock() noexcept
     }
     else
     {
-        feedBack (mixers[(std::size_t) activeMixer], y);
+        feedBack (mixers[(std::size_t) activeMixer], y, input);
     }
 
     // Input gains fade together with the output gains (gainFade), linear within the block.
@@ -867,7 +903,20 @@ void FeedbackDelayNetwork::endBlock() noexcept
         auto& l = lines[(std::size_t) i];
         double* r = ring.data() + (std::ptrdiff_t) i * (ringSize + FdnBlock::kGuard);
         const double gl = inGain[0][(std::size_t) i], gr = inGain[1][(std::size_t) i];
-        if (gliding)
+        if (scatteredInput)
+        {
+            // Part of the input (directInput) still enters the lines themselves, so the tail starts
+            // at once instead of building up over the scattering delays.
+            const double dl = directShare * gl, dr = directShare * gr;
+            for (int s = 0; s < kB; ++s)
+            {
+                const int k = (first + s) & block.mask;
+                r[k] = y[i][s] + inputGain[s] * (dl * inBlock[0][s] + dr * inBlock[1][s]);
+                if (k < FdnBlock::kGuard)
+                    r[ringSize + k] = r[k];
+            }
+        }
+        else if (gliding)
         {
             const auto ui = (std::size_t) i;
             const double dl = share * (inTarget[0][ui] - gl), dr = share * (inTarget[1][ui] - gr);

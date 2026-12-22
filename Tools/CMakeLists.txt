@@ -3,6 +3,13 @@ if (ZYGOTE_BUILD_PLUGIN)
     add_executable(zygote_reverb_ui_snapshot UISnapshot/Main.cpp)
     target_link_libraries(zygote_reverb_ui_snapshot PRIVATE zygote_reverb_plugin_shared)
     set_target_properties(zygote_reverb_ui_snapshot PROPERTIES FOLDER "ZYGOTE")
+
+    # zygote_reverb_bench: offline VST3 host for like-for-like measurements against other plug-ins.
+    add_executable(zygote_reverb_bench BenchHost/Main.cpp)
+    target_compile_definitions(zygote_reverb_bench PRIVATE
+        JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(zygote_reverb_bench PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
+    set_target_properties(zygote_reverb_bench PROPERTIES FOLDER "ZYGOTE")
 endif()
 
 # zygote_reverb_paramdoc: prints docs/PARAMETERS.md from the parameter specification.

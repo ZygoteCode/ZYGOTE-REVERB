@@ -64,8 +64,8 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
                          "the head speeds up and slows down like a machine (an octave at most). Jump: immediate, 3 ms fade. Hold: the "
                          "repeats keep their time until the control rests, then change between two repeats." },
         { "dlyReverse", "Plays every repeat backwards, in chunks of the delay time." },
-        { "engine", "Current: the v0.4 sound (denser, less metallic tail, wider early reflections, faster build-up, matched EQ filters). "
-                    "Classic 0.3: the sound of earlier versions; sessions and presets saved with them load this way." },
+        { "engine", "Current: the v0.5 sound (a tail without metallic ringing in small rooms and plates, more exact EQs). "
+                    "Classic 0.4 and Classic 0.3: the sound of those versions; sessions and presets saved with them load this way." },
         { "freezeMode", "What FREEZE does. Freeze: holds the tail, mutes the input. Infinite: holds the tail and keeps adding the input. "
                         "Near-Infinite: 90 s decay, input on. Kill Input: mutes the input and lets the tail ring out." },
         { "slopes", "Number of decay slopes of the late tail: the energy falls at several rates at once, as in coupled rooms." },

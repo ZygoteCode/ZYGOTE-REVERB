@@ -41,6 +41,7 @@ struct SpaceControls
     int quality = 1;              // 0: 8 lines, 1: 16 lines, 2: 32 lines (raised automatically, see below)
     bool freeze = false;
     bool classic = false;         // the v0.3 sound: network, reflections and tail onset as they were
+    int generation = 5;           // sound engine: 3 (Classic 0.3, with classic), 4 (v0.4), 5 (current)
     int slopes = 1;               // decay slopes (docs/FDN_THEORY.md section 9), time and level of each
     std::array<double, FdnStructure::kMaxSlopes> slopeTime { 1.0, 1.0, 1.0 };
     std::array<double, FdnStructure::kMaxSlopes> slopeLevelDb { 0.0, -120.0, -120.0 };
@@ -68,7 +69,9 @@ struct SpaceModel
       reflections of large rooms differ between the channels;
     - late network: per-model delay range scaled by size; the line count is raised from the
       requested quality until Schroeder's modal-density rule sum(m_i) >= 0.15 T60 fs holds (32
-      lines at most; modalDensityOk reports whether it could be met);
+      lines at most; modalDensityOk reports whether it could be met); from v0.5 the scattering
+      delays bring the sum of all loop delays to 1.3 s (docs/FDN_THEORY.md section 10), with the
+      output level kept as it was;
     - decay: T60 per band from decayS and the two ratios. */
 SpaceModel buildSpaceModel (const SpaceControls& c, double sampleRate) noexcept;
 

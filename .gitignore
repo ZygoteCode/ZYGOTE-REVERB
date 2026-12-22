@@ -16,6 +16,9 @@ __pycache__/
 /Research/Measurements/generated/
 /Research/Reports/generated/
 
+# Local measurement set-ups for other products installed on a machine (Research/Python/compare_products.py)
+/Research/Bench/local/
+
 # User presets are stored per user, never in the repository
 /Resources/Presets/User/*
 

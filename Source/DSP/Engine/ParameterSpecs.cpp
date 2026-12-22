@@ -28,7 +28,7 @@ namespace
             case dlyDivR:
             case ppDiv:       return noteDivisionNames();
             case dlyTimeMode: return { "Crossfade", "Glide", "Tape", "Jump", "Hold" };
-            case engine:      return { "Current", "Classic 0.3" };
+            case engine:      return { "Current", "Classic 0.3", "Classic 0.4" };
             case freezeMode:  return { "Freeze", "Infinite", "Near-Infinite", "Kill Input" };
             case slopes:      return { "Single", "Double", "Triple" };
             case ppInput:     return { "Left First", "Right First", "Stereo" };

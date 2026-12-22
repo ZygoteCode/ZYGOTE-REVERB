@@ -195,7 +195,7 @@ struct Spec
     X (adRelease,      "adRelease",      "Damping Release",  Float,   20.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Smart") \
     X (freezeMod,      "freezeMod",      "Freeze Modulation",Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb") \
     /* v0.4: sound engine (sessions saved by earlier versions load as Classic), freeze modes */ \
-    X (engine,         "engine",         "Sound Engine",     Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb") \
+    X (engine,         "engine",         "Sound Engine",     Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Reverb") \
     X (freezeMode,     "freezeMode",     "Freeze Mode",      Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Reverb") \
     /* decay slopes: times relative to Decay, levels relative to the first slope */ \
     X (slopes,         "slopes",         "Decay Slopes",     Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Shape") \

@@ -89,6 +89,7 @@ private:
         SvfCoefficients detectorCoeffs, cutCoeffs;
         double bandPower = 0.0, totalPower = 0.0, gr = 0.0, appliedGr = -1.0;
         double referenceDb = -8.5, minimumShare = 0.0, aAttack = 0.0, aRelease = 0.0, aPower = 0.0;
+        double freqNow = 0.0, qNow = 0.0; // the cut glides to a new frequency or Q (v0.5, no step)
         int counter = 0;
     };
     void configureBand (DynamicBand& b, double freqHz, double q, double attackS, double releaseS) noexcept;

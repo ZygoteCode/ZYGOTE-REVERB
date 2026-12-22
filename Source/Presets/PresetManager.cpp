@@ -164,7 +164,9 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
             if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (ranged); choice != nullptr && value.isString())
             {
                 // Choices (algorithm, modes, shapes) are stored by name, which is robust to reordering.
-                const int index = choice->choices.indexOf (value.toString(), true);
+                int index = choice->choices.indexOf (value.toString(), true);
+                if (info.schemaVersion == 2 && pid == "engine" && index == 0)
+                    index = 2; // "Current" of v0.4: applied with Classic 0.4, so it sounds as it did
                 normalised = index >= 0 ? ranged->convertTo0to1 ((float) index) : ranged->getDefaultValue();
             }
             else if (value.isBool())

@@ -237,7 +237,8 @@ void DecayShapeCanvas::mouseUp (const juce::MouseEvent&)
 
 void DecayShapeCanvas::applyFit (const reverb::DecaySlopes& d)
 {
-    setParameter ("engine", 0.0, true); // the classic engine has one slope
+    if (const auto* engine = state.getRawParameterValue ("engine"); engine != nullptr && std::lround (engine->load()) == 1)
+        setParameter ("engine", 0.0, true); // Classic 0.3 has one slope (Classic 0.4 has them all)
     setParameter ("decay", d.t60[0], true);
     setParameter ("slopes", d.count - 1, true);
     const auto* now = state.getRawParameterValue ("decay");

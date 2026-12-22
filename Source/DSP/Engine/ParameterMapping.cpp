@@ -52,6 +52,16 @@ namespace
     }
 } // namespace
 
+int engineGeneration (const float* v) noexcept
+{
+    switch (choice (v, engine))
+    {
+        case 1:  return 3;
+        case 2:  return 4;
+        default: return 5;
+    }
+}
+
 std::vector<float> defaultValues()
 {
     std::vector<float> d;
@@ -88,7 +98,8 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     c.earlyDampingHz = v[earlyDamping];
     c.quality = std::clamp (choice (v, quality), 0, 2);
     c.freeze = on (v, freeze);
-    c.classic = choice (v, engine) == 1;
+    c.generation = engineGeneration (v);
+    c.classic = c.generation <= 3;
     c.slopes = 1 + std::clamp (choice (v, slopes), 0, 2);
     c.slopeTime = { 1.0, (double) v[slope2Time], (double) v[slope3Time] };
     c.slopeLevelDb = { 0.0, (double) v[slope2Level], (double) v[slope3Level] };
