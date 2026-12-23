@@ -19,9 +19,9 @@ A new network for the tail — dense from its first milliseconds and more even t
 - **Less work.** *Standard* density needs about 40 % fewer operations per sample than the v0.5 network, which silently used 32 lines (counted, not timed).
 
 ### Click-free controls
-- Every control now moves along a curve without corners. EQ bands, filters, reflections and the whole late network no longer slide their coefficients: a finished second version is built and faded in within 30 ms.
+- Every control now moves along a curve without corners. EQ bands, filters, reflections and the whole late network no longer slide their coefficients: a finished second version is built and faded in within 30 ms. While a control keeps moving (automation, an LFO) the fades follow it without a gap.
 - A jump of any single parameter on a sounding tone (1488 tried): 1478 stay below −100 dB; v0.5 kept them below −60 dB. Three of the rest are the output protection doing its job at +24 dB, the other seven lie between −93 and −100 dB.
-- Pre-delay changes no longer bend the pitch. LFOs change their rate, shape and phase without a restart. *Glide* starts and lands softly.
+- A jump of the pre-delay no longer bends the pitch. LFOs change their rate, shape and phase without a restart. *Glide* starts and lands softly.
 
 ### Changed
 - **Sessions and user presets saved by v0.5 load with the Classic 0.5 engine**, bit-identical to v0.5.0 as long as no control moves (checked on its 335 factory presets and 160 random settings), and keep the defaults of that version. Choose *Current* to get the new sound; the level stays within 1 dB, except for long decays in small models (see above).
@@ -31,7 +31,11 @@ A new network for the tail — dense from its first milliseconds and more even t
 - *Sound Engine* has one more entry. Values stored in sessions and presets stay valid; host automation written on this selector must be redrawn.
 
 ### Fixed
+- **Delay and ping-pong can no longer run away while their settings change.** With high feedback and a boosting feedback EQ, every change of *Freeze*, of a cut or of a band pushed the loop above unity for a moment; repeated changes (an LFO, automation) let it grow without end. The loop gain now follows what the path can take at every single sample.
 - *Bass Mono* fully on: the level of the mono part alternated between 1 and 0.999 from sample to sample (an error at −66 dB). Corrected in every engine.
+- Ping-pong: a delay time that moved slowly was followed in small jumps.
+- *Reverse* could stay silent for up to two seconds when it was switched on after the delay time had been shortened.
+- What is set while the host is stopped applies from the first sample; it used to fade in from the setting before.
 
 ### Measuring
 - The comparison bench also measures how even the tail is in time, and its repetition without the influence of tone. A train of separate echo bursts can have a smoother average spectrum than noise; these numbers tell it from a tail.

@@ -46,7 +46,15 @@ Per canale `c`:
 - Freeze: ingresso sfumato, filtri e saturazione bypassati, guadagno d'anello 1 − 10⁻⁶.
 - **Stabilità**: filtri one-pole e diffusore con |H| ≤ 1, saturazione con pendenza ≤ 1, matrice di
   cross-feed `fb [[1−k, k], [k, 1−k]]` di norma spettrale `fb`: con `fb < 1` l'anello è una contrazione.
-  Il parametro è limitato a 0,98.
+  Il parametro è limitato a 0,98; con un feedback EQ che amplifica, a 0,98 diviso il guadagno massimo del percorso.
+- **Stabilità durante un cambio** (`LoopGain`, v0.6). Mentre il feedback EQ sfuma da A a B il percorso è `(1 − x) A + x B` e amplifica al più
+  `(1 − x) P_A + x P_B`. Con i guadagni `g_A ≤ 0,98/P_A` e `g_B ≤ 0,98/P_B` che i due stati ammettono, la dissolvenza **armonica**
+  `1/g = (1 − x)/g_A + x/g_B` dà `g ((1 − x) P_A + x P_B) ≤ 0,98` a ogni campione, per qualunque durata e con una modulazione che non si ferma mai. Mentre
+  un taglio si sposta vale il massimo dell'EQ da solo, raggiunto allo stesso modo prima che il taglio arrivi. A riposo il guadagno è
+  `min(feedback, 0,98/P)`, bit per bit. L'ingresso e l'uscita dal *Freeze* sono una media pesata fra due percorsi che non amplificano. Fino alla v0.5 guadagno
+  ed EQ seguivano ognuno la propria curva e il loro prodotto poteva superare 1. Test: EQ acceso di colpo, banda mossa da un'onda quadra e da una
+  sinusoide (±24 dB, fino a 6 Hz), tagli e *Freeze* alternati ogni 100 ms, feedback 0,98, anelli di 10 e 150 ms. Il minore di due curve avrebbe uno
+  spigolo dove si incrociano (−65 dB): questa forma non ne ha (test: sotto −96 dB).
 
 ### 3.2 Leggi di cambio del tempo
 
@@ -68,7 +76,7 @@ alternano, un pezzo ciascuna: una registra, una suona, una finisce la dissolvenz
 registrato con un'introduzione di F = min(L/4, 30 ms) campioni, che è ciò che il pezzo uscente suona
 mentre entra il successivo, con guadagni sin/cos: ogni campione d'ingresso è riprodotto con energia
 sin² + cos² = 1 (nella v0.6 l'angolo segue `softStep`: finestre senza spigoli). Norma dell'operatore ≤ √2, usata dall'analisi di stabilità del grafo. Una lunghezza nuova
-vale dal pezzo successivo: cambiare tempo non produce mai click.
+vale dal pezzo successivo: cambiare tempo non produce mai click. Quando *Reverse* si accende parte un pezzo lungo quanto il tempo di quel momento.
 
 La struttura a memorie separate è una scelta (US 9,899,013 rivendica segmenti avanti e indietro
 sovrapposti nello stesso buffer; vedi [RESEARCH.md](RESEARCH.md), addendum v0.4).
@@ -97,7 +105,8 @@ guadagno `fb^K < 1`: stabile per costruzione. Ingresso: mono a sinistra, mono a 
 Asimmetria dei tempi pari/dispari, larghezza, filtri, diffusione, modulazione, freeze.
 **Compatibilità mono**: la legge di pan sfuma da potenza costante (cos/sin) a lineare
 ((1−p)/2, (1+p)/2), la cui somma L+R è uguale per ogni posizione: le ripetizioni mantengono i livelli
-relativi in mono (test). Nessuna inversione di polarità.
+relativi in mono (test). Nessuna inversione di polarità. Il limite del feedback durante i cambi è quello del delay (§3). Le testine restano dove sono
+finché il tempo chiesto dista mezzo campione, poi passano con una dissolvenza: un tempo che si muove piano non produce gradini (v0.6).
 
 ## 5. Chorus
 

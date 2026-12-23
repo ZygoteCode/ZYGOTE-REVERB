@@ -183,6 +183,7 @@ void ZusteEngine::beginReset() noexcept
             sendCourse[i][j].snap (0.0);
         }
     sendsSettled = false;
+    played = true; // (the nodes come back as soon as they are clean)
 }
 
 void ZusteEngine::reset() noexcept
@@ -194,6 +195,7 @@ void ZusteEngine::reset() noexcept
         nodeSwitch[n].snap (nodeGain[n]);
     }
     resetControls();
+    played = false;
 }
 
 void ZusteEngine::resetControls() noexcept
@@ -246,10 +248,15 @@ void configureLateNetwork (LateNetwork& fdn, const LateSettings& s, double fs) n
     fdn.setDecay (s.decay);
 }
 
-void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
+void ZusteEngine::applyLate (const LateSettings& s, bool force, bool looking) noexcept
 {
     const auto& c = current.late;
-    if (fdn.use (s.structure.ring)) // another sound engine, another network: it gets every setting
+    if (lateWaiting && ! looking && s.structure.ring == c.structure.ring)
+        return; // process() looks for the network at its own times and applies the newest settings then
+    // Another sound engine, another network: it gets every setting. So does the one that stays when a switch that had
+    // to wait is taken back: what arrived meanwhile has reached neither.
+    const bool missed = lateWaiting;
+    if (fdn.use (s.structure.ring) || missed)
         force = true;
     lateWaiting = fdn.waiting(); // the network wanted is still being cleared: process() comes back here
     if (lateWaiting)
@@ -266,6 +273,11 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
         fdn.setModulation (s.modDepthMs * 1.0e-3 * fs, s.modRateHz);
     if (force || s.motion != c.motion || s.modRateHz != c.modRateHz)
         fdn.setMotion (s.motion, s.modRateHz);
+    if (fdn.usesRing()) // before the decay, so that one design holds them all
+    {
+        fdn.setShimmer (s.shimmer);
+        fdn.setFreezeMode (s.freezeMode);
+    }
     if (structure || layout || s.decay != c.decay || (s.modDepthMs > 0.0) != (c.modDepthMs > 0.0))
         fdn.setDecay (withAdaptive (s.decay));
     fdn.setShimmer (s.shimmer);
@@ -273,6 +285,7 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
     fdn.setMatrixType (s.matrix);
     fdn.setFreeze (s.freeze);
     fdn.setFreezeModulation (current.smart.freezeModulation);
+    fdn.settle();
     if (force || s.diffusion != c.diffusion || s.diffusionStages != c.diffusionStages || s.diffusionSizeMs != c.diffusionSizeMs
         || s.diffusionDecays != c.diffusionDecays || (s.diffusionDecays && s.decay.t60Mid != c.decay.t60Mid))
         for (int ch = 0; ch < 2; ++ch)
@@ -484,6 +497,15 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     if (routingChanged || previousBounds != telemetry.nodeGainBounds)
         telemetry.stability = analyseStability (s.routing, telemetry.nodeGainBounds);
     lateDesigning = fdn.isDesigning();
+    if (! played) // nothing has sounded since the reset: nothing to fade from
+    {
+        for (int n = 0; n < kNumNodes; ++n)
+        {
+            nodeGain[n] = nodeGainTarget[n];
+            nodeSwitch[n].snap (nodeGain[n]);
+        }
+        resetControls();
+    }
 }
 
 void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, double* l, double* r) noexcept
@@ -733,6 +755,7 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
     guardMinGain = 1.0;
     const bool protectOn = current.outputProtection;
     float* const io[2] = { left, right };
+    played = true;
 
     Chunk& c = chunk;
     const int adaptiveStep = std::max (kChunk, (int) (0.005 * fs));
@@ -746,12 +769,28 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
                 adaptiveDue = adaptiveStep;
             n = std::min (n, adaptiveDue); // a step falls between two chunks
         }
-        cleanNodes (n);
-        if (lateWaiting && fdn.ready())
+        if (lateWaiting || convNode.waitsForNetwork())
         {
-            applyLate (current.late, true);
-            lateDesigning = true; // (its gain bound: at the end of the block)
+            // Another late network takes over as soon as it is clean: looked at every 64 samples from the change on,
+            // wherever the blocks of the host begin.
+            if (networkDue <= 0)
+            {
+                networkDue = kChunk;
+                if (lateWaiting && fdn.ready())
+                {
+                    applyLate (current.late, true, true);
+                    lateDesigning = true; // (its gain bound: at the end of the block)
+                }
+                convNode.takeNetwork();
+            }
+            n = std::min (n, networkDue);
+            networkDue -= n;
         }
+        else
+        {
+            networkDue = 0;
+        }
+        cleanNodes (n);
 
         // 1. Input: gain, input EQ (shapes what enters the graph, the dry path stays untouched),
         //    intelligent controls on the feed (de-esser, transient guard of the reverb nodes) and

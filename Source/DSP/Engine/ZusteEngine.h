@@ -253,7 +253,7 @@ private:
         const bool was = isDucked (duckTargetBefore, j), is = isDucked (duckTarget, j);
         return was && is ? c.duck[i] : 1.0 + (is ? c.duckMove[i] : was ? 1.0 - c.duckMove[i] : 0.0) * (c.duck[i] - 1.0);
     }
-    void applyLate (const LateSettings& s, bool force) noexcept;
+    void applyLate (const LateSettings& s, bool force, bool looking = false) noexcept;
     void updateGainBounds() noexcept;
     void resetNode (int node, bool clearMemory = true) noexcept;
     void resetControls() noexcept;
@@ -271,6 +271,8 @@ private:
     EarlyReflections early;
     LateNetwork fdn;
     bool lateWaiting = false; // the other late network is wanted but still busy: it gets the settings when it is ready
+    int networkDue = 0;       // samples until the next look at a network that is waited for
+    bool played = false;      // something was processed since the last reset
     AllpassDiffuser lateDiffuser[2], diffusionNode[2];
     DelayEngine delay;
     PingPongEngine pingPong;

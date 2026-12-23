@@ -2,6 +2,7 @@
 
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Core/Smoothing.h"
+#include "DSP/Delay/FeedbackEq.h"
 #include "DSP/Eq/ParametricEq.h"
 #include "DSP/Filters/Svf.h"
 #include "DSP/Modulation/Lfo.h"
@@ -79,6 +80,7 @@ private:
     };
     static constexpr int kSettledAge = 1 << 30;
     double readStage (const Stage& s, double position) const noexcept;
+    void arrange() noexcept;
 
     double fs = 48000.0;
     PingPongSettings settings;
@@ -89,8 +91,10 @@ private:
     double ringFade = 1.0, ringStep = 0.0;
     bool running = false;
     SoftSwitch freezeMix;
-    SoftSmoother feedbackGain, modDepth;
+    SoftSmoother modDepth;
     std::array<ParametricEq, 2> fbEq; // stage pairs (0,1) and (2,3)
+    LoopGain loopGain;
+    bool rearrange = false; // a crossfade has just ended
     ParametricEqSettings cachedEq;
     double cachedLowCut = -1.0, cachedHighCut = -1.0, loopPeak = 1.0, fbLimit = 0.98;
 };

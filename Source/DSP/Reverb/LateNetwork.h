@@ -23,9 +23,9 @@ public:
     template <typename F>
     void forEachBuffer (F&& f) noexcept
     {
-        if (ringOn || idleDirty || fade < 1.0)
+        if (ringOn || idleDirty || fadeLeft > 0)
             ring.forEachBuffer (f);
-        if (! ringOn || idleDirty || fade < 1.0)
+        if (! ringOn || idleDirty || fadeLeft > 0)
             matrix.forEachBuffer (f);
     }
 
@@ -34,7 +34,7 @@ public:
         leave the settings alone until then. */
     bool use (bool ringNetwork) noexcept;
     [[nodiscard]] bool waiting() const noexcept { return wantRing != ringOn; }
-    [[nodiscard]] bool ready() const noexcept { return fade >= 1.0 && ! idleDirty; }
+    [[nodiscard]] bool ready() const noexcept { return fadeLeft == 0 && ! idleDirty; }
     [[nodiscard]] bool usesRing() const noexcept { return ringOn; }
 
     void setStructure (const FdnStructure& s) noexcept { now ([&] (auto& n) { n.setStructure (s); }); }
@@ -48,6 +48,12 @@ public:
     void setFreezeMode (FreezeMode m) noexcept { now ([&] (auto& n) { n.setFreezeMode (m); }); }
     void setFreezeModulation (bool hold) noexcept { now ([&] (auto& n) { n.setFreezeModulation (hold); }); }
     void setShimmer (const ShimmerSettings& s) noexcept { now ([&] (auto& n) { n.setShimmer (s); }); }
+    /** After a row of settings (the ring builds a configuration at rest only once). */
+    void settle() noexcept
+    {
+        if (ringOn)
+            ring.settle();
+    }
 
     void process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept;
     void process (double inL, double inR, double& outL, double& outR) noexcept { process (&inL, &inR, &outL, &outR, 1); }
@@ -76,7 +82,7 @@ private:
     bool ringOn = true, wantRing = true, running = false;
     bool idleDirty = false;     // the network that is not in use still holds its last sound
     std::size_t idleCleared = 0;
-    double fade = 1.0, fadeStep = 1.0;
+    int fadeLeft = 0, fadeLength = 1; // samples of the crossfade to the other network
 };
 
 } // namespace zygote::reverb

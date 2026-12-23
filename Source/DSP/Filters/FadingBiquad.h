@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Core/Smoothing.h"
 #include "DSP/Filters/Biquad.h"
 
 #include <vector>
@@ -9,7 +10,7 @@ namespace zygote::reverb
 /** A biquad that can be retuned or switched off while it runs: the old and the new filter crossfade
     over 30 ms along softStep() ("off" is a plain wire, which costs nothing once reached). A filter far from the old
     tuning warms up on the last ~10 ms of input before it fades in (v0.5). A change during a
-    crossfade waits for its end, so a control that keeps moving is followed in 30 ms steps. Moving
+    crossfade waits for its end, and a control that keeps moving is followed in straight lines (FadeCourse). Moving
     the coefficients instead would not do: for a cut at a low frequency nearly the whole change of
     the response sits in the last thousandth of the way. Before the first sample after reset() new
     settings apply at once. */
@@ -18,7 +19,7 @@ class FadingBiquad
 public:
     void prepare (double sampleRate)
     {
-        increment = 1.0 / (0.030 * sampleRate);
+        course.prepare (sampleRate);
         int size = 1;
         while (size < (int) (0.010 * sampleRate))
             size *= 2;
@@ -31,19 +32,23 @@ public:
         now = next;
         filter.setCoefficients (now.coefficients);
         filter.reset();
-        fade = 1.0;
+        left = 0;
         running = false;
+        course.reset();
     }
 
     void set (const BiquadCoefficients& c, bool on = true) noexcept
     {
-        next = { c, on };
+        const Setting wanted { c, on };
+        if (running && ! (wanted == next))
+            course.changed();
+        next = wanted;
         if (! running)
         {
             now = next;
             filter.setCoefficients (c);
         }
-        else if (fade >= 1.0)
+        else if (left == 0)
         {
             start();
         }
@@ -53,14 +58,14 @@ public:
     {
         running = true;
         remember (x);
-        if (fade >= 1.0)
+        course.pass (1);
+        if (left == 0)
             return now.on ? filter.process (x) : x;
-        fade = std::min (1.0, fade + increment);
+        --left;
         const double a = before.on ? old.process (x) : x, b = now.on ? filter.process (x) : x;
-        if (fade >= 1.0)
-            start(); // towards the newest settings, if they changed meanwhile
-        else
-            return a + softStep (fade) * (b - a);
+        if (left > 0)
+            return a + course.weight (left) * (b - a);
+        start(); // towards the newest settings, if they changed meanwhile
         return b;
     }
 
@@ -69,8 +74,9 @@ public:
         running = true;
         for (int i = 0; i < n; ++i)
         {
-            if (fade >= 1.0 && ! now.on)
+            if (left == 0 && ! now.on)
             {
+                course.pass (n - i);
                 for (int j = i; j < n; ++j)
                     remember (x[j]); // a plain wire, but a later filter can warm up on it
                 return;
@@ -115,7 +121,7 @@ private:
             for (int k = 0; k < size; ++k)
                 (void) filter.process (history[(std::size_t) ((historyPos + k) & (size - 1))]);
         }
-        fade = 0.0;
+        left = course.start();
     }
 
     void remember (double x) noexcept
@@ -128,7 +134,8 @@ private:
 
     Biquad filter, old;
     Setting now, before, next;
-    double fade = 1.0, increment = 0.001;
+    int left = 0; // samples of the crossfade from `before` that remain
+    FadeCourse course;
     bool running = false;
     std::vector<double> history; // power-of-two ring
     int historyPos = 0;

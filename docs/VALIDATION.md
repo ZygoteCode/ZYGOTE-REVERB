@@ -130,8 +130,8 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
 
 ## 5. Test automatici
 
-**Stato alla release v0.6.0:** 257 voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti, ciascuno in un host del suo
-formato. I 206 casi della libreria DSP sono eseguiti anche sotto AddressSanitizer, senza errori di memoria. Rispetto alla v0.5 si aggiungono:
+**Stato alla release v0.6.0:** 272 voci CTest superate (221 della libreria DSP): libreria, plug-in, e i binari VST3, CLAP e LV2 costruiti, ciascuno in un
+host del suo formato. Su questa versione AddressSanitizer non è stato eseguito. Rispetto alla v0.5 si aggiungono:
 
 - **anello** (`RingNetworkTests`): coda più uniforme del rumore in ogni modello, ogni ottava che svanisce regolare anche se smorzata, energia
   proporzionale al decadimento da 0,15 a 8 s, decadimento per banda, con pendenze e con decay EQ, livello contro la v0.5, limite del guadagno, canali
@@ -139,7 +139,10 @@ formato. I 206 casi della libreria DSP sono eseguiti anche sotto AddressSanitize
   casuali di tutto senza crescita d'energia né allocazioni, kernel identico al bit fra SSE2 e AVX2, passaggio fra anello e rete *Classic*;
 - **transizioni** (`SmoothChangeTests`): ogni controllo di ogni nodo che salta resta a −85 dB dal segnale (v0.5: −60), livellamenti e LFO nuovi;
 - **compatibilità**: sessioni e preset delle versioni 1–4 con il motore e i valori predefiniti del loro tempo, in entrambi gli slot di A/B;
-- **rigonfiamento**: accorciare il decadimento non alza mai la coda sopra quella lasciata a sé, tutti i motori.
+- **rigonfiamento**: accorciare il decadimento non alza mai la coda sopra quella lasciata a sé, tutti i motori;
+- **revisioni** (`Review6Tests` e due casi di `RingNetworkTests`): due revisioni indipendenti del codice prima del rilascio hanno trovato 19 difetti, tutti
+  corretti; per ognuno che si possa provare qui c'è il controllo che l'avrebbe trovato. Quelli della libreria DSP sono stati eseguiti anche sul codice di prima,
+  dove falliscono ([DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md)).
 
 **Stato alla release v0.5.0:** 235 voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti,
 ciascuno in un host del suo formato. I 185 casi della libreria DSP sono eseguiti anche sotto AddressSanitizer, senza errori di
@@ -438,6 +441,9 @@ nelle altre.
 Energia della coda proporzionale al T60 entro 0,2 dB da 0,15 a 8 s (16 linee). Contro la v0.5, fra 250 Hz e 4 kHz, sei modelli, tre dimensioni, T60 0,5 /
 1,5 / 4 s: entro ±0,8 dB, media 0 dB, tranne *Ambience* a 4 s (fino a +2,9). La v0.5 perdeva livello nei decadimenti lunghi dei modelli piccoli (Room e
 Plate a 10 s: 4 dB), e accorciandoli la coda si gonfiava. *Freeze*: entro 1 dB nei primi due secondi (v0.5: fino a −3,5 dB con code corte).
+
+**A ogni frequenza di campionamento** (22,05 – 192 kHz, Room, Hall e Plate, sola coda a banda piatta): T30 entro lo 0,5 % del richiesto, dispersione
+5,1–5,5 dB, livello entro 0,15 dB.
 
 ### 10.6 Controlli che saltano
 

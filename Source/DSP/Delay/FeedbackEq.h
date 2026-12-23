@@ -26,4 +26,134 @@ namespace zygote::reverb
     return peakDb <= 0.0 ? worst : dbToAmplitude (peakDb + std::min (0.5, peakDb));
 }
 
+/** Gain of a feedback loop while the path in it changes (v0.6). A path that never amplifies by more than P takes any
+    gain up to 0.98 / P. While the feedback EQ crossfades from A to B the path is (1 - x) A + x B, bounded by
+    (1 - x) P_A + x P_B. With the gains g_A <= 0.98 / P_A and g_B <= 0.98 / P_B,
+
+        1 / g = (1 - x) / g_A + x / g_B      gives      g ((1 - x) P_A + x P_B) <= 0.98
+
+    at every sample, however long the crossfade is and however often the EQ changes. While a cut glides the path may
+    reach the peak of the EQ alone: the gain goes to what that allows in the same way, ahead of the cut, and comes back
+    once the cut has arrived. At rest the gain is min (feedback, 0.98 / P) to the last bit.
+
+    (When the feedback and the EQ moved on courses of their own, their product passed 1 for a moment: settings that
+    kept changing let the loop grow without end. A gain that is the smaller of two curves has a corner where they
+    cross: a click.) */
+class LoopGain
+{
+public:
+    static constexpr double kMost = 0.98;
+    /** Largest gain for a path with this peak. */
+    [[nodiscard]] static double limit (double peak) noexcept { return std::min (kMost, kMost / std::max (peak, 1.0e-6)); }
+
+    void prepare (double sampleRate) noexcept
+    {
+        for (State* s : { &before, &now })
+            for (SoftSmoother* g : { &s->rest, &s->open })
+                g->setTimeConstant (0.020, sampleRate);
+        cutting.setTimeConstant (0.005, sampleRate); // (the cuts take twice as long: OnePoleTpt)
+        cutTime = (int) std::ceil (0.080 * sampleRate);
+    }
+    /** What the feedback control asks for. */
+    void setFeedback (double f) noexcept
+    {
+        feedback = f;
+        before.aim (f);
+        now.aim (f);
+    }
+    /** The newest settings of the path.
+        @param restPeak  its largest gain
+        @param openPeak  that of the EQ alone, wherever the cuts are */
+    void setPath (double restPeak, double openPeak, bool eqChanges, bool cutsMove) noexcept
+    {
+        newestRest = limit (restPeak);
+        newestOpen = limit (openPeak);
+        waiting = waiting || eqChanges;
+        if (cutsMove)
+        {
+            cutsLeft = cutTime;
+            arrived = false;
+        }
+    }
+    /** Straight to the settings (nothing has been heard yet). @param changesTaken  of the EQ, as below */
+    void arrive (unsigned changesTaken) noexcept
+    {
+        now.restLimit = newestRest;
+        now.openLimit = newestOpen;
+        now.aim (feedback);
+        now.rest.snapToTarget();
+        now.open.snapToTarget();
+        seen = changesTaken;
+        waiting = false;
+        arrived = true;
+        cutsLeft = 0;
+        cutting.snap (0.0);
+    }
+    /** Once per sample, after the EQ. @param changesTaken, share  ParametricEq::changesTaken(), ParametricEq::share() */
+    [[nodiscard]] double next (unsigned changesTaken, double share) noexcept
+    {
+        if (changesTaken != seen)
+        {
+            // The EQ has begun to crossfade to the newest settings: they start with the gain that plays, or what they allow.
+            seen = changesTaken;
+            waiting = false;
+            before = now;
+            now.openLimit = newestOpen;
+            now.restLimit = arrived ? newestRest : newestOpen; // (the peak at rest is that of the cuts at their new places)
+            now.rest.snap (std::min (before.rest.value(), now.restLimit));
+            now.open.snap (std::min (before.open.value(), now.openLimit));
+            now.aim (feedback);
+        }
+        cutting.setTarget (cutsLeft > 0 ? 1.0 : 0.0);
+        if (cutsLeft > 0)
+            --cutsLeft;
+        const double cut = cutting.next();
+        if (! arrived && cut == 1.0) // nothing of the gains at rest is heard now: they change to those of the new cuts
+        {
+            arrived = true;
+            before.settle (before.openLimit, feedback);
+            now.settle (waiting ? now.openLimit : newestRest, feedback);
+        }
+        const double b = now.next (cut);
+        return share >= 1.0 ? b : mix (before.next (cut), b, share);
+    }
+
+private:
+    /** Harmonic crossfade. */
+    [[nodiscard]] static double mix (double a, double b, double x) noexcept
+    {
+        if (x <= 0.0 || x >= 1.0)
+            return x <= 0.0 ? a : b;
+        return a * b > 0.0 ? a * b / ((1.0 - x) * b + x * a) : 0.0;
+    }
+    struct State // of the EQ: what it allows with the cuts at rest, and wherever they are
+    {
+        double restLimit = kMost, openLimit = kMost;
+        SoftSmoother rest, open;
+
+        void aim (double f) noexcept
+        {
+            rest.setTarget (std::min (f, restLimit));
+            open.setTarget (std::min (f, openLimit));
+        }
+        void settle (double limitAtRest, double f) noexcept
+        {
+            restLimit = limitAtRest;
+            rest.snap (std::min (f, restLimit));
+        }
+        [[nodiscard]] double next (double cut) noexcept
+        {
+            const double a = rest.next(), b = open.next();
+            return mix (a, b, cut);
+        }
+    };
+
+    State before, now;
+    SoftSmoother cutting; // 0: the cuts are at rest, 1: they may be anywhere
+    double feedback = 0.0, newestRest = kMost, newestOpen = kMost;
+    unsigned seen = 0;
+    int cutsLeft = 0, cutTime = 3840;
+    bool waiting = false, arrived = true;
+};
+
 } // namespace zygote::reverb

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Core/Smoothing.h"
 #include "DSP/Core/VectorKernels.h"
 #include "DSP/Eq/EqBand.h"
 
@@ -142,7 +143,8 @@ private:
     std::array<double, kMaxBells> gainsTarget {};
     std::array<Chain, 2> chains;
     int now = 0;                      // the running one
-    int fadeLeft = 0, fadeLength = 1; // samples of the crossfade to the other one
+    int fadeLeft = 0; // samples of the crossfade to the other one that remain
+    FadeCourse course;
     bool pending = false, running = false;
     double cachedMaxGain = 1.0;
 };

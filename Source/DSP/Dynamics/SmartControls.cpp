@@ -75,6 +75,7 @@ void SmartProcessor::reset() noexcept
         for (auto& c : { &b->from[0], &b->from[1], &b->to[0], &b->to[1] })
             *c = {};
         b->heardDb = b->appliedDb = b->softGr = 0.0;
+        b->wasSmooth = settings.smoothCuts;
         b->wetWeight.snap ((b == &damp && settings.dampInLoop) ? 0.0 : 1.0);
     }
     activity = {};
@@ -269,10 +270,28 @@ void SmartProcessor::processWet (double& l, double& r) noexcept
                 b.coeffsBefore = b.cutCoeffs;
                 b.freqNow = job.freq;
                 b.qNow = job.q;
+                const double ratio = b.freqNow / b.freqBefore;
                 for (int ch = 0; ch < 2; ++ch)
+                {
                     b.cutBefore[ch] = b.cut[ch];
+                    if (ratio < 0.5 || ratio > 2.0) // there the state of the old cut means something else
+                        b.cut[ch].reset();
+                }
                 b.moveLeft = moveLength;
                 moved = true;
+            }
+        }
+        if (settings.smoothCuts != b.wasSmooth)
+        {
+            // Another sound engine: the cut goes on with the reduction it has, in the form the new one works with.
+            b.wasSmooth = settings.smoothCuts;
+            if (b.freqNow > 0.0)
+            {
+                b.softGr = b.gr;
+                b.appliedGr = b.appliedDb = b.heardDb = b.gr;
+                b.cutCoeffs = b.from[0] = b.to[0] = svfBell (b.freqNow, b.qNow, -b.gr, fs);
+                if (b.moveLeft > 0)
+                    b.coeffsBefore = b.from[1] = b.to[1] = svfBell (b.freqBefore, b.qBefore, -b.gr, fs);
             }
         }
         if (settings.smoothCuts)

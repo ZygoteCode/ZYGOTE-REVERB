@@ -183,6 +183,14 @@ public:
 
     /** n <= kMaxBlock samples (in and out may be the same arrays). */
     void process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept;
+    /** A new response may need the other late network, which has to be clean first. The owner asks at times that do not
+        depend on the blocks of the host. */
+    [[nodiscard]] bool waitsForNetwork() const noexcept { return tailWaiting; }
+    void takeNetwork() noexcept
+    {
+        if (tailWaiting && tail.ready())
+            applyTail();
+    }
     void process (double inL, double inR, double& outL, double& outR) noexcept { process (&inL, &inR, &outL, &outR, 1); }
     static constexpr int kMaxBlock = 64;
 

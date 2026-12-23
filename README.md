@@ -82,7 +82,7 @@ From [docs/VALIDATION.md](docs/VALIDATION.md) (real engine, 48 kHz):
 | Loudest click of any single control that jumps (1488 tried; output protection aside) | −50 dB | −93 dB |
 | Latency | 0 samples | 0 samples |
 
-The engine of 0.5 is still there as *Classic 0.5*: bit-identical to v0.5.0 on its 335 factory presets and 160 random settings (one uses *Bass Mono*, corrected in every engine). 257 automated tests cover the DSP, the plug-in, and the built VST3, CLAP and LV2 binaries, each in a host of its format.
+The engine of 0.5 is still there as *Classic 0.5*: bit-identical to v0.5.0 on its 335 factory presets and 160 random settings (one uses *Bass Mono*, corrected in every engine). 272 automated tests cover the DSP, the plug-in, and the built VST3, CLAP and LV2 binaries, each in a host of its format.
 
 These numbers say how closely the tail resembles steadily decaying noise, not how much you will like it: no listening test has been made.
 

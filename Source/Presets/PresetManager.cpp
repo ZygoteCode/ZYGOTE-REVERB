@@ -307,24 +307,27 @@ float PresetManager::valueFor (juce::RangedAudioParameter& parameter, const juce
 {
     const auto pid = parameter.getParameterID();
     const auto value = params[juce::Identifier (pid)];
-    if (value.isVoid())
-    {
+    auto missing = [&] { // also for a value that cannot be read
         float earlier = 0.0f; // the engine of its version, and the defaults of v0.5 where they have changed
         return zygote::reverb::plugin::earlierDefault (pid, schemaVersion, earlier) ? parameter.convertTo0to1 (earlier) : parameter.getDefaultValue();
-    }
+    };
+    if (value.isVoid())
+        return missing();
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (&parameter); choice != nullptr && value.isString())
     {
         // Choices (algorithm, modes, shapes) are stored by name, which is robust to reordering.
         int index = choice->choices.indexOf (value.toString(), true);
         if ((schemaVersion == 2 || schemaVersion == 3) && pid == "engine" && index == 0)
             index = schemaVersion; // "Current" of v0.4 or v0.5: applied with Classic 0.4 or 0.5, so it sounds as it did
-        return index >= 0 ? parameter.convertTo0to1 ((float) index) : parameter.getDefaultValue();
+        return index >= 0 ? parameter.convertTo0to1 ((float) index) : missing();
     }
     if (value.isBool())
         return (bool) value ? 1.0f : 0.0f;
     const double plain = (double) value;
     if (! std::isfinite (plain)) // (the text "nan" is a number to JUCE)
-        return parameter.getDefaultValue();
+        return missing();
+    if (pid == "engine" && plain < 0.5) // "Current" as a number (written by hand): of the version of the file
+        return parameter.convertTo0to1 (schemaVersion >= 1 && schemaVersion <= 3 ? (float) schemaVersion : 0.0f);
     const auto range = parameter.getNormalisableRange();
     return parameter.convertTo0to1 (juce::jlimit (range.start, range.end, (float) plain));
 }

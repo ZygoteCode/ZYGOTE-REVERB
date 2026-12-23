@@ -192,6 +192,9 @@ Due errori trovati dai test con cambi casuali, e la regola che ne è uscita:
 - le prese compensavano la quota della memoria senza limite (fino a +75 dB con bande molto allungate): ora al più +2 dB, e gli shelving dei gruppi
   (§4.3), dove alzano, usano l'età minima del gruppo: nessuna presa restituisce più del dovuto.
 
+Nelle memorie un decadimento sotto 10 ms (decadimento minimo × pendenza × decay EQ) vale 10 ms: accanto a una banda più lunga uno shelving dovrebbe alzare di
+migliaia di dB, e il suo coefficiente diventa infinito (trovato da una revisione, con il suo test).
+
 Le linee tolte tengono il loro suono finché dura la dissolvenza, poi le loro memorie sono azzerate a fette, prima di essere riusate.
 
 ## 7. Freeze, Shimmer, modulazione

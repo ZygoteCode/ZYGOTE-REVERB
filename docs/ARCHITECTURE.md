@@ -152,11 +152,14 @@ usate qui, il fondo. Sono poche e comuni a tutto il motore (`Core/Smoothing.h`, 
 | `softStep` `t⁴(35 − 84t + 70t² − 20t³)`, tre derivate continue | dissolvenze fra due configurazioni complete (rete, EQ, filtri, riflessioni, tempi di delay) |
 | `SoftSmoother`, quattro passa-basso uguali in serie | livelli, mandate, soglie, frequenze che scivolano |
 | `SoftSwitch`, corsa di durata fissa lungo `softStep` | nodi e funzioni accesi e spenti; `lead()` fa salire l'ingresso prima dell'uscita |
-| `FadingTap`, vecchio e nuovo posto in dissolvenza | pre-delay (prima scivolava, piegando l'intonazione) |
+| `FadingTap`, vecchio e nuovo posto in dissolvenza; un passo fino a 2 ms scivola in 50 ms | pre-delay (prima scivolava sempre, piegando l'intonazione) |
+| `FadeCourse`, durata di una dissolvenza: 30 ms se il cambio è isolato, il tempo fra un cambio e l'altro se continuano | EQ e tagli sotto una modulazione |
+| `LoopGain`, feedback ammesso campione per campione mentre il percorso cambia | delay e ping-pong ([MODULATION.md](MODULATION.md) §3) |
 | `SignalFollower`, un passa-basso | solo segnali di controllo che seguono il suono (guadagno del ducking dei *Classic*) |
 
 Una regolazione che cambia di più non fa muovere coefficienti: si costruisce il risultato finito e si passa dall'uscita vecchia alla nuova. Un cambio
-durante una dissolvenza ne aspetta la fine. Risultato, un salto di ogni parametro con un tono ([VALIDATION.md](VALIDATION.md) §10): 1478 salti su
+durante una dissolvenza ne aspetta la fine. Tutto avviene a campioni fissi: anche la rete che subentra quando cambia *Sound Engine* è cercata ogni 64
+campioni dal cambio in poi, non a ogni blocco dell'host. Ciò che è regolato prima del primo campione vale da subito, senza dissolvenza. Risultato, un salto di ogni parametro con un tono ([VALIDATION.md](VALIDATION.md) §10): 1478 salti su
 1488 sotto −100 dB; tre degli altri sono la protezione d'uscita che lavora a +24 dB, sette stanno fra −93 e −100 dB.
 
 I motori *Classic* hanno le stesse transizioni, tranne dove cambierebbero il suono a controlli fermi (gate, tagli dinamici, reverse).

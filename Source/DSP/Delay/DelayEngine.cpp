@@ -51,12 +51,14 @@ void DelayEngine::prepare (double sampleRate)
     tunedTo = 0.0;
     aTape = onePoleCoefficient (kTapeInertiaS, fs);
     duckGain.setTimeConstant (0.020, fs);
-    for (SoftSmoother* s : { &feedbackGain, &crossGain, &monoMix, &driveAmount, &driveMix, &duckRange, &duckThreshold })
+    for (SoftSmoother* s : { &crossGain, &monoMix, &driveAmount, &driveMix, &duckRange, &duckThreshold })
         s->setTimeConstant (0.020, fs);
     for (auto& g : tapGain)
         g.setTimeConstant (0.020, fs);
     wowDepth.setTimeConstant (0.050, fs);
     flutterDepth.setTimeConstant (0.050, fs);
+    loopGain.prepare (fs);
+    running = true; // (reset() follows)
     setSettings (settings);
     reset();
 }
@@ -66,12 +68,25 @@ void DelayEngine::reset (bool clearMemory) noexcept
     for (auto& k : ch)
     {
         k.line.reset (clearMemory);
-        k.lowCut.reset();
-        k.highCut.reset();
         k.diffuser.reset();
-        k.speed = 0.0;
     }
     fbEq.reset();
+    duckDetector.reset();
+    wow.reset();
+    flutter.reset();
+    arrive();
+    running = false;
+}
+
+void DelayEngine::arrive() noexcept
+{
+    // Every setting is where it belongs: nothing glides, nothing fades.
+    for (auto& k : ch)
+    {
+        k.lowCut.reset();
+        k.highCut.reset();
+        k.speed = 0.0;
+    }
     const double tl = std::clamp (settings.timeLeftS * fs, 1.0, kMaxTimeS * fs);
     const double tr = std::clamp ((settings.mode == DelayMode::Mono ? settings.timeLeftS : settings.timeRightS) * fs, 1.0, kMaxTimeS * fs);
     ch[0].readA = ch[0].readB = ch[0].glideTarget = tl;
@@ -94,16 +109,14 @@ void DelayEngine::reset (bool clearMemory) noexcept
     xfade = 1.0;
     xmix = 0.0;
     freezeMix.snap (settings.freeze ? 1.0 : 0.0);
-    for (SoftSmoother* s : { &feedbackGain, &crossGain, &wowDepth, &flutterDepth, &monoMix, &driveAmount, &driveMix })
+    for (SoftSmoother* s : { &crossGain, &wowDepth, &flutterDepth, &monoMix, &driveAmount, &driveMix })
         s->snapToTarget();
     for (auto& g : tapGain)
         g.snapToTarget();
     duckGain.snap (1.0);
     duckRange.snap (std::max (settings.duckRangeDb, 0.0));
     duckThreshold.snap (settings.duckThresholdDb);
-    duckDetector.reset();
-    wow.reset();
-    flutter.reset();
+    loopGain.arrive (fbEq.changesTaken());
 }
 
 void DelayEngine::setSettings (const DelaySettings& s) noexcept
@@ -115,12 +128,15 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
     settings.diffusion = std::clamp (s.diffusion, 0.0, 0.8);
     if (! (s.feedbackEq == cachedEq) || s.lowCutHz != cachedLowCut || s.highCutHz != cachedHighCut)
     {
+        const bool eqChanges = ! (s.feedbackEq == cachedEq), cutsMove = s.lowCutHz != cachedLowCut || s.highCutHz != cachedHighCut;
         cachedEq = s.feedbackEq;
         cachedLowCut = s.lowCutHz;
         cachedHighCut = s.highCutHz;
         loopPeak = feedbackLoopPeak (s.feedbackEq, std::clamp (s.lowCutHz, 10.0, 2000.0), std::clamp (s.highCutHz, 500.0, 0.45 * fs), fs);
-        fbLimit = std::min (0.98, 0.98 / std::max (loopPeak, 1.0e-6));
+        fbLimit = LoopGain::limit (loopPeak);
+        loopGain.setPath (loopPeak, feedbackLoopPeak (s.feedbackEq, 1.0, 0.45 * fs, fs), eqChanges, cutsMove);
     }
+    loopGain.setFeedback (settings.feedback); // (limits it sample by sample)
     settings.feedback = std::min (settings.feedback, fbLimit);
     fbEq.setSettings (s.feedbackEq);
 
@@ -153,7 +169,6 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
     duckDetector.setTimes (std::max (s.duckAttackS, 0.0005), std::max (s.duckReleaseS, 0.005), fs);
     glideW = 2.0 / (std::max (s.glideS, 0.005) * fs); // critically damped, as long as an exponential of glideS
     glideDecay = std::exp (-glideW);
-    feedbackGain.setTarget (settings.feedback);
     crossGain.setTarget (settings.crossFeedback);
 
     const double maxRead = kMaxTimeS * fs;
@@ -165,6 +180,8 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
         k.glideTarget = targets[c];
         k.backwards.setLength (targets[c]);
         k.backwards.setSoft (s.softWindows);
+        k.pitch.setSoft (s.softWindows);
+        k.pitchBackwards.setSoft (s.softWindows);
     }
     const bool moved = std::abs (targets[0] - ch[0].readA) > 0.5 || std::abs (targets[1] - ch[1].readA) > 0.5;
     if (moved && xfade >= 1.0)
@@ -178,6 +195,8 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
     }
     lastTargets[0] = targets[0];
     lastTargets[1] = targets[1];
+    if (! running)
+        arrive(); // nothing has been played yet: nothing to glide or to fade from
 }
 
 void DelayEngine::startCrossfade (double seconds) noexcept
@@ -206,7 +225,7 @@ double DelayEngine::fractional (const DelayLine<float>& line, double d) const no
 double DelayEngine::readChannel (Channel& k, double modulation) noexcept
 {
     const double maxRead = (double) k.line.getMaxDelay() - 3.0;
-    if (settings.timeChange == TimeChange::Glide)
+    if (settings.timeChange == TimeChange::Glide && xfade >= 1.0) // (a crossfade that has begun runs to its end)
     {
         if (k.readA != k.glideTarget || k.speed != 0.0)
         {
@@ -247,13 +266,14 @@ double DelayEngine::readOffset (const Channel& k, double offset) const noexcept
 {
     const double maxRead = (double) k.line.getMaxDelay() - 3.0;
     const double a = fractional (k.line, std::clamp (k.readA + offset, 1.0, maxRead));
-    if (settings.timeChange == TimeChange::Glide || xfade >= 1.0)
+    if (xfade >= 1.0)
         return a;
     return a + xmix * (fractional (k.line, std::clamp (k.readB + offset, 1.0, maxRead)) - a);
 }
 
 void DelayEngine::process (double inL, double inR, double& outL, double& outR) noexcept
 {
+    running = true;
     freezeMix.setTarget (settings.freeze ? 1.0 : 0.0);
     const double frozen = freezeMix.next();
 
@@ -300,7 +320,7 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
                 continue;
             const double posA = std::clamp (settings.tapTime[t] * ch[0].readA, 1.0, maxRead);
             double v = 0.5 * (fractional (ch[0].line, posA) + fractional (ch[1].line, posA));
-            if (settings.timeChange != TimeChange::Glide && xfade < 1.0)
+            if (xfade < 1.0)
             {
                 const double posB = std::clamp (settings.tapTime[t] * ch[0].readB, 1.0, maxRead);
                 const double vb = 0.5 * (fractional (ch[0].line, posB) + fractional (ch[1].line, posB));
@@ -317,8 +337,14 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
         xfade = std::min (1.0, xfade + xfadeStep);
         xmix = softStep (xfade);
         if (xfade >= 1.0)
+        {
             for (auto& k : ch)
                 k.readA = k.readB;
+            // A time that was set during the crossfade gets its own at once, not with the next block of the host.
+            if ((settings.timeChange == TimeChange::Crossfade || settings.timeChange == TimeChange::Jump)
+                && (std::abs (ch[0].glideTarget - ch[0].readA) > 0.5 || std::abs (ch[1].glideTarget - ch[1].readA) > 0.5))
+                startCrossfade (settings.timeChange == TimeChange::Jump ? kJumpS : kCrossfadeS);
+        }
     }
 
     // Feedback path.
@@ -334,15 +360,19 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     for (int c = 0; c < 2; ++c)
     {
         const double sat = driven > 0.0 ? v[c] + driven * (saturate (v[c], drive) - v[c]) : v[c];
-        fbOut[c] = sat + frozen * (reads[c] - sat);
+        fbOut[c] = frozen < 1.0 ? sat : sat + (reads[c] - sat);
     }
-    const double fb = feedbackGain.next() * (1.0 - frozen) + kFreezeGain * frozen;
+    const double played = loopGain.next (fbEq.changesTaken(), fbEq.share());
+    const double fb = frozen < 1.0 ? played : kFreezeGain;
     const double kx = crossGain.next();
     const double inGain = 1.0 - frozen;
     const double toMono = monoMix.next(), mono = 0.5 * (inL + inR);
     const double xL = (1.0 - toMono) * inL + toMono * mono, xR = (1.0 - toMono) * inR + toMono * mono;
-    const double w[2] = { inGain * xL + fb * ((1.0 - kx) * fbOut[0] + kx * fbOut[1]),
-                          inGain * xR + fb * ((1.0 - kx) * fbOut[1] + kx * fbOut[0]) };
+    double back[2] = { fb * ((1.0 - kx) * fbOut[0] + kx * fbOut[1]), fb * ((1.0 - kx) * fbOut[1] + kx * fbOut[0]) };
+    if (frozen > 0.0 && frozen < 1.0) // from one loop to the other: a mix of two loops below 1 is one below 1
+        for (int c = 0; c < 2; ++c)
+            back[c] += frozen * (kFreezeGain * ((1.0 - kx) * reads[c] + kx * reads[1 - c]) - back[c]);
+    const double w[2] = { inGain * xL + back[0], inGain * xR + back[1] };
     ch[0].line.push (w[0]);
     ch[1].line.push (w[1]);
 
@@ -352,20 +382,23 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     reverseMix.setTarget (settings.reverse ? 1.0 : 0.0);
     const double reversed = reverseMix.next();
     const bool backwards = reversed > 0.0 || reverseMix.isMoving();
+    if (backwards && ! reversing)
+        for (auto& k : ch)
+            k.backwards.reset(); // the first chunk is as long as the delay is now
     if (backwards)
         for (int c = 0; c < 2; ++c)
         {
             auto& k = ch[(std::size_t) c];
-            double back = k.backwards.process (w[c]);
+            double turned = k.backwards.process (w[c]);
             if (shifting) // what is played backwards has not been transposed for this repeat yet
             {
                 if (! transposingBackwards)
                     k.pitchBackwards.restart();
-                double shifted = back;
+                double shifted = turned;
                 k.pitchBackwards.process (&shifted, 1, 1.0);
-                back += transposed * (shifted - back);
+                turned += transposed * (shifted - turned);
             }
-            heard[c] += reversed * (back - heard[c]);
+            heard[c] += reversed * (turned - heard[c]);
         }
     else if (reversing)
         for (auto& k : ch)

@@ -91,6 +91,7 @@ void RingNetwork::configure (double sampleRate, double maxDelaySeconds, bool wit
     {
         shifters[k].prepare (fs, 0.055 + 0.005 * (double) k);
         shifters[k].setPhase (0.618034 * (double) k);
+        shifters[k].setSoft (true);
         shifterAmount[k].setTimeConstant (kShimmerFadeS, fs);
     }
     shiftersTuned = false;
@@ -147,7 +148,8 @@ void RingNetwork::restartModulators() noexcept
     for (std::size_t i = 0; i < lfos.size(); ++i)
     {
         lfos[i].setRate (modRate * rateSpread[i]);
-        lfos[i].setSeed (r.nextUInt() | ((std::uint64_t) r.nextUInt() << 32));
+        const std::uint64_t low = r.nextUInt(), high = r.nextUInt();
+        lfos[i].setSeed (low | (high << 32));
         lfos[i].reset (r.nextUniform());
         modCurrent[i] = lfos[i].value();
         modStep[i] = 0.0;
@@ -167,7 +169,7 @@ void RingNetwork::changed() noexcept
     if (running)
         pending = true;
     else
-        stale = true; // built by setDecay(), reset() or the first block
+        stale = true; // built by setDecay(), settle(), reset() or the first block
 }
 
 void RingNetwork::setDelayLengths (const double* samples, int count) noexcept
@@ -249,7 +251,11 @@ void RingNetwork::setShimmer (const ShimmerSettings& s) noexcept
             v.setCutoff (s.cutoffHz);
         }
     changed(); // the shifted path is longer and has its own mean loss
-    if (! running)
+}
+
+void RingNetwork::settle() noexcept
+{
+    if (! running && stale)
         buildNow();
 }
 
@@ -317,7 +323,9 @@ void RingNetwork::layOut (Voice& v) const noexcept
             // not quite: sounds that arrived together would leave by one lane only.
             const auto i = (std::size_t) (f + k), j = i + 1;
             const double mean = 0.5 * (v.store[i] + v.store[j]), section = 0.5 * (v.length[i] + v.length[j]) + mean;
-            const double half = 0.5 * (v.length[j] - v.length[i] + sign() * kApart * (0.6 + 0.8 * rng.nextUniform()) * section);
+            const double apart = kApart * (0.6 + 0.8 * rng.nextUniform());
+            const double side = sign(); // (after `apart`: the seeds were chosen with this order)
+            const double half = 0.5 * (v.length[j] - v.length[i] + side * apart * section);
             const double most = std::min (longestStore, std::max (mean, 2.0 * mean - storeLo));
             v.store[i] = (int) std::lround (std::clamp (mean + half, storeLo, most)) | 1;
             v.store[j] = (int) std::lround (std::clamp (mean - half, storeLo, most)) | 1;
@@ -617,12 +625,19 @@ void RingNetwork::advance() noexcept
         pending = false;
         layOut (voices[(std::size_t) (1 - active)]);
         designCursor = 0;
+        designShare = 0.0;
         stage = Stage::Designing;
     }
     if (stage == Stage::Designing)
     {
         auto& v = voices[(std::size_t) (1 - active)];
-        const int perBlock = v.spec.hasDecayEq() ? std::max (1, (int) std::lround (kLinesPerSecond * kB / fs)) : v.lines;
+        int perBlock = v.lines;
+        if (v.spec.hasDecayEq()) // as many per second at any sample rate
+        {
+            designShare += kLinesPerSecond * kB / fs;
+            perBlock = (int) designShare;
+            designShare -= perBlock;
+        }
         for (int k = 0; k < perBlock && designCursor < v.lines; ++k)
             designLine (v, designCursor++);
         if (designCursor >= v.lines)
@@ -744,8 +759,13 @@ void RingNetwork::beginBlock() noexcept
 {
     if (stale)
         buildNow();
+    if (! running)
+        restartModulators(); // (seed and rates may have changed since the last reset)
     running = true;
     advance();
+    // A configuration built at rest may have more lines than the last reset knew of: from here on they hold sound.
+    linesUsed = std::max (linesUsed, voices[(std::size_t) active].lines);
+    cleanFrom = std::max (cleanFrom, voices[(std::size_t) active].lines);
     cleanLines();
     const bool fading = stage == Stage::Fading;
     if (fading)

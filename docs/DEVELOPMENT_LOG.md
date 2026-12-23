@@ -269,7 +269,20 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
 - **Trovato in fondo:** lo script che divideva i test in quattro parti non fissava il seme dell'ordine casuale e poteva saltarne qualcuno. Con la
   copertura piena tre casi fallivano: due regole dei test da aggiornare e un difetto vero, la legge di livello ereditata dalla v0.5, per cui accorciare un
   decadimento lungo alzava la coda di 2 dB per un attimo. Ora l'energia è proporzionale al decadimento e basta.
-- **Test:** 257 voci CTest (206 della libreria DSP, il resto del plug-in e dei binari VST3, CLAP e LV2 nei loro host), tutte superate; libreria DSP pulita
-  sotto AddressSanitizer; identità con v0.5.0 e v0.4.0; 1488 salti di un controllo a suono in corso.
+- **Due revisioni indipendenti del codice** prima del rilascio (motore; tutto il resto): 19 difetti, tutti corretti. Quelli che c'erano già nella v0.5:
+  - l'anello di delay e ping-pong poteva passare 1 mentre cambiavano il feedback EQ, i tagli o il *Freeze*: con feedback 0,98 e una banda a +24 dB, uno di
+    questi alternato ogni decimo di secondo lo portava a 10³⁸ in cinque secondi;
+  - il ping-pong saltava a gradini quando il tempo si muoveva piano;
+  - *Reverse* partiva con il pezzo lungo quanto il tempo dell'ultimo `reset()`: anche due secondi di silenzio;
+  - ciò che era regolato a riproduzione ferma sfumava dal valore di prima.
+
+  Quelli nati in questa versione, mai usciti: valori infiniti nelle memorie con decadimenti sotto 10 ms (decadimento minimo, pendenza 0,05× e decay EQ
+  insieme); linee aggiunte a riproduzione ferma mai più pulite; regolazioni perse se si torna indietro mentre l'altra rete è attesa; il cambio di rete che
+  dipendeva dal blocco dell'host; i tagli dinamici che sparivano cambiando motore; EQ e pre-delay che campionavano una modulazione a 33 Hz.
+- **Una correzione da correggere:** il primo rimedio per l'anello dei delay prendeva il minore fra feedback e limite. Test verdi, ma la scansione dei salti
+  ha mostrato lo spigolo dove le due curve si incrociano (−65 dB). La forma definitiva è una dissolvenza armonica, esatta a ogni campione
+  ([MODULATION.md](MODULATION.md) §3).
+- **Test:** 272 voci CTest (221 della libreria DSP, il resto del plug-in e dei binari VST3, CLAP e LV2 nei loro host), tutte superate; identità con v0.5.0 e
+  v0.4.0; 1488 salti di un controllo a suono in corso. Nessun controllo della memoria: decisione del titolare.
 - **Release:** v0.6.0 pubblicata come release normale con VST3, CLAP, LV2, standalone, manuale PDF e SHA256SUMS.
 - **Non fatto:** test d'ascolto, prova nelle DAW, pluginval, misure di CPU.

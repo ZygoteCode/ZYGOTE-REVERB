@@ -641,6 +641,55 @@ TEST_CASE ("Ring lines that come back bring no old sound", "[ring][smoothing]")
     CHECK (energy (y, 0.0, 1.0) < 1.0e-24);
 }
 
+TEST_CASE ("Lines that were added at rest are cleared like the others", "[ring][smoothing]")
+{
+    // 16 lines at the last reset, 32 from the first block on: the later 16 kept their sound for good.
+    Setup s;
+    s.decay = decayOf (20.0);
+    auto n = make (s);
+    s.lines = 32;
+    apply (*n, s);
+    (void) run (*n, 1.5, 1.4);
+    auto silent = [&n] {
+        Pair y { std::vector<double> (72000, 0.0), std::vector<double> (72000, 0.0) };
+        n->process (y.l.data(), y.r.data(), y.l.data(), y.r.data(), 72000);
+        return energy (y, 0.0, 1.5);
+    };
+    SECTION ("a reset")
+    {
+        n->reset();
+        CHECK (silent() == 0.0);
+    }
+    SECTION ("lines dropped and taken back")
+    {
+        s.lines = 8;
+        s.decay = decayOf (0.05);
+        apply (*n, s);
+        (void) silent(); // what the eight lines hold has died away meanwhile
+        s.lines = 32;
+        s.decay = decayOf (20.0);
+        apply (*n, s);
+        CHECK (silent() < 1.0e-20);
+    }
+}
+
+TEST_CASE ("The first run after a change of settings repeats itself after a reset", "[ring]")
+{
+    // The modulators had started with the seed and the rate of the settings before.
+    Setup s;
+    s.modulationMs = 0.8;
+    s.motion = 0.5;
+    auto n = make (s);
+    s.seed = 91;
+    s.rateHz = 3.0;
+    apply (*n, s);
+    const auto first = run (*n, 0.5, 0.2);
+    n->reset();
+    const auto second = run (*n, 0.5, 0.2);
+    CHECK (first.l == second.l);
+    CHECK (first.r == second.r);
+}
+
 TEST_CASE ("The ring gives the same samples for every division into blocks and after every reset", "[ring]")
 {
     Setup s;

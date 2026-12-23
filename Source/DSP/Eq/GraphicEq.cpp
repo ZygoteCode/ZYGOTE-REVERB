@@ -290,7 +290,7 @@ void GraphicEq::prepare (double sampleRate)
             weights[j] = (j % 2 == 0) ? 1.0 : kFineBetweenWeight;
         designers[(std::size_t) c + 3].prepare (fineCentres, fineQ, fine, fs, weights);
     }
-    fadeLength = std::max (1, (int) std::lround (kFadeS * fs));
+    course.prepare (fs, kFadeS);
     design();
     reset();
 }
@@ -300,6 +300,7 @@ void GraphicEq::reset() noexcept
     now = 0;
     fadeLeft = 0;
     pending = running = false;
+    course.reset();
     load (chains[0]);
     clearStates (chains[0]);
 }
@@ -428,7 +429,10 @@ void GraphicEq::setSettings (const GraphicEqSettings& s) noexcept
     settings = s;
     design();
     if (running)
+    {
         pending = true;
+        course.changed();
+    }
     else
         load (chains[(std::size_t) now]); // nothing heard yet
 }
@@ -447,7 +451,7 @@ void GraphicEq::startFade() noexcept
         }
     else
         clearStates (to);
-    fadeLeft = from.config >= 0 || to.config >= 0 ? fadeLength : 0;
+    fadeLeft = from.config >= 0 || to.config >= 0 ? course.start() : 0;
 }
 
 void GraphicEq::run (Chain& c, double* l, double* r, int n) noexcept
@@ -479,6 +483,7 @@ void GraphicEq::process (double* l, double* r, int numSamples) noexcept
 {
     constexpr int kChunk = 64;
     running = true;
+    course.pass (numSamples);
     for (int done = 0; done < numSamples;)
     {
         if (fadeLeft == 0)
@@ -505,7 +510,7 @@ void GraphicEq::process (double* l, double* r, int numSamples) noexcept
             run (chains[(std::size_t) (1 - now)], x, y, n);
             for (int i = 0; i < n; ++i)
             {
-                const double g = softStep (1.0 - (double) --fadeLeft / fadeLength);
+                const double g = course.weight (--fadeLeft);
                 x[i] = a[i] + g * (x[i] - a[i]);
                 y[i] = b[i] + g * (y[i] - b[i]);
             }

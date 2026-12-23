@@ -52,6 +52,8 @@ public:
         age = 0;
     }
 
+    /** v0.6: begins without corners after restart(). */
+    void setSoft (bool s) noexcept { soft = s; }
     void setPhase (double p) noexcept { startPhase = now.phase = p - std::floor (p); }
 
     /** A new ratio while the voice sounds crossfades from the old heads to the new ones (30 ms, v0.5):
@@ -178,7 +180,8 @@ private:
         double in = lowpass.process (x);
         if (age < kSettled)
         {
-            in *= softStep (std::min (1.0, ++age / (0.005 * fs))); // begins softly after restart()
+            const double t = std::min (1.0, ++age / (0.005 * fs)); // begins softly after restart()
+            in *= soft ? softStep (t) : smoothStep (t);
             if (age > (int) grain + 8)
                 age = kSettled;
         }
@@ -196,7 +199,7 @@ private:
     Heads now, before, next;           // the heads in use, during a crossfade the previous ones; the newest asked for
     double fade = 1.0, fadeStep = 0.0; // 0 .. 1 from `before` to `now`
     double startPhase = 0.0;
-    bool started = false;
+    bool started = false, soft = false;
     static constexpr int kSettled = 1 << 30;
     int age = kSettled; // samples written since restart()
 };

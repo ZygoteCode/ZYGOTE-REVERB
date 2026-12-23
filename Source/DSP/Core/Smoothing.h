@@ -33,50 +33,6 @@ private:
     double a = 0.0, current = 0.0;
 };
 
-/** Place of a tap in a delay line that can be moved while it plays (v0.6): the old and the new place crossfade
-    along softStep() instead of the tap gliding from one to the other, which would bend the pitch of what it
-    reads. A place that is set during a crossfade waits for its end. */
-class FadingTap
-{
-public:
-    void prepare (double sampleRate, double seconds = 0.030) noexcept { length = std::max (1, (int) std::lround (seconds * sampleRate)); }
-    void setTarget (double samples) noexcept { wanted = samples; }
-    void snapToTarget() noexcept
-    {
-        from = to = wanted;
-        left = 0;
-    }
-    /** Once per sample: reads are read (from()), and with share() > 0 a mix with read (to()). */
-    void next() noexcept
-    {
-        if (left == 0)
-        {
-            if (wanted == from)
-                return;
-            to = wanted;
-            left = length;
-        }
-        if (--left == 0)
-        {
-            from = to;
-            share = 0.0;
-            return;
-        }
-        share = softStep (1.0 - (double) left / length);
-    }
-    template <typename Read> // double read (double delay)
-    [[nodiscard]] double operator() (Read&& read) const noexcept
-    {
-        const double a = read (from);
-        return left == 0 ? a : a + share * (read (to) - a);
-    }
-    [[nodiscard]] bool isMoving() const noexcept { return left > 0 || wanted != from; }
-
-private:
-    double from = 0.0, to = 0.0, wanted = 0.0, share = 0.0;
-    int left = 0, length = 1440;
-};
-
 /** Parameter smoother (v0.6): four equal one-pole sections in series with a mean delay of tau in all. The step
     response has two continuous derivatives and a third that is bounded, so a gain moved this way adds no audible
     spectrum to what it scales: a single one-pole starts at full speed, and that corner is a click (it takes 56 dB
@@ -105,7 +61,8 @@ public:
         double u = target;
         for (double& s : x)
             u = s = u + a * (s - u);
-        if (std::abs (x[0] - target) < 1.0e-11 && std::abs (x[1] - target) < 1.0e-11 && std::abs (x[2] - target) < 1.0e-11 && std::abs (x[3] - target) < 1.0e-11)
+        const double close = 1.0e-11 * std::max (1.0, std::abs (target)); // (a section stops half a rounding step short)
+        if (std::abs (x[0] - target) < close && std::abs (x[1] - target) < close && std::abs (x[2] - target) < close && std::abs (x[3] - target) < close)
             snap (target);
         return x[3];
     }
@@ -149,6 +106,109 @@ public:
 
 private:
     double step = 0.001, wanted = 0.0, goal = 0.0, progress = 0.0, level = 0.0;
+};
+
+/** Course of a crossfade between two finished states (v0.6). A change that stands alone takes 30 ms along
+    softStep(). While changes keep coming (a knob that is turned, a modulation), each takes the time since the one
+    before it, in a straight line: the sound follows the control without the ripple of a row of soft steps. */
+class FadeCourse
+{
+public:
+    void prepare (double sampleRate, double seconds = 0.030) noexcept
+    {
+        alone = std::max (1, (int) std::lround (seconds * sampleRate));
+        least = std::max (1, (int) std::lround (0.005 * sampleRate));
+        most = std::max (1, (int) std::lround (0.080 * sampleRate));
+        length = alone;
+        reset();
+    }
+    void reset() noexcept { since = interval = kLong; }
+    /** Another state is asked for. */
+    void changed() noexcept
+    {
+        if (since > 0) // (several settings at the same moment are one change)
+            interval = since;
+        since = 0;
+    }
+    void pass (int samples) noexcept { since = std::min (since + samples, kLong); }
+    /** Length in samples of the crossfade that starts now. */
+    int start() noexcept
+    {
+        straight = interval <= most;
+        length = straight ? std::max (interval, least) : alone;
+        return length;
+    }
+    /** Weight of the new state with `left` samples to go. */
+    [[nodiscard]] double weight (int left) const noexcept
+    {
+        const double t = 1.0 - (double) left / length;
+        return straight ? t : softStep (t);
+    }
+
+private:
+    static constexpr int kLong = 1 << 28;
+    int alone = 1440, least = 240, most = 3840, length = 1440, since = kLong, interval = kLong;
+    bool straight = false;
+};
+
+/** Place of a tap in a delay line that can be moved while it plays (v0.6). A jump crossfades from the old to the
+    new place along softStep() instead of gliding, which would bend the pitch of what the tap reads. Steps of up
+    to 2 ms glide: that is how a modulation or a slow hand moves it, and a row of crossfades would be a comb filter.
+    A place that is set during a crossfade waits for its end. */
+class FadingTap
+{
+public:
+    void prepare (double sampleRate, double seconds = 0.030) noexcept
+    {
+        length = std::max (1, (int) std::lround (seconds * sampleRate));
+        near = 0.002 * sampleRate;
+        place.setTimeConstant (0.050, sampleRate);
+    }
+    void setTarget (double samples) noexcept { wanted = samples; }
+    void snapToTarget() noexcept
+    {
+        place.snap (wanted);
+        to = wanted;
+        left = 0;
+        share = 0.0;
+    }
+    /** Once per sample, before the reads. */
+    void next() noexcept
+    {
+        (void) place.next();
+        if (left == 0)
+        {
+            const double step = std::abs (wanted - place.getTarget());
+            if (step == 0.0)
+                return;
+            if (step <= near)
+            {
+                place.setTarget (wanted);
+                return;
+            }
+            to = wanted;
+            left = length;
+        }
+        if (--left == 0)
+        {
+            place.snap (to);
+            share = 0.0;
+            return;
+        }
+        share = softStep (1.0 - (double) left / length);
+    }
+    template <typename Read> // double read (double delay)
+    [[nodiscard]] double operator() (Read&& read) const noexcept
+    {
+        const double a = read (place.value());
+        return left == 0 ? a : a + share * (read (to) - a);
+    }
+    [[nodiscard]] bool isMoving() const noexcept { return left > 0 || place.isSmoothing() || wanted != place.getTarget(); }
+
+private:
+    SoftSmoother place;
+    double to = 0.0, wanted = 0.0, share = 0.0, near = 96.0;
+    int left = 0, length = 1440;
 };
 
 /** Critically damped second-order smoother (v0.5): x'' = w^2 (target - x) - 2 w x', w = 1 / tau. It

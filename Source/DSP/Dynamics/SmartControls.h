@@ -94,6 +94,7 @@ private:
         SvfCoefficients detectorCoeffs, cutCoeffs, coeffsBefore;
         SvfCoefficients from[2], to[2]; // smoothCuts: the cut (and the one it takes over from) at both ends of the control period
         double softGr = 0.0;                    // smoothCuts: gr without corners
+        bool wasSmooth = false;                 // form of the coefficients above
         double heardDb = 0.0, appliedDb = 0.0; // smoothCuts: larger cut of the two ends, cut at the later one
         double bandPower = 0.0, totalPower = 0.0, gr = 0.0, appliedGr = -1.0;
         double referenceDb = -8.5, minimumShare = 0.0, aAttack = 0.0, aRelease = 0.0, aPower = 0.0;

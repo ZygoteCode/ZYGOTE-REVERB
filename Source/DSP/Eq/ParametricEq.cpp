@@ -133,7 +133,7 @@ void ParametricEq::prepare (double sampleRate) noexcept
 {
     fs = sampleRate;
     maxGainStale = true;
-    fadeLength = std::max (1, (int) std::lround (kFadeS * fs));
+    course.prepare (fs, kFadeS);
     reset();
 }
 
@@ -143,6 +143,7 @@ void ParametricEq::reset() noexcept
     now = 0;
     fadeLeft = 0;
     pending = running = false;
+    course.reset();
     load (chains[0]);
     clearStates (chains[0]);
 }
@@ -196,7 +197,10 @@ void ParametricEq::setSettings (const ParametricEqSettings& s) noexcept
     settings = s;
     maxGainStale = true;
     if (running)
+    {
         pending = true;
+        course.changed();
+    }
     else
         load (chains[(std::size_t) now]); // nothing heard yet
 }
@@ -206,6 +210,7 @@ void ParametricEq::startFade() noexcept
     const auto& from = chains[(std::size_t) now];
     auto& to = chains[(std::size_t) (1 - now)];
     pending = false;
+    ++taken;
     load (to);
     clearStates (to);
     for (std::size_t i = 0; i < (std::size_t) kParametricBands; ++i)
@@ -223,7 +228,7 @@ void ParametricEq::startFade() noexcept
                 to.cascade.ic2[st][ch] = from.cascade.ic2[st][ch];
             }
     }
-    fadeLeft = from.numRuns > 0 || to.numRuns > 0 ? fadeLength : 0; // (from a wire to a wire there is nothing to do)
+    fadeLeft = from.numRuns > 0 || to.numRuns > 0 ? course.start() : 0; // (from a wire to a wire there is nothing to do)
 }
 
 void ParametricEq::run (Chain& c, double* x, double* y, int n) noexcept
@@ -262,6 +267,7 @@ void ParametricEq::process (double* l, double* r, int numSamples) noexcept
 {
     constexpr int kChunk = 64;
     running = true;
+    course.pass (numSamples);
     for (int done = 0; done < numSamples;)
     {
         if (fadeLeft == 0)
@@ -288,7 +294,7 @@ void ParametricEq::process (double* l, double* r, int numSamples) noexcept
             run (chains[(std::size_t) (1 - now)], x, y, n);
             for (int i = 0; i < n; ++i)
             {
-                const double g = softStep (1.0 - (double) --fadeLeft / fadeLength);
+                const double g = course.weight (--fadeLeft);
                 x[i] = a[i] + g * (x[i] - a[i]);
                 y[i] = b[i] + g * (y[i] - b[i]);
             }
@@ -297,6 +303,16 @@ void ParametricEq::process (double* l, double* r, int numSamples) noexcept
         }
         done += n;
     }
+}
+
+void ParametricEq::skip() noexcept
+{
+    running = true;
+    course.pass (1);
+    if (fadeLeft == 0 && pending)
+        startFade();
+    if (fadeLeft > 0 && --fadeLeft == 0)
+        now = 1 - now;
 }
 
 StereoResponse ParametricEq::response (double freqHz) const noexcept

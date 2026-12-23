@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Core/Smoothing.h"
 #include "DSP/Eq/EqBand.h"
 
 #include <array>
@@ -114,8 +115,8 @@ private:
     the output of the old to the output of the new within 30 ms along softStep() (v0.6): both are exact at
     every moment, a change of type or stereo mode no longer passes through silence, and nothing is left
     above -120 dB of the clicks that moving coefficients make. A band that hardly moves goes on from the
-    state of its predecessor. A change during a crossfade waits for its end, so a control that keeps moving
-    is followed in steps of 30 ms, each of them smooth. */
+    state of its predecessor. A change during a crossfade waits for its end; while a control keeps moving the
+    crossfades follow it in straight lines as long as the time between two changes (FadeCourse). */
 class ParametricEq
 {
 public:
@@ -130,7 +131,23 @@ public:
         running = true;
         if (isActive())
             process (&l, &r, 1);
+        else
+            course.pass (1);
     }
+
+    /** One sample without sound: only the transitions go on, so that this EQ stays in step with one that plays. */
+    void skip() noexcept;
+    /** Forgets the sound, not the state of a transition. */
+    void clearMemory() noexcept
+    {
+        for (auto& c : chains)
+            clearStates (c);
+    }
+
+    /** Share of the newer state in the sample that was processed last (1: no crossfade). */
+    [[nodiscard]] double share() const noexcept { return fadeLeft > 0 ? course.weight (fadeLeft) : 1.0; }
+    /** Counts how often new settings were taken up: the older state of share() is then the one that played before. */
+    [[nodiscard]] unsigned changesTaken() const noexcept { return taken; }
 
     /** True while any band is on or fading (otherwise process() is a no-op). */
     [[nodiscard]] bool isActive() const noexcept { return pending || fadeLeft > 0 || chains[(std::size_t) now].numRuns > 0; }
@@ -176,7 +193,9 @@ private:
     ParametricEqSettings settings;
     std::array<Chain, 2> chains;
     int now = 0;                        // the running one
-    int fadeLeft = 0, fadeLength = 1;   // samples of the crossfade to the other one
+    int fadeLeft = 0; // samples of the crossfade to the other one that remain
+    FadeCourse course;
+    unsigned taken = 0;
     bool pending = false, running = false; // running: something was processed since the last reset
     mutable double cachedMaxGain = 1.0; // (audio thread, like everything here)
     mutable bool maxGainStale = true;

@@ -147,6 +147,25 @@ TEST_CASE ("Sessions and presets made before v0.4 load with the classic engine",
     REQUIRE (manager.applyJson (R"({"schemaVersion": 4, "name": "New", )" + body, {}).wasOk());
     REQUIRE (std::lround (getPlain (b, "engine")) == 0);
     REQUIRE (getPlain (b, "erScatter") == 100.0f);
+
+    // Values that cannot be read, or an engine written as a number: what the version of the file would have played.
+    const auto apply = [&manager] (int version, const juce::String& values) {
+        return manager.applyJson ("{\"schema\": \"zygote-reverb-preset\", \"schemaVersion\": " + juce::String (version)
+                                      + ", \"name\": \"By hand\", \"category\": \"User\", \"parameters\": {" + values + "}}", {}).wasOk();
+    };
+    for (const int version : { 1, 2, 3, 4 })
+    {
+        const int engine = version < 4 ? version : 0;
+        INFO ("schema " << version);
+        REQUIRE (apply (version, R"("engine": "An engine nobody knows", "erScatter": "nan")"));
+        CHECK (std::lround (getPlain (b, "engine")) == engine);
+        CHECK (getPlain (b, "erScatter") == (version < 4 ? 0.0f : 100.0f));
+        REQUIRE (apply (version, R"("engine": 0)"));
+        CHECK (std::lround (getPlain (b, "engine")) == engine);
+        REQUIRE (apply (version, R"("engine": 1, "erScatter": 40)")); // what can be read is taken as it is
+        CHECK (std::lround (getPlain (b, "engine")) == 1);
+        CHECK (std::abs (getPlain (b, "erScatter") - 40.0f) < 0.01f);
+    }
 }
 
 TEST_CASE ("Plug-in processes mono and stereo inputs and bypasses exactly", "[plugin]")

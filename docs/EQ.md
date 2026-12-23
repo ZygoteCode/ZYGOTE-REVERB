@@ -66,8 +66,10 @@ massimo del prodotto delle matrici.
 
 **Transizioni (v0.6)**: ogni cambio costruisce una seconda cascata finita accanto a quella che suona e passa dall'uscita vecchia alla nuova in
 30 ms lungo `softStep`: le due sono esatte in ogni istante, un cambio di tipo o di modo stereo non passa più dal silenzio, e del click di
-coefficienti in movimento non resta nulla sopra −120 dB. Una banda che si muove poco riparte dallo stato di quella che sostituisce; un controllo che
-continua a muoversi è seguito a passi di 30 ms. L'EQ grafico fa lo stesso.
+coefficienti in movimento non resta nulla sopra −120 dB. Una banda che si muove poco riparte dallo stato di quella che sostituisce. Finché i cambi
+continuano ad arrivare (una manopola che gira, una modulazione), ogni dissolvenza dura quanto il tempo passato dal cambio precedente, da 5 a 80 ms, ed è una
+retta (`FadeCourse`): il guadagno segue il controllo invece di campionarlo ogni 30 ms. Una campana modulata di ±6 dB arriva ai suoi estremi entro 0,6 dB
+fino a 5 Hz ed entro 2 dB a 16 Hz (test). L'EQ grafico fa lo stesso.
 
 **Levigatura (fino alla v0.5)**: frequenza (in log), guadagno e Q (in log) seguivano un glide di 20 ms aggiornato ogni 16
 campioni; on/off, tipo e modo stereo passano per un crossfade, così nessun cambio produce click. EQ

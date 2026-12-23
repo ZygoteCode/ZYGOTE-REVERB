@@ -108,6 +108,8 @@ void StoreDecay::setTimes (const DecaySpec& spec, double ratio) noexcept
         t60Low *= factor (45.0, 80.0, 140.0);
         t60Mid *= factor (600.0, 1000.0, 1700.0);
         t60High *= factor (6000.0, 9000.0, 13000.0);
+        for (double* t : { &t60Low, &t60Mid, &t60High }) // (2.5 ms next to 40 ms would ask a shelf for 6750 dB: an infinite coefficient)
+            *t = std::max (*t, 0.01);
     }
 }
 

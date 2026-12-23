@@ -870,7 +870,7 @@ void ConvolutionNode::setSettings (const ConvolutionSettings& s) noexcept
     preDelaySamples.setTarget (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) * fs);
     if (cutsChanged)
         setCuts();
-    if (tailChanged)
+    if (tailChanged && ! tailWaiting) // (takeNetwork() applies the newest ones)
         applyTail();
 }
 
@@ -884,7 +884,7 @@ void ConvolutionNode::applyTail() noexcept
         {
             if (! tail.use (kind == HybridTailStructure::Kind::Ring) && tail.waiting())
             {
-                tailWaiting = true; // the network it needs is still being cleared: process() comes back here
+                tailWaiting = true; // the network it needs is still being cleared: takeNetwork() comes back here
                 return;
             }
             tailKind = kind;
@@ -970,8 +970,6 @@ void ConvolutionNode::process (const double* inL, const double* inR, double* out
             applyTail(); // a hybrid IR may be waiting for it
         }
     }
-    if (tailWaiting && tail.ready())
-        applyTail();
     double u[2][kMaxBlock], y[2][kMaxBlock];
     for (int i = 0; i < n; ++i)
     {

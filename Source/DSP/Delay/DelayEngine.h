@@ -2,6 +2,7 @@
 
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Core/Smoothing.h"
+#include "DSP/Delay/FeedbackEq.h"
 #include "DSP/Delay/ReverseChunks.h"
 #include "DSP/Dynamics/EnvelopeFollower.h"
 #include "DSP/Eq/ParametricEq.h"
@@ -76,8 +77,9 @@ struct DelaySettings
     slope <= 1 through the origin, and the 2x2 feedback matrix fb [[1-k, k], [k, 1-k]] has spectral
     norm fb (k in [0, 1]); with fb < 1 the loop is a contraction. The feedback EQ may boost, so the
     effective feedback is limited to 0.98 / max|EQ HP LP| (feedbackLimit(); loopGainBound() is
-    fb * that maximum): resonant feedback, never a runaway. Freeze bypasses filters, EQ and
-    saturation, mutes the input and sets the loop gain to 1 - 1e-6. */
+    fb * that maximum): resonant feedback, never a runaway, also while the EQ, the cuts or Freeze
+    are on their way (LoopGain). Freeze bypasses filters, EQ and saturation, mutes the input and sets
+    the loop gain to 1 - 1e-6. */
 class DelayEngine
 {
 public:
@@ -125,6 +127,7 @@ private:
     ControlRateLfo wow, flutter;
     EnvelopeFollower duckDetector;
     void startCrossfade (double seconds) noexcept;
+    void arrive() noexcept;
 
     double xfade = 1.0, xfadeStep = 0.0, xmix = 0.0, glideW = 0.0, glideDecay = 0.0, aTape = 0.0; // xmix: softStep (xfade)
     double lastTargets[2] {};      // Hold: the newest times and for how long they have not moved
@@ -135,9 +138,11 @@ private:
     bool transposing = false, transposingBackwards = false;
     SignalFollower duckGain;
     SoftSmoother duckRange, duckThreshold; // dB
-    SoftSmoother feedbackGain, crossGain, wowDepth, flutterDepth, monoMix, driveAmount, driveMix;
+    SoftSmoother crossGain, wowDepth, flutterDepth, monoMix, driveAmount, driveMix;
     std::array<SoftSmoother, 4> tapGain;
     ParametricEq fbEq;
+    LoopGain loopGain;
+    bool running = false; // something was played since the last reset
     ParametricEqSettings cachedEq;
     double cachedLowCut = -1.0, cachedHighCut = -1.0, loopPeak = 1.0, fbLimit = 0.98;
 };

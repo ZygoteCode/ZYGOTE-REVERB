@@ -98,6 +98,8 @@ public:
     void setFreezeMode (FreezeMode m) noexcept;
     void setFreezeModulation (bool hold) noexcept { holdModulation = hold; }
     void setShimmer (const ShimmerSettings& s) noexcept;
+    /** After a row of settings: builds what they have changed, once, if the network is not running. */
+    void settle() noexcept;
     /** Pattern of the taps, signs and all-passes, and the course of the modulation from the next reset() on. */
     void setSeed (std::uint64_t seed) noexcept;
 
@@ -220,6 +222,7 @@ private:
     Stage stage = Stage::Idle;
     bool pending = false, stale = true, running = false;
     int designCursor = 0;
+    double designShare = 0.0; // lines due
     double fade = 1.0, fadeStep = 0.0;
     DecayFilterDesigner designer;
     alignas (32) double mixNow[kBlock] {}; // course of the running change over this block, 0 .. 1
