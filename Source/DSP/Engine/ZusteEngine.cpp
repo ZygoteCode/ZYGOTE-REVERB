@@ -11,7 +11,7 @@ namespace zygote::reverb
 namespace
 {
     constexpr double kSmoothS = 0.020;
-    constexpr double kPreDelaySmoothS = 0.050;
+    constexpr double kSwitchS = 0.030; // nodes, bass mono and the place of the ducking
     constexpr double kMaxPreDelayS = 0.500;
     constexpr double kMaxLateOffsetS = 0.250;
     constexpr double kGuardCeiling = 3.98107170553497250770; // +12 dBFS RMS
@@ -48,19 +48,23 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
     for (FadingBiquad* f : { &bassMonoHp[0], &bassMonoHp[1], &bassMonoAp })
         f->prepare (fs);
     bassMonoNow = 0.0; // (its filters belong to the old rate)
+    bassMonoMix.setTime (kSwitchS, fs);
     vintageEarly.prepare (fs, VintageConverter::Place::Output);
     vintageIn.prepare (fs, VintageConverter::Place::Input);
     vintageOut.prepare (fs, VintageConverter::Place::Output);
     geqOutput.prepare (fs);
     smart.prepare (fs);
 
-    for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel })
+    for (SoftSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel })
         s->setTimeConstant (kSmoothS, fs);
-    preEarlySamples.setTimeConstant (kPreDelaySmoothS, fs);
-    preLateSamples.setTimeConstant (kPreDelaySmoothS, fs);
-    lateOffsetSamples.setTimeConstant (kPreDelaySmoothS, fs);
-    aSend = onePoleCoefficient (kSmoothS, fs);
-    nodeStep = 1.0 / (kSmoothS * fs);
+    for (FadingTap* t : { &preEarlySamples, &preLateSamples, &lateOffsetSamples })
+        t->prepare (fs);
+    for (auto& row : sendCourse)
+        for (auto& s : row)
+            s.setTimeConstant (kSmoothS, fs);
+    for (auto& s : nodeSwitch)
+        s.setTime (kSwitchS, fs);
+    nodeStep = 1.0 / (kSwitchS * fs);
     aGuardPower = onePoleCoefficient (0.050, fs);
     aGuardAttack = onePoleCoefficient (0.005, fs);
     aGuardRelease = onePoleCoefficient (0.500, fs);
@@ -85,6 +89,7 @@ void ZusteEngine::resetNode (int node, bool clearMemory) noexcept
             eqEarly.reset();
             for (auto& d : preEarly)
                 d.reset (clearMemory);
+            preEarlySamples.snapToTarget();
             break;
         case Node::LateTail:
             if (adaptiveApplied != 1.0) // Adaptive Decay starts again from the plain decay
@@ -106,6 +111,8 @@ void ZusteEngine::resetNode (int node, bool clearMemory) noexcept
                 preLate[c].reset (clearMemory);
                 earlyToLate[c].reset (clearMemory);
             }
+            preLateSamples.snapToTarget();
+            lateOffsetSamples.snapToTarget();
             break;
         case Node::Delay:     delay.reset (clearMemory); eqDelay.reset(); break;
         case Node::PingPong:  pingPong.reset (clearMemory); eqPing.reset(); break;
@@ -164,13 +171,17 @@ void ZusteEngine::beginReset() noexcept
             cleared[n] = 0;
         }
         nodeGain[n] = 0.0; // fades in when it is clean
+        nodeSwitch[n].snap (0.0);
         yPrev[n][0] = yPrev[n][1] = 0.0;
     }
     resetControls();
     // What enters the empty memories fades in too, or the first repeat would begin with a step.
     for (int i = 0; i <= kNumNodes; ++i)
         for (int j = 0; j < kNumNodes; ++j)
+        {
             sendNow[i][j] = 0.0;
+            sendCourse[i][j].snap (0.0);
+        }
     sendsSettled = false;
 }
 
@@ -180,6 +191,7 @@ void ZusteEngine::reset() noexcept
     {
         resetNode (n);
         nodeGain[n] = nodeGainTarget[n];
+        nodeSwitch[n].snap (nodeGain[n]);
     }
     resetControls();
 }
@@ -188,11 +200,15 @@ void ZusteEngine::resetControls() noexcept
 {
     for (int i = 0; i <= kNumNodes; ++i)
         for (int j = 0; j <= kNumNodes; ++j)
+        {
             sendNow[i][j] = sendTarget[i][j];
+            sendCourse[i][j].snap (sendTarget[i][j]);
+        }
     sendsSettled = true;
-    for (OnePoleSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel,
-                                &preEarlySamples, &preLateSamples, &lateOffsetSamples })
+    for (SoftSmoother* s : { &inputGain, &dryGain, &wetGain, &outputGain, &widthSmoothed, &earlyLevel, &lateLevel })
         s->snapToTarget();
+    for (FadingTap* t : { &preEarlySamples, &preLateSamples, &lateOffsetSamples })
+        t->snapToTarget();
     eqInput.reset();
     eqOutput.reset();
     geqInput.reset();
@@ -200,7 +216,7 @@ void ZusteEngine::resetControls() noexcept
     smart.reset();
     gate.reset();
     resetBassMono();
-    bassMonoMix = current.bassMonoHz > 0.0 ? 1.0 : 0.0;
+    bassMonoMix.snap (current.bassMonoHz > 0.0 ? 1.0 : 0.0);
     guardPower = 0.0;
     guardGain = 1.0;
     protectGain = 1.0;
@@ -218,8 +234,9 @@ void ZusteEngine::resetControls() noexcept
     telemetry.protectionReductionDb = 0.0f;
 }
 
-void configureLateNetwork (FeedbackDelayNetwork& fdn, const LateSettings& s, double fs) noexcept
+void configureLateNetwork (LateNetwork& fdn, const LateSettings& s, double fs) noexcept
 {
+    (void) fdn.use (s.structure.ring); // (not running: at once)
     fdn.setStructure (s.structure);
     setup::configureFdnLines (fdn, s.lines, s.minDelayMs, s.maxDelayMs, s.seed, fs);
     fdn.setMatrixType (s.matrix);
@@ -232,6 +249,11 @@ void configureLateNetwork (FeedbackDelayNetwork& fdn, const LateSettings& s, dou
 void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
 {
     const auto& c = current.late;
+    if (fdn.use (s.structure.ring)) // another sound engine, another network: it gets every setting
+        force = true;
+    lateWaiting = fdn.waiting(); // the network wanted is still being cleared: process() comes back here
+    if (lateWaiting)
+        return;
     const bool structure = force || s.lines != c.lines || s.minDelayMs != c.minDelayMs || s.maxDelayMs != c.maxDelayMs
                            || s.seed != c.seed;
     const bool layout = force || ! (s.structure == c.structure);
@@ -251,9 +273,10 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force) noexcept
     fdn.setMatrixType (s.matrix);
     fdn.setFreeze (s.freeze);
     fdn.setFreezeModulation (current.smart.freezeModulation);
-    if (force || s.diffusion != c.diffusion || s.diffusionStages != c.diffusionStages || s.diffusionSizeMs != c.diffusionSizeMs)
+    if (force || s.diffusion != c.diffusion || s.diffusionStages != c.diffusionStages || s.diffusionSizeMs != c.diffusionSizeMs
+        || s.diffusionDecays != c.diffusionDecays || (s.diffusionDecays && s.decay.t60Mid != c.decay.t60Mid))
         for (int ch = 0; ch < 2; ++ch)
-            setup::configureDiffuser (lateDiffuser[ch], ch, s.diffusionStages, s.diffusionSizeMs, s.diffusion, fs);
+            setup::configureDiffuser (lateDiffuser[ch], ch, s.diffusionStages, s.diffusionSizeMs, s.diffusion, fs, s.diffusionDecays ? s.decay.t60Mid : 0.0);
 }
 
 DecaySpec ZusteEngine::withAdaptive (const DecaySpec& d) const noexcept
@@ -310,7 +333,7 @@ void ZusteEngine::updateToneCorrection (bool wanted) noexcept
     if (wanted || toneActive)
     {
         if (wanted && ! toneActive)
-            toneEq.reset(); // (starts from its own flat state)
+            toneEq.resetToWire();
         toneEq.setSettings (g);
         toneActive = true;
     }
@@ -324,8 +347,8 @@ void ZusteEngine::updateGainBounds() noexcept
     // ||D(z) A|| <= max_i |H_i| for an orthogonal A: the bound is set by the line that loses least
     // per pass, i.e. the shortest line at the longest band decay (conservative, never optimistic).
     const bool held = s.late.freeze && s.late.freezeMode != FreezeMode::KillInput;
-    const double loop = held ? 1.0 - 1.0 / kFrozenGainBound : fdn.maxLoopGain();
-    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) * fdn.outputNorm() / std::max (1.0 - loop, 1.0 / kFrozenGainBound) * eqLate.maxGain()
+    const double network = held ? kFrozenGainBound : fdn.gainBound (1.0 / kFrozenGainBound);
+    g[(std::size_t) Node::LateTail] = dbToAmplitude (s.lateLevelDb) * network * eqLate.maxGain()
                                       * (toneActive ? toneEq.maxGain() : 1.0) * vintageIn.gainBound() * vintageOut.gainBound();
 
     double taps = 0.0;
@@ -383,6 +406,7 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
             sumR += std::abs (pattern.right[(std::size_t) i].gain) + std::abs (pattern.right[(std::size_t) i].diffuse);
         earlyPatternGain = std::max (sumL, sumR);
     }
+    early.setRoughWalls (s.early.roughWalls);
     if (force || s.early.dampingHz != current.early.dampingHz)
         early.setDampingHz (s.early.dampingHz);
     if (force || s.wetLowCutHz != current.wetLowCutHz || s.matching != current.matching)
@@ -444,10 +468,11 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     earlyLevel.setTarget (dbToAmplitude (s.earlyLevelDb));
     lateLevel.setTarget (dbToAmplitude (s.lateLevelDb));
     // (the delay of the vintage converters is taken off the pre-delay, as far as there is one)
-    preEarlySamples.setTarget (std::max (0.0, std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) * fs - vintageEarly.latencySamples()));
+    auto rest = [&s] (double samples) { return s.wholeSamplePreDelay ? std::round (std::max (0.0, samples)) : std::max (0.0, samples); };
+    preEarlySamples.setTarget (rest (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) * fs - vintageEarly.latencySamples()));
     const double converters = vintageIn.latencySamples() + vintageOut.latencySamples();
-    preLateSamples.setTarget (std::max (0.0, (std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) + std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS)) * fs - converters));
-    lateOffsetSamples.setTarget (std::max (0.0, std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS) * fs - converters));
+    preLateSamples.setTarget (rest ((std::clamp (s.preDelayS, 0.0, kMaxPreDelayS) + std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS)) * fs - converters));
+    lateOffsetSamples.setTarget (rest (std::clamp (s.lateOffsetS, 0.0, kMaxLateOffsetS) * fs - converters));
 
     const bool routingChanged = force || ! (s.routing == current.routing);
     const auto previousBounds = telemetry.nodeGainBounds;
@@ -467,13 +492,7 @@ void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, doubl
     switch (static_cast<Node> (node))
     {
         case Node::EarlyReflections:
-            for (int i = 0; i < n; ++i)
-            {
-                preEarly[0].push (l[i]);
-                preEarly[1].push (r[i]);
-                l[i] = preEarly[0].readLinear (c.preEarly[first + i]);
-                r[i] = preEarly[1].readLinear (c.preEarly[first + i]);
-            }
+            preDelay (preEarly, preEarlySamples, l, r, n);
             early.process (l, r, l, r, n);
             if (vintageEarly.active())
                 vintageEarly.process (l, r, n);
@@ -485,21 +504,19 @@ void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, doubl
             eqEarly.process (l, r, n);
             break;
         case Node::LateTail:
-            for (int i = 0; i < n; ++i)
-            {
-                preLate[0].push (l[i]);
-                preLate[1].push (r[i]);
-                l[i] = preLate[0].readLinear (c.preLate[first + i]);
-                r[i] = preLate[1].readLinear (c.preLate[first + i]);
-            }
+            preDelay (preLate, preLateSamples, l, r, n);
             if (current.earlyOnTime)
+            {
+                double share[2][kChunk];
+                std::copy (c.fromEarly[0] + first, c.fromEarly[0] + first + n, share[0]);
+                std::copy (c.fromEarly[1] + first, c.fromEarly[1] + first + n, share[1]);
+                preDelay (earlyToLate, lateOffsetSamples, share[0], share[1], n);
                 for (int i = 0; i < n; ++i)
                 {
-                    earlyToLate[0].push (c.fromEarly[0][first + i]);
-                    earlyToLate[1].push (c.fromEarly[1][first + i]);
-                    l[i] += earlyToLate[0].readLinear (c.lateOffset[first + i]);
-                    r[i] += earlyToLate[1].readLinear (c.lateOffset[first + i]);
+                    l[i] += share[0][i];
+                    r[i] += share[1][i];
                 }
+            }
             if (vintageIn.active())
                 vintageIn.process (l, r, n);
             lateDiffuser[0].process (l, n);
@@ -554,7 +571,7 @@ bool ZusteEngine::graphRunsInBlocks() const noexcept
         return false;
     for (int j = 0; j < kNumNodes; ++j)
     {
-        if (nodeGain[j] != nodeGainTarget[j])
+        if (nodeSwitch[j].isMoving() || nodeGain[j] != nodeGainTarget[j])
             return false;
         for (int i = j; i < kNumNodes; ++i)
             if (sendNow[i][j] != 0.0)
@@ -620,16 +637,12 @@ void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
             for (int i = 0; i <= kNumNodes; ++i)
                 for (int j = 0; j <= kNumNodes; ++j)
                 {
-                    double& s = sendNow[i][j];
-                    const double target = (j < kNumNodes && dirty[j]) ? 0.0 : sendTarget[i][j];
-                    if (s != target)
-                    {
-                        s = target + aSend * (s - target);
-                        if (std::abs (s - target) < 1.0e-7)
-                            s = target;
-                        else
-                            settled = false;
-                    }
+                    auto& course = sendCourse[i][j];
+                    course.setTarget ((j < kNumNodes && dirty[j]) ? 0.0 : sendTarget[i][j]);
+                    if (! course.isSmoothing())
+                        continue;
+                    sendNow[i][j] = course.next();
+                    settled = settled && ! course.isSmoothing();
                 }
             sendsSettled = settled;
         }
@@ -638,13 +651,11 @@ void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
         double backPower = 0.0;
         for (int j = 0; j < kNumNodes; ++j)
         {
-            const double target = dirty[j] ? 0.0 : nodeGainTarget[j];
-            if (nodeGain[j] < target)
-                nodeGain[j] = std::min (target, nodeGain[j] + nodeStep);
-            else if (nodeGain[j] > target)
+            nodeSwitch[j].setTarget (dirty[j] ? 0.0 : nodeGainTarget[j]);
+            if (nodeSwitch[j].isMoving())
             {
-                nodeGain[j] = std::max (target, nodeGain[j] - nodeStep);
-                if (nodeGain[j] <= 0.0)
+                nodeGain[j] = nodeSwitch[j].next();
+                if (! nodeSwitch[j].isMoving() && nodeGain[j] <= 0.0)
                 {
                     // Fully faded out: it is cleared in slices and starts from silence the next time.
                     dirty[j] = true;
@@ -652,14 +663,15 @@ void ZusteEngine::runGraphBySamples (Chunk& c, int numSamples) noexcept
                     yPrev[j][0] = yPrev[j][1] = 0.0;
                 }
             }
-            if (nodeGain[j] <= 0.0)
+            if (nodeGain[j] <= 0.0 && ! nodeSwitch[j].isMoving())
                 continue;
 
-            const double feed = sendNow[kInputSource][j] * (isReverbNode (j) ? c.guard[n] : 1.0);
+            const double lead = nodeSwitch[j].lead(); // a node that is switched on meets a rising input
+            const double feed = lead * sendNow[kInputSource][j] * (isReverbNode (j) ? c.guard[n] : 1.0);
             double u[2] = { feed * c.feed[0][n], feed * c.feed[1][n] }, back[2] {};
             for (int i = 0; i < kNumNodes; ++i)
             {
-                const double s = sendNow[i][j];
+                const double s = lead * sendNow[i][j];
                 if (current.earlyOnTime && isEarlyToLate (i, j))
                 {
                     c.fromEarly[0][n] = s * y[i][0];
@@ -735,6 +747,11 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             n = std::min (n, adaptiveDue); // a step falls between two chunks
         }
         cleanNodes (n);
+        if (lateWaiting && fdn.ready())
+        {
+            applyLate (current.late, true);
+            lateDesigning = true; // (its gain bound: at the end of the block)
+        }
 
         // 1. Input: gain, input EQ (shapes what enters the graph, the dry path stays untouched),
         //    intelligent controls on the feed (de-esser, transient guard of the reverb nodes) and
@@ -748,9 +765,6 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             c.width[i] = widthSmoothed.next();
             c.earlyLevel[i] = earlyLevel.next();
             c.lateLevel[i] = lateLevel.next();
-            c.preEarly[i] = preEarlySamples.next();
-            c.preLate[i] = preLateSamples.next();
-            c.lateOffset[i] = lateOffsetSamples.next();
         }
         for (int ch = 0; ch < 2; ++ch)
             for (int i = 0; i < n; ++i)
@@ -780,7 +794,7 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
                         : useSidechain       ? smart.duckGain (sanitise ((double) sidechainL[k]), sanitise ((double) (sidechainR != nullptr ? sidechainR[k] : sidechainL[k])))
                                              : smart.duckGain (c.in[0][i], c.in[1][i]);
             duckTargetFade = std::min (1.0, duckTargetFade + nodeStep);
-            c.duckMove[i] = smoothStep (duckTargetFade);
+            c.duckMove[i] = softStep (duckTargetFade);
         }
 
         // 2. The graph of the eight nodes.
@@ -821,17 +835,17 @@ void ZusteEngine::process (float* left, float* right, int numSamples, const floa
             }
             double mid = 0.5 * (wL + wR);
             double side = 0.5 * (wL - wR) * c.width[i];
-            if (bassMonoMix > 0.0 || current.bassMonoHz > 0.0)
+            if (bassMonoMix.value() > 0.0 || current.bassMonoHz > 0.0)
             {
                 // v0.5 bass mono: a Linkwitz-Riley crossover of which the side keeps the high band and the mid
                 // both, i.e. the all-pass they add up to. (With an untouched mid the side would be
                 // out of phase around the crossover, and what sits left would lean to the right.)
-                if (bassMonoMix <= 0.0)
+                if (bassMonoMix.value() <= 0.0 && ! bassMonoMix.isMoving())
                     resetBassMono();
-                const double target = current.bassMonoHz > 0.0 ? 1.0 : 0.0;
-                bassMonoMix = target > bassMonoMix ? std::min (1.0, bassMonoMix + nodeStep) : std::max (0.0, bassMonoMix - nodeStep);
-                side += bassMonoMix * (bassMonoHp[1].process (bassMonoHp[0].process (side)) - side);
-                mid += bassMonoMix * (bassMonoAp.process (mid) - mid);
+                bassMonoMix.setTarget (current.bassMonoHz > 0.0 ? 1.0 : 0.0);
+                const double share = bassMonoMix.next();
+                side += share * (bassMonoHp[1].process (bassMonoHp[0].process (side)) - side);
+                mid += share * (bassMonoAp.process (mid) - mid);
             }
             wL = c.wetGain[i] * (mid + side);
             wR = c.wetGain[i] * (mid - side);

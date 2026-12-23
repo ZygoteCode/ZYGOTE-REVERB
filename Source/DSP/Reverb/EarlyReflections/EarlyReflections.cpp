@@ -14,6 +14,9 @@ namespace
     // below -200 dB) and restart from silence.
     constexpr int kScatterStages = 4;
     constexpr double kScatterSizeMs = 8.0, kScatterCoefficient = 0.6, kScatterHoldS = 0.25, kScatterLagS = 0.0015;
+    constexpr int kRoughStages = 8; // v0.6
+    constexpr double kRoughDecayS = 1.0e6; // (lossless)
+    constexpr double kRoughSizeMs = 2.0, kRoughCoefficient = 0.78; // (by search over models and sizes: full density after 4.5 ms on average)
 
     int groupOf (int order) noexcept { return std::clamp (order, 1, 3) - 1; }
 } // namespace
@@ -26,8 +29,8 @@ void EarlyReflections::prepare (double sampleRate, double maxTimeSeconds)
     for (int c = 0; c < 2; ++c)
     {
         scatter[c].prepare (fs, 0.03);
-        setup::configureDiffuser (scatter[c], c, kScatterStages, kScatterSizeMs, kScatterCoefficient, fs);
     }
+    configureScatter();
     setDampingHz (8000.0);
     reset();
 }
@@ -92,6 +95,21 @@ void EarlyReflections::setPattern (const ReflectionPattern& pattern) noexcept
     fade = 0.0;
 }
 
+void EarlyReflections::configureScatter() noexcept
+{
+    for (int c = 0; c < 2; ++c)
+        setup::configureDiffuser (scatter[c], c, roughWalls ? kRoughStages : kScatterStages, roughWalls ? kRoughSizeMs : kScatterSizeMs,
+                                  roughWalls ? kRoughCoefficient : kScatterCoefficient, fs, roughWalls ? kRoughDecayS : 0.0);
+}
+
+void EarlyReflections::setRoughWalls (bool rough) noexcept
+{
+    if (rough == roughWalls)
+        return;
+    roughWalls = rough;
+    configureScatter();
+}
+
 void EarlyReflections::setDampingHz (double hz) noexcept
 {
     for (int g = 0; g < 3; ++g)
@@ -152,8 +170,8 @@ void EarlyReflections::process (double inL, double inR, double& outL, double& ou
     {
         if (fade < 1.0)
         {
-            accumulateScattered (current, 1.0 - fade, sL, sR);
-            accumulateScattered (next, fade, sL, sR);
+            accumulateScattered (current, 1.0 - softStep (fade), sL, sR);
+            accumulateScattered (next, softStep (fade), sL, sR);
         }
         else
         {
@@ -166,8 +184,8 @@ void EarlyReflections::process (double inL, double inR, double& outL, double& ou
     }
     if (fade < 1.0)
     {
-        accumulate (current, 1.0 - fade, gL, gR);
-        accumulate (next, fade, gL, gR);
+        accumulate (current, 1.0 - softStep (fade), gL, gR);
+        accumulate (next, softStep (fade), gL, gR);
         fade = std::min (1.0, fade + fadeStep);
         if (fade >= 1.0)
         {

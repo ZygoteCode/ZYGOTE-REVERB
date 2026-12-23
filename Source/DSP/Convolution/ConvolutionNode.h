@@ -10,7 +10,7 @@
 #include "DSP/Eq/GraphicEq.h"
 #include "DSP/Filters/FadingBiquad.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
-#include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
+#include "DSP/Reverb/LateNetwork.h"
 
 #include <atomic>
 #include <cstdint>
@@ -36,12 +36,13 @@ struct ConvolutionBuildSpec
     TrueStereoOrder order = TrueStereoOrder::LL_LR_RL_RR;
     bool classic = false;        // hybrid: the tail and the hand-over of v0.3
     bool smooth = true;          // hybrid (v0.5): window from the matched tail, smoother tail onset; false = v0.4
+    bool ring = true;            // hybrid (v0.6, with smooth): the tail is the ring network, as even as the noise of a room
 
     [[nodiscard]] bool operator== (const ConvolutionBuildSpec& o) const noexcept
     {
         const auto& a = processing;
         const auto& b = o.processing;
-        return mode == o.mode && splitS == o.splitS && order == o.order && classic == o.classic && smooth == o.smooth
+        return mode == o.mode && splitS == o.splitS && order == o.order && classic == o.classic && smooth == o.smooth && ring == o.ring
                && a.trimOnset == b.trimOnset && a.startMs == b.startMs
                && a.lengthFraction == b.lengthFraction && a.fadeOutMs == b.fadeOutMs && a.reverse == b.reverse
                && a.normalize == b.normalize && a.gainDb == b.gainDb;
@@ -62,6 +63,7 @@ struct HybridTailMatch
 
     bool classic = true;
     bool smooth = false;              // v0.5 hand-over (see above)
+    bool ring = false;                // v0.6 network
     DecaySpec decay;
     double gain = 0.0;
     double lowShelfDb = 0.0, highShelfDb = 0.0;  // classic
@@ -122,9 +124,10 @@ struct ConvolutionSettings
     [[nodiscard]] bool operator== (const ConvolutionSettings&) const = default;
 };
 
-/** The fixed structure of the hybrid tail, shared by the node and the offline matching: 16-line
-    Hadamard FDN (20 .. 65 ms, prime lengths), 4-stage input diffusers, gentle modulation; since v0.4
-    with scattering, passive interpolation and output taps, and smaller diffusers. */
+/** The fixed structure of the hybrid tail, shared by the node and the offline matching. v0.6: the ring
+    network with 16 lines (5 .. 150 ms) and all-passes of the same range, 8-stage input diffusers. Before:
+    a 16-line Hadamard FDN (20 .. 65 ms, prime lengths), 4-stage input diffusers, gentle modulation; since
+    v0.4 with scattering, passive interpolation and output taps, and smaller diffusers. */
 struct HybridTailStructure
 {
     static constexpr int kLines = 16;
@@ -140,7 +143,15 @@ struct HybridTailStructure
         taps made 10 to 17 ms after its start. */
     static constexpr double kDiffuserScaleV4 = 0.4, kDiffuserScaleSmooth = 2.0;
 
-    static void configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double sampleRate, bool classic, bool smooth = false) noexcept;
+    static constexpr double kRingMinMs = 5.0, kRingMaxMs = 150.0;
+    static constexpr int kRingDiffuserStages = 8;
+    static constexpr double kRingDiffuserSizeMs = 1.6;
+
+    enum class Kind { V3, V4, V5, Ring };
+    [[nodiscard]] static Kind kindOf (const HybridTailMatch& m) noexcept { return m.classic ? Kind::V3 : (! m.smooth ? Kind::V4 : (m.ring ? Kind::Ring : Kind::V5)); }
+    static void configure (LateNetwork& fdn, AllpassDiffuser (&diffusers)[2], double sampleRate, Kind kind) noexcept;
+    static void configureDiffusers (AllpassDiffuser (&diffusers)[2], double sampleRate, Kind kind, double t60) noexcept;
+    static constexpr double kMaxLineS = 0.2, kMaxDiffuserS = 0.03;
     /** The levels of `m` as settings of the tail's graphic EQ. */
     static GraphicEqSettings equaliser (const HybridTailMatch& m) noexcept;
 };
@@ -199,19 +210,20 @@ private:
 
     ConvolutionEngine engine;
     DelayLine<float> preDelay[2];
-    OnePoleSmoother preDelaySamples, level, widthSmoothed;
+    FadingTap preDelaySamples, tailDelaySamples;
+    SoftSmoother level, widthSmoothed;
 
-    FeedbackDelayNetwork tail;
+    LateNetwork tail;
     AllpassDiffuser tailDiffuser[2];
     DelayLine<float> tailDelay[2];
-    OnePoleSmoother tailDelaySamples, tailGain;
+    SoftSmoother tailGain;
     Biquad tailLowShelf[2], tailHighShelf[2]; // classic
     GraphicEq tailEq;
-    bool tailClassic = true;
-    bool tailSmooth = false; // v0.5 tail structure (longer input diffuser)
+    HybridTailStructure::Kind tailKind = HybridTailStructure::Kind::V3;
     double tailGainTarget = 0.0, tailShelfMax = 1.0;
     bool tailActive = false;
     bool tailDirty = false;         // faded out, being cleared: it can start again when it is clean
+    bool tailWaiting = false;       // the IR asks for the other network, which is not clean yet
     std::size_t tailCleared = 0;    // bytes
     double boundBefore = 0.0;       // gain bound of the kernel that is being replaced
 

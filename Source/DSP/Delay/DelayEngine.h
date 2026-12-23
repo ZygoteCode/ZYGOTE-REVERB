@@ -47,6 +47,7 @@ struct DelaySettings
     double glideS = 0.15;
     bool freeze = false;
     bool reverse = false;        // the repeats play backwards (chunks of the delay time)
+    bool softWindows = false;    // v0.6: the chunks fade into each other without corners
     bool lagrange = false;       // v0.5: 3rd-order Lagrange fractional reads instead of Hermite
     double pitchSemitones = 0.0; // v0.5: transposition of every repeat, again at every pass (-24 .. 24, 0 = off)
     // Ducking of the delay output by the input level.
@@ -108,7 +109,7 @@ private:
         AllpassDiffuser diffuser;
         int diffuserDelays[4] {};
         double readA = 0.0, readB = 0.0, glideTarget = 0.0;
-        double speed = 0.0; // Tape: movement of the read head, samples per sample
+        double speed = 0.0; // Tape and Glide: movement of the read head, samples per sample
         ReverseChunks backwards;
         PitchVoice pitch, pitchBackwards;
     };
@@ -125,16 +126,17 @@ private:
     EnvelopeFollower duckDetector;
     void startCrossfade (double seconds) noexcept;
 
-    double xfade = 1.0, xfadeStep = 0.0, aGlide = 0.0, aTape = 0.0;
+    double xfade = 1.0, xfadeStep = 0.0, xmix = 0.0, glideW = 0.0, glideDecay = 0.0, aTape = 0.0; // xmix: softStep (xfade)
     double lastTargets[2] {};      // Hold: the newest times and for how long they have not moved
     int settledFor = 0, sinceRepeat = 0;
-    double reverseMix = 0.0, reverseStep = 0.0;
+    SoftSwitch reverseMix, pitchMix, freezeMix;
     bool reversing = false;
-    double pitchMix = 0.0, pitchStep = 0.0, tunedTo = 0.0;
+    double tunedTo = 0.0;
     bool transposing = false, transposingBackwards = false;
-    double freezeMix = 0.0, freezeStep = 0.0;
-    OnePoleSmoother feedbackGain, crossGain, duckGain, wowDepth, flutterDepth, monoMix, driveAmount, driveMix;
-    std::array<OnePoleSmoother, 4> tapGain;
+    SignalFollower duckGain;
+    SoftSmoother duckRange, duckThreshold; // dB
+    SoftSmoother feedbackGain, crossGain, wowDepth, flutterDepth, monoMix, driveAmount, driveMix;
+    std::array<SoftSmoother, 4> tapGain;
     ParametricEq fbEq;
     ParametricEqSettings cachedEq;
     double cachedLowCut = -1.0, cachedHighCut = -1.0, loopPeak = 1.0, fbLimit = 0.98;

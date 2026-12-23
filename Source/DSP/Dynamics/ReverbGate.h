@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DSP/Core/Smoothing.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -12,6 +14,7 @@ struct GateSettings
     double holdS = 0.30;        // the gate stays open this long after the key falls below the threshold
     double releaseS = 0.040;    // closing time (63 %)
     bool keyFromWet = false;    // false: the input keys it (classic gated reverb), true: the wet itself
+    bool smooth = false;        // v0.6: the gain moves without corners (it opens in 2.5 ms instead of 0.5)
 
     [[nodiscard]] bool operator== (const GateSettings&) const = default;
 };
@@ -29,6 +32,7 @@ public:
         aKey = std::exp (-1.0 / (0.030 * fs));
         aOpen = std::exp (-1.0 / (0.0005 * fs));
         aIdle = std::exp (-1.0 / (0.020 * fs));
+        shaped.setTimeConstant (0.002, fs);
         setSettings (settings);
         reset();
     }
@@ -37,6 +41,7 @@ public:
         key = 0.0;
         holdLeft = 0;
         gain = settings.on ? kFloor : 1.0;
+        shaped.snap (gain);
     }
     void setSettings (const GateSettings& s) noexcept
     {
@@ -45,11 +50,27 @@ public:
         holdSamples = (int) std::lround (std::max (s.holdS, 0.0) * fs);
         aClose = std::exp (-1.0 / (std::max (s.releaseS, 0.001) * fs));
     }
-    [[nodiscard]] bool active() const noexcept { return settings.on || gain != 1.0; }
+    [[nodiscard]] bool active() const noexcept { return settings.on || gain != 1.0 || (settings.smooth && shaped.value() != 1.0); }
     [[nodiscard]] bool keyFromWet() const noexcept { return settings.keyFromWet; }
 
     /** Gain for the wet sample, from the key sample. */
     double next (double keyL, double keyR) noexcept
+    {
+        const double g = follow (keyL, keyR);
+        shaped.setTarget (g);
+        const double smoothed = shaped.next();
+        return settings.smooth ? smoothed : g;
+    }
+    /** Largest closing since the last call, as a fraction (0 open .. 1 closed). */
+    double takeReduction() noexcept
+    {
+        const double r = reduction;
+        reduction = 0.0;
+        return r;
+    }
+
+private:
+    double follow (double keyL, double keyR) noexcept
     {
         if (! settings.on)
         {
@@ -75,16 +96,9 @@ public:
         reduction = std::max (reduction, 1.0 - gain);
         return gain;
     }
-    /** Largest closing since the last call, as a fraction (0 open .. 1 closed). */
-    double takeReduction() noexcept
-    {
-        const double r = reduction;
-        reduction = 0.0;
-        return r;
-    }
 
-private:
     static constexpr double kFloor = 1.0e-4; // -80 dB
+    SoftSmoother shaped;
     GateSettings settings;
     double fs = 48000.0, threshold = 0.01, aKey = 0.0, aOpen = 0.0, aClose = 0.0, aIdle = 0.0;
     double key = 0.0, gain = 1.0, reduction = 0.0;

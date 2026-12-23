@@ -118,7 +118,7 @@ TEST_CASE ("Sessions and presets made before v0.4 load with the classic engine",
     REQUIRE (xml != nullptr);
     auto tree = juce::ValueTree::fromXml (*xml);
     tree.setProperty ("stateVersion", 1, nullptr);
-    for (const char* id : { "engine", "shimAmount", "slopes" })
+    for (const char* id : { "engine", "shimAmount", "slopes", "erScatter" })
         tree.removeChild (tree.getChildWithProperty ("id", juce::String (id)), nullptr);
     juce::MemoryBlock old;
     juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
@@ -128,16 +128,25 @@ TEST_CASE ("Sessions and presets made before v0.4 load with the classic engine",
     b.setStateInformation (old.getData(), (int) old.getSize());
     REQUIRE (std::lround (getPlain (b, "engine")) == 1);
     REQUIRE (getPlain (b, "shimAmount") == 0.0f);
+    REQUIRE (getPlain (b, "erScatter") == 0.0f); // its walls were mirrors: today's default is not what it sounded like
     REQUIRE (std::abs (getPlain (b, "decay") - 3.0f) < 0.01f);
-    b.setStateInformation (state.getData(), (int) state.getSize()); // a v0.4 state keeps its engine
+    b.setStateInformation (state.getData(), (int) state.getSize()); // a state of this version keeps its engine
     REQUIRE (std::lround (getPlain (b, "engine")) == 0);
 
     auto& manager = b.getPresetManager();
     const juce::String body = R"("schema": "zygote-reverb-preset", "category": "User", "parameters": {"decay": 2.5}})";
     REQUIRE (manager.applyJson (R"({"schemaVersion": 1, "name": "Old", )" + body, {}).wasOk());
     REQUIRE (std::lround (getPlain (b, "engine")) == 1);
-    REQUIRE (manager.applyJson (R"({"schemaVersion": 2, "name": "New", )" + body, {}).wasOk());
+    for (const int version : { 2, 3 }) // the "Current" engine of v0.4 and v0.5, and the defaults of that time
+    {
+        REQUIRE (manager.applyJson ("{\"schemaVersion\": " + juce::String (version) + ", \"name\": \"Newer\", " + body, {}).wasOk());
+        REQUIRE (std::lround (getPlain (b, "engine")) == version);
+        REQUIRE (getPlain (b, "erScatter") == 0.0f);
+        REQUIRE (std::abs (getPlain (b, "snd_er_late") - 30.0f) < 0.01f);
+    }
+    REQUIRE (manager.applyJson (R"({"schemaVersion": 4, "name": "New", )" + body, {}).wasOk());
     REQUIRE (std::lround (getPlain (b, "engine")) == 0);
+    REQUIRE (getPlain (b, "erScatter") == 100.0f);
 }
 
 TEST_CASE ("Plug-in processes mono and stereo inputs and bypasses exactly", "[plugin]")

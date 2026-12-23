@@ -11,7 +11,8 @@
 // taps (1..4), offset and dsize (times the model's tail offset and diffuser size), poly (0/1),
 // stages of the input diffuser, seed, lines (number of lines), lenscale (times both delay limits),
 // hiscale (times the longest delay only), outscale (output level of the network, v0.5), spreadin (0/1:
-// input before the scattering, v0.5).
+// input before the scattering, v0.5), allpass and storescale (coefficient of the all-passes of the v0.6
+// network, and what multiplies their delays).
 // With onConv=1 the convolution node is prepared exactly as in the plug-in (built-in synthetic IR,
 // or --ir for convSource=0), synchronously, before the first sample.
 // --preroll S processes S seconds of silence first (not written): the state of a session where the
@@ -110,6 +111,12 @@ int main (int argc, char** argv)
         else if (key == "outscale") settings.late.structure.outputScale = value;
         else if (key == "spreadin") settings.late.structure.scatteredInput = value > 0.5;
         else if (key == "direct") settings.late.structure.directInput = value;
+        else if (key == "allpass") settings.late.structure.allpass = value;
+        else if (key == "storescale")
+        {
+            settings.late.structure.storeMinMs *= value;
+            settings.late.structure.storeMaxMs *= value;
+        }
         else
         {
             std::fprintf (stderr, "unknown tuning key '%s'\n", key.c_str());

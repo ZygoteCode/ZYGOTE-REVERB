@@ -26,14 +26,14 @@ void PingPongEngine::prepare (double sampleRate)
         s.diffuser.prepare (fs, 0.02);
         for (int i = 0; i < 3; ++i)
             s.diffuserDelays[i] = std::max (1, (int) std::lround (kDiffuserMs10[k][i] * 1.0e-4 * fs));
-        for (OnePoleSmoother* p : { &s.panL, &s.panR, &s.fromL, &s.fromR })
+        for (SoftSmoother* p : { &s.panL, &s.panR, &s.fromL, &s.fromR })
             p->setTimeConstant (kSmoothS, fs);
     }
     lfo.prepare (fs);
     lfo.setShape (LfoShape::SmoothRandom);
     lfo.setSeed (0x9090u);
     xfadeStep = 1.0 / (kCrossfadeS * fs);
-    freezeStep = 1.0 / (kFreezeFadeS * fs);
+    freezeMix.setTime (kFreezeFadeS, fs);
     ringStep = 1.0 / (kSmoothS * fs);
     feedbackGain.setTimeConstant (kSmoothS, fs);
     modDepth.setTimeConstant (0.050, fs);
@@ -51,7 +51,7 @@ void PingPongEngine::reset (bool clearMemory) noexcept
         s.highCut.reset();
         s.diffuser.reset();
         s.readA = s.readB;
-        for (OnePoleSmoother* p : { &s.panL, &s.panR, &s.fromL, &s.fromR })
+        for (SoftSmoother* p : { &s.panL, &s.panR, &s.fromL, &s.fromR })
             p->snapToTarget();
         s.age = kSettledAge;
     }
@@ -61,7 +61,8 @@ void PingPongEngine::reset (bool clearMemory) noexcept
     for (auto& e : fbEq)
         e.reset();
     xfade = 1.0;
-    freezeMix = settings.freeze ? 1.0 : 0.0;
+    xmix = 0.0;
+    freezeMix.snap (settings.freeze ? 1.0 : 0.0);
     feedbackGain.snapToTarget();
     modDepth.snapToTarget();
     lfo.reset();
@@ -140,7 +141,7 @@ void PingPongEngine::setSettings (const PingPongSettings& in) noexcept
         targets[(std::size_t) k] = std::clamp (hop * fs, 1.0, maxRead);
         if (! running || s.age == 0) // just joined: nothing to glide or to fade from
         {
-            for (OnePoleSmoother* g : { &s.panL, &s.panR, &s.fromL, &s.fromR })
+            for (SoftSmoother* g : { &s.panL, &s.panR, &s.fromL, &s.fromR })
                 g->snapToTarget();
             s.readA = s.readB = targets[(std::size_t) k];
         }
@@ -154,7 +155,7 @@ void PingPongEngine::setSettings (const PingPongSettings& in) noexcept
     for (int k = 0; k < K; ++k)
         stages[(std::size_t) k].readB = targets[(std::size_t) k];
     if (needFade)
-        xfade = 0.0;
+        xfade = xmix = 0.0;
     else
         for (int k = 0; k < K; ++k)
             stages[(std::size_t) k].readA = targets[(std::size_t) k];
@@ -171,11 +172,8 @@ double PingPongEngine::readStage (const Stage& s, double position) const noexcep
 void PingPongEngine::process (double inL, double inR, double& outL, double& outR) noexcept
 {
     running = true;
-    const double freezeTarget = settings.freeze ? 1.0 : 0.0;
-    if (freezeMix < freezeTarget)
-        freezeMix = std::min (freezeTarget, freezeMix + freezeStep);
-    else if (freezeMix > freezeTarget)
-        freezeMix = std::max (freezeTarget, freezeMix - freezeStep);
+    freezeMix.setTarget (settings.freeze ? 1.0 : 0.0);
+    const double frozen = freezeMix.next();
 
     const int K = ringFade < 1.0 ? std::max (ring, ringBefore) : ring;
     const double mod = modDepth.next() * lfo.next();
@@ -186,22 +184,23 @@ void PingPongEngine::process (double inL, double inR, double& outL, double& outR
         auto& s = stages[(std::size_t) k];
         double v = readStage (s, s.readA + mod);
         if (xfade < 1.0)
-            v += xfade * (readStage (s, s.readB + mod) - v);
+            v += xmix * (readStage (s, s.readB + mod) - v);
         r[(std::size_t) k] = v;
-        const double heard = k < ring ? v : (1.0 - smoothStep (ringFade)) * v; // a stage that leaves fades out
+        const double heard = k < ring ? v : (1.0 - softStep (ringFade)) * v; // a stage that leaves fades out
         outL += s.panL.next() * heard;
         outR += s.panR.next() * heard;
     }
     if (xfade < 1.0)
     {
         xfade = std::min (1.0, xfade + xfadeStep);
+        xmix = softStep (xfade);
         if (xfade >= 1.0)
             for (auto& s : stages)
                 s.readA = s.readB;
     }
 
-    const double fb = feedbackGain.next() * (1.0 - freezeMix) + kFreezeGain * freezeMix;
-    const double inGain = 1.0 - freezeMix;
+    const double fb = feedbackGain.next() * (1.0 - frozen) + kFreezeGain * frozen;
+    const double inGain = 1.0 - frozen;
     // What enters each stage: the one before it; the first stage closes the ring.
     std::array<double, kMaxStages> fv {}, previous {};
     for (int k = 1; k < K; ++k)
@@ -211,7 +210,7 @@ void PingPongEngine::process (double inL, double inR, double& outL, double& outR
     {
         ringFade = std::min (1.0, ringFade + ringStep);
         const double last = r[(std::size_t) (ringBefore - 1)];
-        previous[0] = last + smoothStep (ringFade) * (previous[0] - last);
+        previous[0] = last + softStep (ringFade) * (previous[0] - last);
     }
     for (int k = 0; k < K; ++k)
     {
@@ -226,11 +225,11 @@ void PingPongEngine::process (double inL, double inR, double& outL, double& outR
     {
         auto& s = stages[(std::size_t) k];
         double f = fv[(std::size_t) k];
-        f += freezeMix * (previous[(std::size_t) k] - f);
+        f += frozen * (previous[(std::size_t) k] - f);
         double x = fb * f + inGain * (s.fromL.next() * inL + s.fromR.next() * inR);
         if (s.age < kSettledAge)
         {
-            x *= smoothStep (std::min (1.0, ++s.age * ringStep)); // a stage that joined begins softly
+            x *= softStep (std::min (1.0, ++s.age * ringStep)); // a stage that joined begins softly
             if (s.age > (int) s.line.getMaxDelay())
                 s.age = kSettledAge;
         }

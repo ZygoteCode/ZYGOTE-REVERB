@@ -134,7 +134,7 @@ RoutingMatrix makeRoutingPreset (RoutingPreset preset) noexcept
         case RoutingPreset::ClassicSerial:
         case RoutingPreset::Count:
             on ({ ER, LT });
-            r.setSend (IN, ER, 1.0); r.setSend (IN, LT, 1.0); r.setSend (ER, LT, 0.3);
+            r.setSend (IN, ER, 1.0); r.setSend (IN, LT, 1.0); r.setSend (ER, LT, 0.15);
             r.setSend (ER, OUT, 1.0); r.setSend (LT, OUT, 1.0);
             break;
         case RoutingPreset::ParallelSpace:

@@ -9,6 +9,7 @@ add_executable(zygote_reverb_tests
     Unit/KernelTests.cpp
     Unit/FdnTests.cpp
     Unit/FdnStructureTests.cpp
+    Unit/RingNetworkTests.cpp
     Unit/ReflectionTests.cpp
     Unit/TimeEffectsTests.cpp
     Unit/EngineTests.cpp

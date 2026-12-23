@@ -51,14 +51,15 @@ void FeedbackDelayNetwork::configure (double sampleRate, double maxDelaySeconds,
     kernels = &fdnKernels();
     maxDelaySamples = (int) std::ceil (maxDelaySeconds * fs) + 8;
     ringSize = nextPowerOfTwo (std::max (4 * kB, maxDelaySamples + kB + FdnBlock::kTaps));
-    ring.assign (withSignal ? (std::size_t) kMaxLines * (std::size_t) (ringSize + FdnBlock::kGuard) : 0, 0.0);
+    ring.allocate (withSignal ? (std::size_t) kMaxLines * (std::size_t) (ringSize + FdnBlock::kGuard) : 0);
+    untouched = true;
     block.mask = ringSize - 1;
     block.table = interpolator::table().data();
     (void) interpolator::averageLossDb (true, 0.0); // builds the static curves off the audio thread
 
     scatterSize = nextPowerOfTwo ((int) std::ceil (kMaxScatterS * fs) + kB + 1);
     for (auto& m : mixers)
-        m.ring.assign (withSignal ? (std::size_t) (kMaxLines * (scatterSize + kB)) : 0, 0.0);
+        m.ring.allocate (withSignal ? (std::size_t) (kMaxLines * (scatterSize + kB)) : 0);
     mixerFadeStep = 1.0 / (kStructureFadeS * fs);
     lengthFadeStep = 1.0 / (kLengthFadeS * fs);
     freezeStep = 1.0 / (kFreezeFadeS * fs);
@@ -71,31 +72,7 @@ void FeedbackDelayNetwork::configure (double sampleRate, double maxDelaySeconds,
         l.prepare (fs / kModInterval);
         l.setShape (LfoShape::SmoothRandom);
     }
-    {
-        double q[DecaySpec::kGraphicBands];
-        GraphicEq::bandQs (DecaySpec::kGraphicCentres, DecaySpec::kGraphicBands, fs, q);
-        decayDesigner.prepare (DecaySpec::kGraphicCentres, q, DecaySpec::kGraphicBands, fs);
-    }
-    auto gridPoint = [] (double t) {
-        GridPoint p;
-        p.p1 = t * t / (1.0 + t * t); // sin^2 (w/2)
-        p.p0 = 1.0 - p.p1;
-        p.p2 = 4.0 * p.p0 * p.p1;
-        return p;
-    };
-    grid.clear();
-    gridTan.clear();
-    for (double f = 20.0; f < 0.5 * fs; f *= 1.05)
-    {
-        gridTan.push_back (std::tan (kPi * f / fs));
-        grid.push_back (gridPoint (gridTan.back()));
-    }
-    gridPower.assign (grid.size(), 0.0);
-    for (int j = 0; j < decayDesigner.points(); ++j)
-    {
-        designPoint[(std::size_t) j] = gridPoint (decayDesigner.pointTangent (j));
-        designFrequency[(std::size_t) j] = std::atan (decayDesigner.pointTangent (j)) / kPi; // cycles per sample
-    }
+    decayDesigner.prepare (fs);
     for (std::size_t k = 0; k < voices.size(); ++k)
     {
         voices[k].prepare (fs, 0.055 + 0.005 * (double) k);
@@ -128,7 +105,7 @@ void FeedbackDelayNetwork::configure (double sampleRate, double maxDelaySeconds,
 
 void FeedbackDelayNetwork::reset (bool clearMemory) noexcept
 {
-    if (clearMemory && ! ring.empty()) // (empty: prepareForDesign())
+    if (clearMemory && ! untouched && ! ring.empty()) // (empty: prepareForDesign())
         forEachBuffer ([] (void* p, std::size_t bytes) { std::memset (p, 0, bytes); });
     for (std::size_t k = 0; k < motionPhase.size(); ++k)
     {
@@ -669,6 +646,7 @@ bool FeedbackDelayNetwork::isSilent (const Line& l) const noexcept
 void FeedbackDelayNetwork::beginBlock() noexcept
 {
     running = true;
+    untouched = false;
     auto& b = block;
     if (activeLines > numLines && (drain -= kB) <= 0)
     {

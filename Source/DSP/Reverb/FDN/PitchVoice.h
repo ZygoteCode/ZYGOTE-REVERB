@@ -99,12 +99,19 @@ public:
             {
                 fade = std::min (1.0, fade + fadeStep);
                 const double old = read (before);
-                shifted = old + smoothStep (fade) * (shifted - old);
+                shifted = old + softStep (fade) * (shifted - old);
                 if (fade >= 1.0 && next.ratio != now.ratio) // it has moved on meanwhile
                     tune (true);
             }
             x[n] += amount * (shifted - x[n]);
         }
+    }
+
+    /** Same with an amount of its own for every sample (v0.6). */
+    void process (double* x, int count, const double* amount) noexcept
+    {
+        for (int n = 0; n < count; ++n)
+            process (x + n, 1, amount[n]);
     }
 
     /** Fills the delay line without producing anything. */
@@ -171,7 +178,7 @@ private:
         double in = lowpass.process (x);
         if (age < kSettled)
         {
-            in *= smoothStep (std::min (1.0, ++age / (0.005 * fs))); // begins softly after restart()
+            in *= softStep (std::min (1.0, ++age / (0.005 * fs))); // begins softly after restart()
             if (age > (int) grain + 8)
                 age = kSettled;
         }

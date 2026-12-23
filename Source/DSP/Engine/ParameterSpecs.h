@@ -195,7 +195,7 @@ struct Spec
     X (adRelease,      "adRelease",      "Damping Release",  Float,   20.0f, 2000.0f, 300.0f, 300.0f, "ms",  "Smart") \
     X (freezeMod,      "freezeMod",      "Freeze Modulation",Bool,     0.0f,   1.0f,    0.0f,   0.0f, "",    "Reverb") \
     /* v0.4: sound engine (sessions saved by earlier versions load as Classic), freeze modes */ \
-    X (engine,         "engine",         "Sound Engine",     Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Reverb") \
+    X (engine,         "engine",         "Sound Engine",     Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Reverb") \
     X (freezeMode,     "freezeMode",     "Freeze Mode",      Choice,   0.0f,   3.0f,    0.0f,   0.0f, "",    "Reverb") \
     /* decay slopes: times relative to Decay, levels relative to the first slope */ \
     X (slopes,         "slopes",         "Decay Slopes",     Choice,   0.0f,   2.0f,    0.0f,   0.0f, "",    "Shape") \
@@ -221,7 +221,7 @@ struct Spec
     /* v0.5: early-reflection microphones and walls (defaults: the omni pair and plain walls of v0.4) */ \
     X (erMicPattern,   "erMicPattern",   "Mic Pattern",      Choice,   0.0f,   5.0f,    0.0f,   0.0f, "",    "Early") \
     X (erMicAngle,     "erMicAngle",     "Mic Angle",        Float,    0.0f,  90.0f,   45.0f,   0.0f, "deg", "Early") \
-    X (erScatter,      "erScatter",      "Wall Diffusion",   Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Early") \
+    X (erScatter,      "erScatter",      "Wall Diffusion",   Float,    0.0f, 100.0f,  100.0f,   0.0f, "%",   "Early") \
     /* v0.5: tail motion without detuning (rotating feedback matrix, rate: Mod Rate) */ \
     X (motion,         "motion",         "Motion",           Float,    0.0f, 100.0f,    0.0f,   0.0f, "%",   "Reverb") \
     /* v0.5: fractional reads of the delay and ping-pong lines */ \

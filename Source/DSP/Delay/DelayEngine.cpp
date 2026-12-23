@@ -45,12 +45,13 @@ void DelayEngine::prepare (double sampleRate)
     flutter.prepare (fs);
     flutter.setShape (LfoShape::Sine);
     xfadeStep = 1.0 / (kCrossfadeS * fs);
-    freezeStep = 1.0 / (kFreezeFadeS * fs);
-    reverseStep = 1.0 / (kReverseFadeS * fs);
-    pitchStep = 1.0 / (kPitchFadeS * fs);
+    freezeMix.setTime (kFreezeFadeS, fs);
+    reverseMix.setTime (kReverseFadeS, fs);
+    pitchMix.setTime (kPitchFadeS, fs);
     tunedTo = 0.0;
     aTape = onePoleCoefficient (kTapeInertiaS, fs);
-    for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &duckGain, &monoMix, &driveAmount, &driveMix })
+    duckGain.setTimeConstant (0.020, fs);
+    for (SoftSmoother* s : { &feedbackGain, &crossGain, &monoMix, &driveAmount, &driveMix, &duckRange, &duckThreshold })
         s->setTimeConstant (0.020, fs);
     for (auto& g : tapGain)
         g.setTimeConstant (0.020, fs);
@@ -85,18 +86,21 @@ void DelayEngine::reset (bool clearMemory) noexcept
         k.pitch.restart();
         k.pitchBackwards.restart();
     }
-    reverseMix = settings.reverse ? 1.0 : 0.0;
+    reverseMix.snap (settings.reverse ? 1.0 : 0.0);
     reversing = settings.reverse;
     transposing = settings.pitchSemitones != 0.0;
-    pitchMix = transposing ? 1.0 : 0.0;
+    pitchMix.snap (transposing ? 1.0 : 0.0);
     transposingBackwards = transposing && reversing;
     xfade = 1.0;
-    freezeMix = settings.freeze ? 1.0 : 0.0;
-    for (OnePoleSmoother* s : { &feedbackGain, &crossGain, &wowDepth, &flutterDepth, &monoMix, &driveAmount, &driveMix })
+    xmix = 0.0;
+    freezeMix.snap (settings.freeze ? 1.0 : 0.0);
+    for (SoftSmoother* s : { &feedbackGain, &crossGain, &wowDepth, &flutterDepth, &monoMix, &driveAmount, &driveMix })
         s->snapToTarget();
     for (auto& g : tapGain)
         g.snapToTarget();
     duckGain.snap (1.0);
+    duckRange.snap (std::max (settings.duckRangeDb, 0.0));
+    duckThreshold.snap (settings.duckThresholdDb);
     duckDetector.reset();
     wow.reset();
     flutter.reset();
@@ -147,7 +151,8 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
     wow.setRate (std::clamp (s.wowRateHz, 0.05, 5.0));
     flutter.setRate (std::clamp (s.flutterRateHz, 2.0, 30.0));
     duckDetector.setTimes (std::max (s.duckAttackS, 0.0005), std::max (s.duckReleaseS, 0.005), fs);
-    aGlide = onePoleCoefficient (std::max (s.glideS, 0.005), fs);
+    glideW = 2.0 / (std::max (s.glideS, 0.005) * fs); // critically damped, as long as an exponential of glideS
+    glideDecay = std::exp (-glideW);
     feedbackGain.setTarget (settings.feedback);
     crossGain.setTarget (settings.crossFeedback);
 
@@ -159,6 +164,7 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
         auto& k = ch[(std::size_t) c];
         k.glideTarget = targets[c];
         k.backwards.setLength (targets[c]);
+        k.backwards.setSoft (s.softWindows);
     }
     const bool moved = std::abs (targets[0] - ch[0].readA) > 0.5 || std::abs (targets[1] - ch[1].readA) > 0.5;
     if (moved && xfade >= 1.0)
@@ -183,7 +189,7 @@ void DelayEngine::startCrossfade (double seconds) noexcept
         k.speed = 0.0;
     }
     xfadeStep = 1.0 / (seconds * fs);
-    xfade = 0.0;
+    xfade = xmix = 0.0;
 }
 
 double DelayEngine::saturate (double x, double drive) noexcept
@@ -202,7 +208,17 @@ double DelayEngine::readChannel (Channel& k, double modulation) noexcept
     const double maxRead = (double) k.line.getMaxDelay() - 3.0;
     if (settings.timeChange == TimeChange::Glide)
     {
-        k.readA = k.glideTarget + aGlide * (k.readA - k.glideTarget);
+        if (k.readA != k.glideTarget || k.speed != 0.0)
+        {
+            const double e = k.readA - k.glideTarget, v = k.speed; // starts and lands without a jump in pitch
+            k.readA = k.glideTarget + (e + (v + glideW * e)) * glideDecay;
+            k.speed = (v - glideW * (v + glideW * e)) * glideDecay;
+            if (std::abs (k.readA - k.glideTarget) < 1.0e-6 && std::abs (k.speed) < 1.0e-9)
+            {
+                k.readA = k.glideTarget;
+                k.speed = 0.0;
+            }
+        }
         return fractional (k.line, std::clamp (k.readA + modulation, 1.0, maxRead));
     }
     if (settings.timeChange == TimeChange::Tape && xfade >= 1.0)
@@ -224,7 +240,7 @@ double DelayEngine::readChannel (Channel& k, double modulation) noexcept
     if (xfade >= 1.0)
         return a;
     const double b = fractional (k.line, std::clamp (k.readB + modulation, 1.0, maxRead));
-    return a + xfade * (b - a);
+    return a + xmix * (b - a);
 }
 
 double DelayEngine::readOffset (const Channel& k, double offset) const noexcept
@@ -233,25 +249,23 @@ double DelayEngine::readOffset (const Channel& k, double offset) const noexcept
     const double a = fractional (k.line, std::clamp (k.readA + offset, 1.0, maxRead));
     if (settings.timeChange == TimeChange::Glide || xfade >= 1.0)
         return a;
-    return a + xfade * (fractional (k.line, std::clamp (k.readB + offset, 1.0, maxRead)) - a);
+    return a + xmix * (fractional (k.line, std::clamp (k.readB + offset, 1.0, maxRead)) - a);
 }
 
 void DelayEngine::process (double inL, double inR, double& outL, double& outR) noexcept
 {
-    const double freezeTarget = settings.freeze ? 1.0 : 0.0;
-    if (freezeMix < freezeTarget)
-        freezeMix = std::min (freezeTarget, freezeMix + freezeStep);
-    else if (freezeMix > freezeTarget)
-        freezeMix = std::max (freezeTarget, freezeMix - freezeStep);
+    freezeMix.setTarget (settings.freeze ? 1.0 : 0.0);
+    const double frozen = freezeMix.next();
 
     const double modulation = wowDepth.next() * wow.next() + flutterDepth.next() * flutter.next();
     const double reads[2] = { readChannel (ch[0], modulation), readChannel (ch[1], modulation) };
 
     // Repeat Pitch: the shifters read ahead by their own mean delay.
     double repeats[2] = { reads[0], reads[1] };
-    if (const double wanted = settings.pitchSemitones != 0.0 ? 1.0 : 0.0; pitchMix != wanted)
-        pitchMix = pitchMix < wanted ? std::min (wanted, pitchMix + pitchStep) : std::max (wanted, pitchMix - pitchStep);
-    if (pitchMix > 0.0)
+    pitchMix.setTarget (settings.pitchSemitones != 0.0 ? 1.0 : 0.0);
+    const double transposed = pitchMix.next();
+    const bool shifting = transposed > 0.0 || pitchMix.isMoving();
+    if (shifting)
         for (int c = 0; c < 2; ++c)
         {
             auto& k = ch[(std::size_t) c];
@@ -259,9 +273,9 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
                 k.pitch.restart(); // from silence, faded in with pitchMix
             double shifted = readOffset (k, modulation - k.pitch.meanDelay());
             k.pitch.process (&shifted, 1, 1.0);
-            repeats[c] += pitchMix * (shifted - repeats[c]);
+            repeats[c] += transposed * (shifted - repeats[c]);
         }
-    transposing = pitchMix > 0.0;
+    transposing = shifting;
 
     if (settings.timeChange == TimeChange::Hold && xfade >= 1.0)
     {
@@ -290,7 +304,7 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
             {
                 const double posB = std::clamp (settings.tapTime[t] * ch[0].readB, 1.0, maxRead);
                 const double vb = 0.5 * (fractional (ch[0].line, posB) + fractional (ch[1].line, posB));
-                v += xfade * (vb - v);
+                v += xmix * (vb - v);
             }
             const double pan = std::clamp (settings.tapPan[t], -1.0, 1.0);
             const double angle = 0.25 * kPi * (pan + 1.0); // constant-power pan law
@@ -301,6 +315,7 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     if (xfade < 1.0)
     {
         xfade = std::min (1.0, xfade + xfadeStep);
+        xmix = softStep (xfade);
         if (xfade >= 1.0)
             for (auto& k : ch)
                 k.readA = k.readB;
@@ -319,11 +334,11 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     for (int c = 0; c < 2; ++c)
     {
         const double sat = driven > 0.0 ? v[c] + driven * (saturate (v[c], drive) - v[c]) : v[c];
-        fbOut[c] = sat + freezeMix * (reads[c] - sat);
+        fbOut[c] = sat + frozen * (reads[c] - sat);
     }
-    const double fb = feedbackGain.next() * (1.0 - freezeMix) + kFreezeGain * freezeMix;
+    const double fb = feedbackGain.next() * (1.0 - frozen) + kFreezeGain * frozen;
     const double kx = crossGain.next();
-    const double inGain = 1.0 - freezeMix;
+    const double inGain = 1.0 - frozen;
     const double toMono = monoMix.next(), mono = 0.5 * (inL + inR);
     const double xL = (1.0 - toMono) * inL + toMono * mono, xR = (1.0 - toMono) * inR + toMono * mono;
     const double w[2] = { inGain * xL + fb * ((1.0 - kx) * fbOut[0] + kx * fbOut[1]),
@@ -334,40 +349,44 @@ void DelayEngine::process (double inL, double inR, double& outL, double& outR) n
     // Reverse: the output plays what goes into the lines backwards, chunk by chunk. The loop itself
     // keeps running forwards, so every repeat is heard reversed.
     double heard[2] = { repeats[0], repeats[1] };
-    const double reverseTarget = settings.reverse ? 1.0 : 0.0;
-    if (reverseMix != reverseTarget)
-        reverseMix = reverseMix < reverseTarget ? std::min (reverseTarget, reverseMix + reverseStep) : std::max (reverseTarget, reverseMix - reverseStep);
-    if (reverseMix > 0.0)
+    reverseMix.setTarget (settings.reverse ? 1.0 : 0.0);
+    const double reversed = reverseMix.next();
+    const bool backwards = reversed > 0.0 || reverseMix.isMoving();
+    if (backwards)
         for (int c = 0; c < 2; ++c)
         {
             auto& k = ch[(std::size_t) c];
             double back = k.backwards.process (w[c]);
-            if (pitchMix > 0.0) // what is played backwards has not been transposed for this repeat yet
+            if (shifting) // what is played backwards has not been transposed for this repeat yet
             {
                 if (! transposingBackwards)
                     k.pitchBackwards.restart();
                 double shifted = back;
                 k.pitchBackwards.process (&shifted, 1, 1.0);
-                back += pitchMix * (shifted - back);
+                back += transposed * (shifted - back);
             }
-            heard[c] += reverseMix * (back - heard[c]);
+            heard[c] += reversed * (back - heard[c]);
         }
     else if (reversing)
         for (auto& k : ch)
             k.backwards.reset(); // starts from silence the next time
-    reversing = reverseMix > 0.0;
-    transposingBackwards = reversing && pitchMix > 0.0;
+    reversing = backwards;
+    transposingBackwards = reversing && shifting;
 
     // Ducking of the output by the input level.
     double duck = 1.0;
-    if (settings.duckRangeDb > 0.0)
+    duckRange.setTarget (std::max (settings.duckRangeDb, 0.0));
+    if (duckRange.getTarget() <= 0.0 && duckRange.value() <= 0.0)
+        duckThreshold.snap (settings.duckThresholdDb); // idle: nothing to glide
+    duckThreshold.setTarget (settings.duckThresholdDb);
+    const double range = duckRange.next(), threshold = duckThreshold.next();
+    if (range > 0.0)
     {
         const double env = duckDetector.process (std::max (std::abs (inL), std::abs (inR)));
-        duck = fastDbToAmplitude (-duckingGainReductionDb (fastAmplitudeToDb (env), settings.duckThresholdDb, settings.duckRangeDb,
+        duck = fastDbToAmplitude (-duckingGainReductionDb (fastAmplitudeToDb (env), threshold, range,
                                                        kDuckSpanDb, kDuckKneeDb));
     }
-    duckGain.setTarget (duck);
-    const double d = duckGain.next();
+    const double d = duckGain.next (duck);
     outL = d * (heard[0] + tapsL);
     outR = d * (heard[1] + tapsR);
 }

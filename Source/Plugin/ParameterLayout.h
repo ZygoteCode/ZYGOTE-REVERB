@@ -11,8 +11,13 @@ namespace zygote::reverb::plugin
 /** Version of the saved state layout (stored as an attribute to migrate old sessions).
       1  v0.1 - v0.3
       2  v0.4: "engine" parameter; version 1 states load with the Classic 0.3 engine
-      3  v0.5: version 2 states made with the "Current" engine load with Classic 0.4 */
-inline constexpr int kStateVersion = 3;
+      3  v0.5: version 2 states made with the "Current" engine load with Classic 0.4
+      4  v0.6: version 3 states made with the "Current" engine load with Classic 0.5 */
+inline constexpr int kStateVersion = 4;
+
+/** What a parameter that is missing from a state or preset of an earlier version stands for, where that is not
+    today's default: the sound engine it was made with, and defaults that v0.6 has changed. False: today's default. */
+bool earlierDefault (const juce::String& parameterId, int version, float& plainValue) noexcept;
 
 /** Upper bound of the parameter count (fixed table, sends, EQ parameters), for allocation-free
     snapshots. A test checks numParameters() stays below it. */

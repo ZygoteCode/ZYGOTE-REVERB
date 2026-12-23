@@ -46,6 +46,9 @@ template <typename T>
 
 /** Crossfade curve on [0, 1]: no corner at either end, so a fade adds no audible tick. */
 [[nodiscard]] constexpr double smoothStep (double t) noexcept { return t * t * (3.0 - 2.0 * t); }
+/** 0 .. 1 with three continuous derivatives (v0.6). What a fade adds to a tone falls with the fourth power of
+    the distance in frequency: 30 ms of it leave less than -170 dB 5 kHz away (smoothStep over 20 ms: -96 dB). */
+[[nodiscard]] constexpr double softStep (double t) noexcept { return t * t * t * t * (35.0 + t * (-84.0 + t * (70.0 - 20.0 * t))); }
 
 /** A fade along smoothStep(t) that does not have to remember where it started: the share of the
     distance still to go that is covered between t0 and t1. */

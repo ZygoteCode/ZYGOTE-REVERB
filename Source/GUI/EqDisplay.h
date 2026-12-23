@@ -3,7 +3,7 @@
 #include "DSP/Analysis/TailAnalysis.h"
 #include "DSP/Eq/GraphicEq.h"
 #include "DSP/Eq/ParametricEq.h"
-#include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
+#include "DSP/Reverb/LateNetwork.h"
 #include "GUI/Displays.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -85,7 +85,7 @@ private:
     DisplayModel model;
     bool haveModel = false;
     reverb::GraphicEq geqIn, geqOut;
-    reverb::FeedbackDelayNetwork decayNet;
+    reverb::LateNetwork decayNet;
     double preparedFs = 0.0;
     std::array<std::vector<float>, 6> curves;     // bands on Stereo, Mid or Left (solid)
     std::array<std::vector<float>, 6> curvesAlt;  // bands on Stereo, Side or Right (dashed, when any)

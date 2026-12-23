@@ -46,7 +46,7 @@ struct SpaceControls
     int quality = 1;              // 0: 8 lines, 1: 16 lines, 2: 32 lines (raised automatically, see below)
     bool freeze = false;
     bool classic = false;         // the v0.3 sound: network, reflections and tail onset as they were
-    int generation = 5;           // sound engine: 3 (Classic 0.3, with classic), 4 (v0.4), 5 (current)
+    int generation = 6;           // sound engine: 3 (Classic 0.3, with classic), 4 (v0.4), 5 (v0.5), 6 (current)
     int slopes = 1;               // decay slopes (docs/FDN_THEORY.md section 9), time and level of each
     std::array<double, FdnStructure::kMaxSlopes> slopeTime { 1.0, 1.0, 1.0 };
     std::array<double, FdnStructure::kMaxSlopes> slopeLevelDb { 0.0, -120.0, -120.0 };

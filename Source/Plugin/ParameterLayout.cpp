@@ -43,6 +43,21 @@ namespace
     }
 } // namespace
 
+bool earlierDefault (const juce::String& id, int version, float& value) noexcept
+{
+    if (version >= 4)
+        return false;
+    if (id == "engine")
+        value = (float) juce::jmax (1, version); // 1: Classic 0.3, 2: Classic 0.4, 3: Classic 0.5
+    else if (id == "erScatter")
+        value = 0.0f;
+    else if (id == "snd_er_late")
+        value = 30.0f;
+    else
+        return false;
+    return true;
+}
+
 bool isExcludedFromPresets (const juce::String& id)
 {
     // Session settings: the bypass, the safety switches, and (v0.5) the A/B morph and MIDI control.

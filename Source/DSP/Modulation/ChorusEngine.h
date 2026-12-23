@@ -43,9 +43,8 @@ struct ChorusSettings
     panned sum reaches sum_v cos(.) / sqrt(8) ~ 2 at low frequencies, i.e. a loop gain of 1.4 at
     fb = 0.7 — found by the gain-bound analysis of the routing graph, docs/ROUTING.md.)
     Wet output only.
-    Changes while running never make a read jump: every voice keeps the delay it had, and the
-    distance to its new delay (whatever moved: delay, spread, shape, randomness, phases) dies out
-    with a time constant of 50 ms. Voices and pans fade with 20 ms. */
+    Changes while running never make a read jump (v0.6): delays, depths and gains move through
+    SoftSmoothers, and a new shape, rate or phase of the LFOs takes over as ControlRateLfo describes. */
 class ChorusEngine
 {
 public:
@@ -60,29 +59,23 @@ private:
     struct Voice
     {
         ControlRateLfo lfo, random;
-        double centre = 0.0;
         int source = 0;
-        double left = 0.0, right = 0.0, share = 0.0;                   // output gains, part of the feedback average
-        double leftTarget = 0.0, rightTarget = 0.0, shareTarget = 0.0;
-        double tau = 0.0, tauLow = 0.0;                                // delays of the last sample
-        double lag = 0.0, lagLow = 0.0;                                // distance to where they should be
-        double lagSpeed = 0.0, lagLowSpeed = 0.0;                      // its speed (critically damped, v0.5)
+        SoftSmoother centre;             // delay in the middle of the movement, samples
+        SoftSmoother left, right, share; // output gains, part of the feedback average
     };
 
     void settle() noexcept;
 
     double fs = 48000.0;
     ChorusSettings settings, requested;
-    bool configured = false, running = false, rejoin = false;
+    bool configured = false, running = false;
     int voicesRunning = 0, moving = 0; // samples until every fade has ended
-    double lagW = 0.0, lagDecay = 0.0, aGain = 0.0;
     DelayLine<double> lineL, lineR;       // band above the modulation crossover (all of it at low depth 100 %)
     DelayLine<double> lowL, lowR;         // band below the crossover
     SvfState splitLoL[2], splitLoR[2], splitHiL[2], splitHiR[2]; // Linkwitz-Riley 4th order (two stages each)
     GlidingSplit crossover;
-    double lowDepth = 1.0;
     std::array<Voice, kMaxVoices> voices;
-    OnePoleSmoother depthSmoothed, feedbackSmoothed;
+    SoftSmoother depthSmoothed, feedbackSmoothed, lowDepth, randomness;
     double fbSignal = 0.0;
 };
 

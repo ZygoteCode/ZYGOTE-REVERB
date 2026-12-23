@@ -1,6 +1,7 @@
 #include "DSP/Engine/AlgorithmModels.h"
 
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Reverb/ReverbSetup.h"
 
 #include <algorithm>
 #include <cmath>
@@ -52,6 +53,38 @@ namespace
         // Ambience
         { { 4.0, 8.0 }, { 16.0, 32.0 }, { 3.0, 2.5, 2.3 }, { 8.0, 6.0, 3.0 }, 0.78, 3, 0.60, 3, { 4.0, 8.0 }, 0.2, 2.0, 0x414D42u, 1.0 },
     };
+
+    // v0.6, the ring network (docs/RING_THEORY.md), at size 0 and size 1: the shortest line and all-pass, where
+    // the sound enters the chain; the time of one turn (with 32 lines); the size of the input diffuser, eight
+    // short all-passes for every model.
+    struct RingTable
+    {
+        double shortestMs[2];
+        double turnS[2];
+        double diffuserMs[2];
+        double trimDb; // measured: level of the v0.5 tail
+        std::uint64_t seed; // of the taps, signs and all-pass delays: the best of 200 over 18 settings
+    };
+    constexpr RingTable kRing[kNumAlgorithms] = {
+        { { 4.0, 6.0 }, { 0.90, 1.40 }, { 1.4, 2.0 }, -0.5, 199 },  // Room
+        { { 5.0, 8.0 }, { 1.00, 1.60 }, { 1.5, 2.2 }, -0.3, 180 },  // Chamber
+        { { 6.0, 10.0 }, { 1.30, 2.10 }, { 1.5, 2.4 }, -0.2, 182 }, // Hall
+        { { 9.0, 14.0 }, { 1.70, 2.70 }, { 1.8, 3.0 }, 0.3, 147 },  // Cathedral
+        { { 3.0, 5.0 }, { 1.10, 1.50 }, { 1.2, 1.8 }, -0.5, 97 },  // Plate
+        { { 3.0, 4.5 }, { 0.70, 1.00 }, { 1.2, 1.6 }, -1.0, 67 },  // Ambience
+    };
+    constexpr double kLongestLineMs = 300.0, kLongestStoreMs = 160.0;
+    constexpr double kMaxStoreMeanMs = 72.0, kMinStoreMeanMs = 8.0;
+    constexpr double kDiffuserMax = 0.86;      // coefficient of the input diffuser at 100 % diffusion
+
+    /** Longest value of a geometric series that starts at `shortest` and has the mean `mean`. */
+    double longestFor (double shortest, double mean) noexcept
+    {
+        double hi = 3.0 * mean;
+        for (int i = 0; i < 40 && hi > shortest; ++i)
+            hi = shortest + mean * std::log (hi / shortest);
+        return std::max (hi, 1.01 * shortest);
+    }
 
     double geometricMix (const double (&v)[2], double t) noexcept { return v[0] * std::pow (v[1] / v[0], t); }
 
@@ -112,6 +145,7 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
     room.reflectivity = t.reflectivity;
     room.maxOrder = t.maxOrder;
     m.early.dampingHz = std::clamp (c.earlyDampingHz, 1000.0, 20000.0);
+    m.early.roughWalls = c.generation >= 6;
 
     m.roomVolume = room.lx * room.ly * room.lz;
     m.mixingTimeS = (0.58 * std::sqrt (m.roomVolume) + 21.2) * 1.0e-3;
@@ -205,6 +239,48 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
                 s.outputScale = std::sqrt (pass / held); // within 0.5 dB rms of v0.4 (1.7 dB at most, small Ambience)
             }
         }
+    }
+    if (c.generation >= 6)
+    {
+        // The chain of all-pass layers: lines of the model's range, whatever the decay time (moving Decay
+        // never changes a delay), and all-passes that fill one turn up to its length.
+        const auto& r = kRing[index];
+        const double before = 1.0e3 * totalDelaySamples (lines, lo, hi, fs) / fs / lines + 0.5 * late.structure.scatterMs; // (v0.5: one pass)
+        const int asked = c.quality <= 0 ? 8 : (c.quality == 1 ? 16 : 32);
+        late.lines = slopes > 1 ? std::max (asked, 16) : asked;
+        // Mean line of the model's range (as in v0.5); the all-passes fill the turn, and lines that are few get longer.
+        const double shortest = geometricMix (r.shortestMs, size);
+        const double plainLo = geometricMix (t.minDelayMs, size), plainHi = geometricMix (t.maxDelayMs, size);
+        const double plain = (plainHi - plainLo) / std::log (plainHi / plainLo);
+        const double section = 1.0e3 * geometricMix (r.turnS, size) / (late.lines / 2);
+        const double storeMean = std::clamp (section - plain, kMinStoreMeanMs, kMaxStoreMeanMs);
+        late.minDelayMs = shortest;
+        late.maxDelayMs = std::min (kLongestLineMs, longestFor (shortest, std::max (plain, section - storeMean)));
+        const double lineMean = 1.0e3 * totalDelaySamples (late.lines, late.minDelayMs, late.maxDelayMs, fs) / fs / late.lines;
+        FdnStructure s;
+        s.polyphase = true;
+        s.ring = true;
+        s.slopes = slopes;
+        s.slopeTime = c.slopeTime;
+        s.slopeLevelDb = c.slopeLevelDb;
+        s.storeMinMs = std::min (shortest, 0.7 * storeMean);
+        s.storeMaxMs = std::min (kLongestStoreMs, longestFor (s.storeMinMs, storeMean));
+        s.allpass = 0.1 + 0.7 * clamp01 (c.diffusion);
+        // Level of v0.4 and v0.5: one pass of their network, but always of the model's own lines. (They stretched them for
+        // long decays; a level that depends on the decay time beyond energy ~ T60 swells the tail when it is shortened.)
+        s.passMs = 1.0e3 * totalDelaySamples (16, plainLo, plainHi, fs) / fs / 16.0 + 0.5 * t.scatterMs * (0.35 + 0.65 * clamp01 (c.diffusion));
+        s.passMs *= dbToPower (-r.trimDb);
+        late.seed = r.seed;
+        late.diffusion = kDiffuserMax * clamp01 (c.diffusion);
+        late.diffusionStages = 8;
+        late.diffusionSizeMs = geometricMix (r.diffuserMs, size);
+        late.diffusionDecays = true;
+        s.passMs *= setup::diffuserEnergy (late.diffusionStages, late.diffusionSizeMs, late.diffusion, t60); // short decays keep their level
+        late.structure = s;
+        // Fewer and longer sections than the lines of v0.5: a deeper movement in each keeps the width of a held
+        // tone in the tail (measured, docs/VALIDATION.md).
+        late.modDepthMs *= std::pow ((lineMean + storeMean) / before, 0.35);
+        m.modalDensityOk = true;
     }
     m.earlyOffsetDb = t.earlyOffsetDb;
     if (! c.classic && t.earlyOffsetDb < 0.0 && t.earlyOffsetDb > -100.0)

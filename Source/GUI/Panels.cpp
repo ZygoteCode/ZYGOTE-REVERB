@@ -80,9 +80,11 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "lowCross", "Crossover between the low and mid decay bands." },
         { "highCross", "Crossover between the mid and high decay bands." },
         { "preDelay", "Time between the dry sound and the first reflection." },
-        { "diffusion", "Input allpass diffusion of the tail: smooths the onset without changing the decay time." },
+        { "diffusion", "How much the all-pass sections blur the tail, at its input and all along the network. Low: separate echoes at the "
+                       "start; high: dense at once. The decay time does not change." },
         { "modulation", "Slow random modulation of the delay lines (depth scaled per algorithm)." },
-        { "quality", "Delay lines of the network. Raised automatically when the decay needs more modal density." },
+        { "quality", "Delay lines of the tail. Standard is already more even than noise; High doubles its resonances for very long, exposed "
+                     "tails; Eco saves CPU. (The classic engines raise the count by themselves when the decay needs it.)" },
         { "freezeMod", "While Freeze is fully engaged, also holds the delay-line modulation: the frozen tail stops drifting in pitch." },
         { "modXover", "Modulation EQ: crossover below which the chorus and flanger modulation is scaled by Low Depth." },
         { "modLowDepth", "Modulation EQ: chorus and flanger amount below the crossover, relative to above it (100 % = full band, "
@@ -168,7 +170,7 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "midiMorphCc", "A MIDI controller that drives the A/B Morph (0..127 -> 0..100 %), e.g. the mod wheel, until the MORPH control itself moves." },
         { "toneCorrection", "Jot's tonal correction: the tail's energy becomes flat over frequency, so a band that rings longer "
                             "(Low Decay above 1, decay EQ boosts) no longer sounds louder too. Changes the colour, not the decay." },
-        { "motion", "Movement of the tail without detuning: the feedback matrix turns slowly (speed: Mod Rate), so the "
+        { "motion", "Movement of the tail without detuning: the mixing inside the network turns slowly (speed: Mod Rate), so the "
                     "resonances keep moving and never ring. Unlike Modulation it changes no delay, so pitch stays put." },
         { "erMicPattern", "Polar pattern of the two virtual microphones. Omni hears every reflection alike; directional patterns "
                           "favour the reflections from the front and change the stereo image (figure-8: rear ones with inverted "
@@ -176,7 +178,7 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "erMicAngle", "How far each microphone turns from the source towards its side (45 = an XY pair, 55 = ORTF). "
                         "No effect with Omni." },
         { "erScatter", "Diffusing walls: share of every reflection that the walls scatter instead of mirroring. Scattered "
-                       "sound arrives as a short diffuse burst; higher orders are scattered more." },
+                       "sound arrives as a short diffuse burst; higher orders are scattered more. 0 % = mirrors, with every echo distinct." },
         { "dlyFeedback", "Repeats feedback. The feedback path is passive (filters, saturation, cross-feed), so it stays stable below 100 %." },
         { "dlyCross", "Share of the feedback sent to the opposite channel." },
         { "dlyTimeMode", "What a new delay time does. Crossfade: clean change in 40 ms. Glide: pitch bend proportional to the change. Tape: "
@@ -187,8 +189,8 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
                       "intervals drift. 0 = off. The repeats stay in time from 30 ms up (played backwards they come 30 ms late); the taps of Multi-Tap keep their pitch." },
         { "dlyInterp", "How the delay and ping-pong lines are read between samples (modulation, glides, tape). Hermite: "
                        "smooth when the time moves. Lagrange: flatter at high frequencies for repeats that sit between samples." },
-        { "engine", "Current: the v0.5 sound (a tail without metallic ringing in small rooms and plates, more exact EQs). "
-                    "Classic 0.4 and Classic 0.3: the sound of those versions; sessions and presets saved with them load this way." },
+        { "engine", "Current: the v0.6 sound (a tail that is dense from its first milliseconds and more even than noise, and controls that "
+                    "move without clicks). Classic 0.5, 0.4 and 0.3: the sound of those versions; sessions and presets saved with them load this way." },
         { "freezeMode", "What FREEZE does. Freeze: holds the tail, mutes the input. Infinite: holds the tail and keeps adding the input. "
                         "Near-Infinite: 90 s decay, input on. Kill Input: mutes the input and lets the tail ring out." },
         { "slopes", "Number of decay slopes of the late tail: the energy falls at several rates at once, as in coupled rooms." },

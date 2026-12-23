@@ -15,7 +15,7 @@
 #include "DSP/Modulation/FlangerEngine.h"
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
 #include "DSP/Reverb/EarlyReflections/EarlyReflections.h"
-#include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
+#include "DSP/Reverb/LateNetwork.h"
 #include "DSP/Routing/InteractionMatrix.h"
 
 #include <array>
@@ -34,6 +34,8 @@ struct LateSettings
     double diffusion = 0.6;       // input allpass coefficient
     int diffusionStages = 4;
     double diffusionSizeMs = 12.0;
+    bool diffusionDecays = false; // v0.6: the all-passes lose what the decay asks for in their time, so the tail does
+                                  // not repeat their echoes
     double modDepthMs = 0.25;
     double modRateHz = 0.5;
     double motion = 0.0;          // v0.5: depth of the rotating feedback matrix (0 .. 1), rate modRateHz
@@ -49,12 +51,13 @@ struct LateSettings
 
 /** Sets every design parameter of a late network at once (displays and tools; the engine applies
     changes one by one). */
-void configureLateNetwork (FeedbackDelayNetwork& fdn, const LateSettings& s, double sampleRate) noexcept;
+void configureLateNetwork (LateNetwork& fdn, const LateSettings& s, double sampleRate) noexcept;
 
 struct EarlySettings
 {
     RoomGeometry room;
     double dampingHz = 8000.0;
+    bool roughWalls = false; // v0.6 diffusers of the scattered reflections
 
     [[nodiscard]] bool sameGeometry (const EarlySettings& o) const noexcept
     {
@@ -100,6 +103,7 @@ struct EngineSettings
     VintageSettings vintage;      // v0.5: converters around the late tail and after the early reflections
 
     double preDelayS = 0.020;   // reverb pre-delay (early reflections and late tail)
+    bool wholeSamplePreDelay = false; // v0.6: the pre-delays are whole samples: no loss of treble in an interpolation
     double lateOffsetS = 0.010; // the late tail starts this much after the early reflections
     bool earlyOnTime = false;   // v0.5: what the early reflections send to the tail, already behind the
                                 // pre-delay, does not get it a second time
@@ -175,7 +179,7 @@ public:
 
     [[nodiscard]] const EngineTelemetry& getTelemetry() const noexcept { return telemetry; }
     [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
-    [[nodiscard]] const FeedbackDelayNetwork& getLateNetwork() const noexcept { return fdn; }
+    [[nodiscard]] const LateNetwork& getLateNetwork() const noexcept { return fdn; }
     /** v0.5: loop gains of the delay and the ping-pong, their feedback EQ included. */
     [[nodiscard]] double delayLoopGain() const noexcept { return delay.loopGainBound(); }
     [[nodiscard]] double pingPongLoopGain() const noexcept { return pingPong.loopGainBound(); }
@@ -208,7 +212,7 @@ private:
         alignas (32) double in[2][kChunk], dry[2][kChunk], feed[2][kChunk], wet[2][kChunk];
         double guard[kChunk], duck[kChunk], duckMove[kChunk];
         double inputGain[kChunk], dryGain[kChunk], wetGain[kChunk], outputGain[kChunk], width[kChunk];
-        double earlyLevel[kChunk], lateLevel[kChunk], preEarly[kChunk], preLate[kChunk], lateOffset[kChunk];
+        double earlyLevel[kChunk], lateLevel[kChunk];
         double fromEarly[2][kChunk]; // earlyOnTime: the tail's share of the early reflections
     };
 
@@ -231,7 +235,19 @@ private:
         return target == 0 ? j == kWetOutput
                            : (target == 1 && isReverbNode (j)) || (target == 2 && (j == (int) Node::LateTail || j == (int) Node::Convolution));
     }
-    /** Ducking gain of place j at sample i of the chunk (it moves in 20 ms when the target changes). */
+    /** Two channels of a pre-delay, sample by sample in place: push, then read where the tap is. */
+    static void preDelay (DelayLine<float> (&lines)[2], FadingTap& tap, double* l, double* r, int n) noexcept
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            lines[0].push ((float) l[i]);
+            lines[1].push ((float) r[i]);
+            tap.next();
+            l[i] = tap ([&] (double d) { return lines[0].readLinear (d); });
+            r[i] = tap ([&] (double d) { return lines[1].readLinear (d); });
+        }
+    }
+    /** Ducking gain of place j at sample i of the chunk (it moves in 30 ms when the target changes). */
     [[nodiscard]] double duckGain (const Chunk& c, int j, int i) const noexcept
     {
         const bool was = isDucked (duckTargetBefore, j), is = isDucked (duckTarget, j);
@@ -253,7 +269,8 @@ private:
 
     // Nodes
     EarlyReflections early;
-    FeedbackDelayNetwork fdn;
+    LateNetwork fdn;
+    bool lateWaiting = false; // the other late network is wanted but still busy: it gets the settings when it is ready
     AllpassDiffuser lateDiffuser[2], diffusionNode[2];
     DelayEngine delay;
     PingPongEngine pingPong;
@@ -266,7 +283,7 @@ private:
     FadingBiquad bassMonoHp[2];   // v0.5: 4th-order Linkwitz-Riley high-pass of the wet's side ...
     FadingBiquad bassMonoAp;      // ... and the all-pass its two bands add up to, for the mid
     double bassMonoNow = 0.0;     // frequency the filters are set to (0: not set)
-    double bassMonoMix = 0.0;     // 0 .. 1, glides in 20 ms when switched
+    SoftSwitch bassMonoMix;
     SpectrumTap* spectrumTap = nullptr; // v0.5 live analyser feed (owned by the plug-in)
     bool tapOutput = true;
     double tapWet[2][kChunk] {};
@@ -290,21 +307,23 @@ private:
     void updateAdaptiveDecay (int samples) noexcept;
     SmartProcessor smart;
     DelayLine<float> preEarly[2], preLate[2], earlyToLate[2];
-    OnePoleSmoother preEarlySamples, preLateSamples, lateOffsetSamples;
+    FadingTap preEarlySamples, preLateSamples, lateOffsetSamples;
     double earlyPatternGain = 1.0;
 
     // Graph state
     double sendNow[kNumNodes + 1][kNumNodes + 1] {};
     double sendTarget[kNumNodes + 1][kNumNodes + 1] {};
+    SoftSmoother sendCourse[kNumNodes + 1][kNumNodes + 1]; // of sendNow
     double nodeGain[kNumNodes] {}, nodeGainTarget[kNumNodes] {};
+    SoftSwitch nodeSwitch[kNumNodes]; // of nodeGain
     bool dirty[kNumNodes] {};           // faded out, being cleared: silent until clean
     std::size_t cleared[kNumNodes] {};  // bytes
     double yPrev[kNumNodes][2] {};
-    double aSend = 0.0, nodeStep = 0.0;
+    double nodeStep = 0.0;
     bool sendsSettled = true; // all sendNow == sendTarget: the per-sample smoothing loop is skipped
 
     // Output stage
-    OnePoleSmoother inputGain, dryGain, wetGain, outputGain, widthSmoothed, earlyLevel, lateLevel;
+    SoftSmoother inputGain, dryGain, wetGain, outputGain, widthSmoothed, earlyLevel, lateLevel;
     FadingBiquad wetLowCut[2], wetHighCut[2];
     int duckTarget = 0, duckTargetBefore = 0;
     double duckTargetFade = 1.0;

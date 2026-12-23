@@ -226,6 +226,35 @@ TEST_CASE ("Sessions of v0.4 keep its engine; damaged values fall back to their 
     CHECK (getPlain (b, "wet") == Catch::Approx (-6.0f).epsilon (1.0e-3));
 }
 
+TEST_CASE ("Sessions of v0.5 keep its engine in both A/B slots", "[plugin][review][state]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    ZygoteReverbProcessor a;
+    setPlain (a, "decay", 3.0f);
+    a.getEditHistory().copyToOtherSlot();
+    a.getEditHistory().selectSlot (1);
+    setPlain (a, "decay", 5.0f);
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    auto tree = juce::ValueTree::fromXml (*xml);
+    tree.setProperty ("stateVersion", 3, nullptr);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+
+    ZygoteReverbProcessor b;
+    b.setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (std::lround (getPlain (b, "engine")) == 3); // what v0.5 called "Current"
+    b.getEditHistory().selectSlot (0);
+    CHECK (getPlain (b, "decay") == Catch::Approx (3.0f).epsilon (1.0e-3));
+    CHECK (std::lround (getPlain (b, "engine")) == 3);
+    // A state of this version is left alone.
+    ZygoteReverbProcessor c;
+    c.setStateInformation (state.getData(), (int) state.getSize());
+    CHECK (std::lround (getPlain (c, "engine")) == 0);
+}
+
 TEST_CASE ("reset() leaves no tail, no held note and no controller behind", "[plugin][review][midi]")
 {
     juce::ScopedJuceInitialiser_GUI juce;

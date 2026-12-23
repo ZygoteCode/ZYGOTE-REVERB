@@ -180,4 +180,46 @@ void mixDown (const double (*x)[FdnBlock::kSamples], const double* gains, int li
     for (int k = 0; k < N / 4; ++k)
         acc[k].store (out + 4 * k);
 }
+
+template <class V>
+void runChain (const double (*x)[FdnBlock::kSamples], ChainBlock& c) noexcept
+{
+    constexpr int N = FdnBlock::kSamples;
+    const V half = V::set (0.70710678118654752440);
+    for (int g = 0; g < c.lines; g += 4)
+    {
+        V s1 = V::load (c.tone.s1 + g), s2 = V::load (c.tone.s2 + g);
+        const V gain = V::load (c.gain + g), through = V::load (c.through + g), stored = V::load (c.stored + g);
+        const V keep = V::load (c.keep + g), back = V::load (c.back + g);
+        for (int n = 0; n < N; n += 4)
+        {
+            V r[4], in[4], z[4], next[4];
+            for (int k = 0; k < 4; ++k)
+            {
+                r[k] = V::load (c.read[g + k] + n);
+                in[k] = V::load (x[g + k] + n);
+            }
+            V::transpose (r[0], r[1], r[2], r[3]); // four lines of one sample
+            V::transpose (in[0], in[1], in[2], in[3]);
+            for (int k = 0; k < 4; ++k)
+            {
+                V s = shelf (c.tone, g, gain * r[k], s1, s2);
+                if (c.holding)
+                    s = s + V::set (c.hold[n + k]) * (r[k] - s);
+                z[k] = through * in[k] + stored * s;
+                next[k] = keep * in[k] + back * s;
+            }
+            V::transpose (z[0], z[1], z[2], z[3]);
+            V::transpose (next[0], next[1], next[2], next[3]);
+            for (int k = 0; k < 4; ++k)
+                next[k].store (c.next[g + k] + n);
+            (half * (z[0] + z[1])).store (c.out[g] + n);
+            (half * (z[0] - z[1])).store (c.out[g + 1] + n);
+            (half * (z[2] + z[3])).store (c.out[g + 2] + n);
+            (half * (z[2] - z[3])).store (c.out[g + 3] + n);
+        }
+        s1.store (c.tone.s1 + g);
+        s2.store (c.tone.s2 + g);
+    }
+}
 } // namespace zygote::reverb::kernel

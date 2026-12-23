@@ -67,12 +67,15 @@ void routeNodes (std::vector<float>& v, std::initializer_list<int> nodes)
 TEST_CASE ("No control clicks when it is changed while the engine sounds", "[engine][smoothing]")
 {
     // A 1 kHz tone runs through the node of each group; every control of the group jumps to the far
-    // end of its range and back. A step anywhere in the signal shows above 6 kHz.
+    // end of its range and back. A step anywhere in the signal shows above 6 kHz, on top of what the settings
+    // before and after it put there all the time (harmonics of the drive, the grain of a converter).
     // With a "+": the switches of the group are on, so that the controls behind them are heard.
     const std::string name = GENERATE (as<std::string> {}, "Output", "Reverb", "Shape", "DecayEq", "Early", "Delay", "PingPong", "Chorus",
                                        "Flanger", "Modulation", "Diffusion", "Convolution", "Smart", "Output+", "Reverb+", "Shape+", "DecayEq+",
                                        "Early+", "Smart+");
     const bool switched = name.back() == '+';
+    // (Chorus and flanger sweep a delay of 14 or 2 ms to the end of its range: a pitch bend with sidebands of its own.)
+    const double limit = name == "Chorus" || name == "Flanger" || name == "Modulation" ? -70.0 : -85.0;
     const std::string group = switched ? name.substr (0, name.size() - 1) : name;
     IrData ir;
     ir.sampleRate = kFs;
@@ -157,22 +160,117 @@ TEST_CASE ("No control clicks when it is changed while the engine sounds", "[eng
     for (int id = 0; id < kNumFixed; ++id)
     {
         const auto& p = all[(std::size_t) id];
-        // The two pre-delays glide on purpose (a pitch bend); shimmer and Repeat Pitch transpose the tone upwards; a
-        // gate snaps open in 0.5 ms; converters of 6 bits have a grain of their own.
-        if (p.group != group || id == preDelay || id == preDelaySync || id == convPreDelay || id == shimAmount || id == shimPitch
-            || id == shimTone || id == dlyPitch || id == bypass || id == gateThreshold || id == vinBits)
+        // Shimmer and Repeat Pitch transpose the tone upwards; converters of 6 bits and a tone that swings back and
+        // forth ten times a second have a grain of their own.
+        if (p.group != group || id == shimAmount || id == shimPitch || id == shimTone || id == dlyPitch || id == bypass || id == vinBits
+            || id == vinRate || id == vinAlias || id == protection) // (the output protection acts within a millisecond)
             continue;
-        const float home = v[(std::size_t) id], away = std::abs (p.max - home) >= std::abs (home - p.min) ? p.max : p.min;
+        const float top = id == inputGain || id == outputGain ? 6.0f : p.max; // (below the threshold of the protection)
+        const float home = v[(std::size_t) id], away = std::abs (top - home) >= std::abs (home - p.min) ? top : p.min;
+        double settled = run (12);
         for (const float value : { away, home })
         {
             v[(std::size_t) id] = value;
-            const double high = run (15); // 80 ms
+            const double high = run (20), after = run (12), always = 3.0 * std::max (settled, after); // 110 ms, 64 ms
+            settled = after;
             INFO (name << ": " << p.id << " -> " << value << ": " << amplitudeToDb (high) << " dB above 6 kHz, signal " << amplitudeToDb (signal) << " dB");
-            CHECK (high < dbToAmplitude (-45.0) * std::max (signal, 0.05));
+            CHECK (high < std::max (dbToAmplitude (limit) * std::max (signal, 0.05), always));
         }
         ++tested;
     }
     REQUIRE (tested > 1);
+}
+
+TEST_CASE ("Smoothers and switches: smooth at both ends, exact where they land", "[math][smoothing]")
+{
+    // The largest fourth difference of a course is what is left of it far away in frequency.
+    auto roughness = [] (const std::vector<double>& x) {
+        double worst = 0.0;
+        for (std::size_t i = 4; i < x.size(); ++i)
+            worst = std::max (worst, std::abs (x[i] - 4.0 * x[i - 1] + 6.0 * x[i - 2] - 4.0 * x[i - 3] + x[i - 4]));
+        return worst;
+    };
+    std::vector<double> soft, hard, fade;
+    SoftSmoother s;
+    s.setTimeConstant (0.020, kFs);
+    s.snap (0.0);
+    double one = 0.0;
+    const double a = onePoleCoefficient (0.020, kFs);
+    for (int i = 0; i < 30000; ++i)
+    {
+        if (i == 100)
+            s.setTarget (1.0);
+        soft.push_back (s.next());
+        one = i >= 100 ? 1.0 + a * (one - 1.0) : 0.0;
+        hard.push_back (one);
+    }
+    CHECK (s.value() == 1.0);
+    CHECK_FALSE (s.isSmoothing());
+    CHECK (std::abs (soft[100 + 960] - 0.57) < 0.02); // a mean delay of 20 ms
+    CHECK (roughness (soft) < 1.0e-5 * roughness (hard));
+    for (std::size_t i = 1; i < soft.size(); ++i)
+        REQUIRE (soft[i] >= soft[i - 1]);
+
+    SoftSwitch w;
+    w.setTime (0.030, kFs);
+    w.snap (0.0);
+    for (int i = 0; i < 6000; ++i)
+    {
+        w.setTarget (i >= 100 && i < 700 ? 1.0 : 0.0); // turned back in the middle of the way: it arrives first
+        fade.push_back (w.next());
+    }
+    CHECK (std::abs (*std::max_element (fade.begin(), fade.end()) - 1.0) < 1.0e-12);
+    CHECK (fade.back() == 0.0);
+    CHECK_FALSE (w.isMoving());
+    CHECK (roughness (fade) < 1.0e-5 * roughness (hard));
+
+    // A tap that moves reads the old and the new place, never one in between.
+    FadingTap t;
+    t.prepare (kFs);
+    t.setTarget (10.0);
+    t.snapToTarget();
+    t.setTarget (500.0);
+    double last = 0.0;
+    for (int i = 0; i < 2000; ++i)
+    {
+        t.next();
+        last = t ([] (double d) {
+            REQUIRE ((d == 10.0 || d == 500.0));
+            return d;
+        });
+        REQUIRE (last >= 10.0);
+        REQUIRE (last <= 500.0);
+    }
+    CHECK (last == 500.0);
+    CHECK_FALSE (t.isMoving());
+}
+
+TEST_CASE ("An LFO takes a new shape, phase and rate without a jump", "[modulation][smoothing]")
+{
+    ControlRateLfo lfo;
+    lfo.prepare (kFs);
+    lfo.setShape (LfoShape::Sine);
+    lfo.setRate (0.5);
+    lfo.reset (0.1);
+    Random rng (3u);
+    double last = lfo.next(), before = last, corner = 0.0, step = 0.0;
+    for (int i = 0; i < 200000; ++i)
+    {
+        if (i % 7000 == 6999)
+        {
+            lfo.setShape (rng.nextUniform() < 0.5 ? LfoShape::SmoothRandom : LfoShape::Sine);
+            lfo.setPhase (rng.nextUniform());
+            lfo.setRate (0.2 + 1.8 * rng.nextUniform());
+        }
+        const double v = lfo.next();
+        REQUIRE (std::abs (v) <= 1.0 + 1.0e-12);
+        step = std::max (step, std::abs (v - last));
+        corner = std::max (corner, std::abs (v - 2.0 * last + before));
+        before = last;
+        last = v;
+    }
+    CHECK (step < 3.0e-3);   // a course of 2 Hz moves by 2.6e-4 per sample, a crossfade of 50 ms by 1.8e-3
+    CHECK (corner < 1.0e-4);
 }
 
 //==================================================================================================
@@ -379,7 +477,7 @@ TEST_CASE ("Fading biquad: exact at rest, a wire when off, independent of the bl
         const double ideal = reference.process (x[k]);
         if (i >= 7000 && i < 9000) // long after the second change: the old states have died out
             settled = std::max (settled, std::abs (y[k] - ideal));
-        if (i >= 9000 + 961)
+        if (i >= 9000 + 1441)
             REQUIRE (y[k] == x[k]);
     }
     REQUIRE (settled < 1.0e-9);

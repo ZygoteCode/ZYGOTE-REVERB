@@ -107,11 +107,15 @@ private:
     double fs = 48000.0;
 };
 
-/** Parametric EQ with 8 independent bands (type, frequency, gain, Q, stereo mode, enable).
-    Frequency, gain and Q are smoothed (20 ms, coefficients recomputed every 16 samples on the TPT
-    SVF and, since v0.5, interpolated sample by sample in between: no steps); enabling, disabling and changing a band's type or stereo mode
-    crossfade the band in and out (20 ms), so automation never clicks. Bands of mode Mid/Side work
-    on M = (L+R)/2, S = (L-R)/2. No allocation. */
+/** Parametric EQ with 8 independent bands (type, frequency, gain, Q, stereo mode, enable). Bands of
+    mode Mid/Side work on M = (L+R)/2, S = (L-R)/2. No allocation.
+
+    Any change of the settings builds a second, finished cascade next to the running one and moves from
+    the output of the old to the output of the new within 30 ms along softStep() (v0.6): both are exact at
+    every moment, a change of type or stereo mode no longer passes through silence, and nothing is left
+    above -120 dB of the clicks that moving coefficients make. A band that hardly moves goes on from the
+    state of its predecessor. A change during a crossfade waits for its end, so a control that keeps moving
+    is followed in steps of 30 ms, each of them smooth. */
 class ParametricEq
 {
 public:
@@ -119,17 +123,17 @@ public:
     void reset() noexcept;
     void setSettings (const ParametricEqSettings& s) noexcept;
 
-    /** Any number of samples in place. Once every band has settled, the active bands run together
-        as one vectorised cascade (SvfCascade). */
+    /** Any number of samples in place. The active bands run together as one vectorised cascade (SvfCascade). */
     void process (double* l, double* r, int n) noexcept;
     void process (double& l, double& r) noexcept
     {
-        if (active)
+        running = true;
+        if (isActive())
             process (&l, &r, 1);
     }
 
     /** True while any band is on or fading (otherwise process() is a no-op). */
-    [[nodiscard]] bool isActive() const noexcept { return active; }
+    [[nodiscard]] bool isActive() const noexcept { return pending || fadeLeft > 0 || chains[(std::size_t) now].numRuns > 0; }
 
     /** Response of the target settings at `freqHz` (for displays). */
     [[nodiscard]] StereoResponse response (double freqHz) const noexcept;
@@ -147,22 +151,6 @@ public:
     static double maxGainOf (const ParametricEqSettings& s, double sampleRate) noexcept;
 
 private:
-    struct Band
-    {
-        EqBandSettings target;
-        EqBandType type = EqBandType::Bell;
-        EqStereoMode stereo = EqStereoMode::Stereo;
-        double logF = 0.0, gain = 0.0, logQ = 0.0, gainSpeed = 0.0; // gainSpeed: dB per control period (v0.5)
-        double mix = 0.0, mixTarget = 0.0;
-        bool smoothing = false;
-        EqBandDesign design;
-        EqBandDesign from;          // v0.5: design at the start of the control period while gliding ...
-        bool interpolating = false; // ... and the coefficients move to `design` sample by sample
-        // The fitted 24 dB/octave high cut is worked out once per change, for the target. On the way
-        // the band runs the plain matched pair plus the difference of the output gains (the poles are
-        // the same), which glides along.
-        double fit[2][3] {}, fitTarget[2][3] {};
-    };
     struct Run // neighbouring bands processed together, in left/right or in mid/side
     {
         int firstStage = 0, stages = 0;
@@ -170,24 +158,26 @@ private:
         std::array<int, 2 * kParametricBands> used {}; // the stages that do something, in order
         int numUsed = 0;
     };
+    struct Chain // the cascade of one state of the settings
+    {
+        SvfCascade cascade {}; // band i: stages 2 i and 2 i + 1; channels left/right or mid/side
+        std::array<bool, kParametricBands> on {};
+        std::array<EqBandSettings, kParametricBands> band {};
+        std::array<Run, kParametricBands> runs {};
+        int numRuns = 0; // 0: a plain wire
+    };
 
-    void redesign (Band& b) noexcept;
-    void aimFit (Band& b) noexcept;
-    [[nodiscard]] bool isFitted (const Band& b) const noexcept { return settings.matching == EqMatching::MatchedFit && b.type == EqBandType::HighCut24; }
-    void updateControl() noexcept;
-    void clearState (int band) noexcept;
-    void loadBand (int band) noexcept;
-    void settle() noexcept;
+    void load (Chain& c) const noexcept;
+    void startFade() noexcept;
+    static void clearStates (Chain& c) noexcept;
+    static void run (Chain& c, double* l, double* r, int n) noexcept;
 
     double fs = 48000.0;
     ParametricEqSettings settings;
-    std::array<Band, kParametricBands> bands {};
-    double aControl = 0.0, mixStep = 0.0, gainW = 0.0, gainDecay = 0.0;
-    SvfCascade cascade {}; // band i: stages 2 i and 2 i + 1; channels left/right or mid/side
-    std::array<Run, kParametricBands> runs {};
-    int numRuns = 0;
-    int counter = 0;
-    bool active = false, settled = false;
+    std::array<Chain, 2> chains;
+    int now = 0;                        // the running one
+    int fadeLeft = 0, fadeLength = 1;   // samples of the crossfade to the other one
+    bool pending = false, running = false; // running: something was processed since the last reset
     mutable double cachedMaxGain = 1.0; // (audio thread, like everything here)
     mutable bool maxGainStale = true;
 };

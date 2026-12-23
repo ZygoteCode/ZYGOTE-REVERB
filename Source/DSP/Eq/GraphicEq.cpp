@@ -14,8 +14,7 @@ namespace
     constexpr double kWidthExponent = 0.7;
     constexpr double kTikhonov = 1.0e-4;
     constexpr double kMaxBellDb = 48.0; // alternating +-12 dB sliders need ~37 dB bells (31 bands, Q 2)
-    constexpr int kControlInterval = 16;
-    constexpr double kSmoothS = 0.020;
+    constexpr double kFadeS = 0.030; // from one state of the settings to the next
     constexpr int kGridPoints = 200;
     constexpr double kFineBetweenWeight = 0.2; // fine design: weight of the points between centre and midpoint
 } // namespace
@@ -265,7 +264,6 @@ int GraphicEq::configOf (int bands, bool fine) noexcept
 void GraphicEq::prepare (double sampleRate)
 {
     fs = sampleRate;
-    upper.resize (1); // the fine design's second cascade (bells 33 .. 64)
     for (int c = 0; c < 3; ++c)
     {
         double centres[kSlots], q[kSlots];
@@ -292,27 +290,26 @@ void GraphicEq::prepare (double sampleRate)
             weights[j] = (j % 2 == 0) ? 1.0 : kFineBetweenWeight;
         designers[(std::size_t) c + 3].prepare (fineCentres, fineQ, fine, fs, weights);
     }
-    mixStep = 1.0 / (kSmoothS * fs);
-    aControl = 1.0 - std::exp (-(double) kControlInterval / (kSmoothS * fs));
-    config = configOf (settings.bands, settings.fine);
-    pendingConfig = config;
+    fadeLength = std::max (1, (int) std::lround (kFadeS * fs));
     design();
-    gains = gainsTarget;
-    applyCoefficients();
     reset();
 }
 
 void GraphicEq::reset() noexcept
 {
-    clearState();
-    config = pendingConfig;
-    stereo = settings.stereo;
-    gains = gainsTarget;
-    applyCoefficients();
-    mixTarget = (config >= 0) ? 1.0 : 0.0;
-    mix = mixTarget;
-    gliding = false;
-    counter = 0;
+    now = 0;
+    fadeLeft = 0;
+    pending = running = false;
+    load (chains[0]);
+    clearStates (chains[0]);
+}
+
+void GraphicEq::resetToWire() noexcept
+{
+    settings = {};
+    design();
+    reset();
+    running = true; // what is set next fades in
 }
 
 void GraphicEq::design() noexcept
@@ -396,33 +393,31 @@ void GraphicEq::design() noexcept
     cachedMaxGain = (settings.stereo == EqStereoMode::Stereo) ? processed : std::max (1.0, processed);
 }
 
-void GraphicEq::clearState() noexcept
+void GraphicEq::clearStates (Chain& c) noexcept
 {
-    std::memset (cascade.ic1, 0, sizeof cascade.ic1);
-    std::memset (cascade.ic2, 0, sizeof cascade.ic2);
-    for (auto& u : upper)
+    for (auto& b : c.bank)
     {
-        std::memset (u.ic1, 0, sizeof u.ic1);
-        std::memset (u.ic2, 0, sizeof u.ic2);
+        std::memset (b.ic1, 0, sizeof b.ic1);
+        std::memset (b.ic2, 0, sizeof b.ic2);
     }
 }
 
-void GraphicEq::applyCoefficients() noexcept
+void GraphicEq::load (Chain& c) const noexcept
 {
-    if (config < 0)
+    c.config = configOf (settings.bands, settings.fine);
+    c.stereo = settings.stereo;
+    if (c.config < 0)
         return;
-    const auto& d = designers[(std::size_t) config];
+    const auto& d = designers[(std::size_t) c.config];
     // Channel 0 is left or mid, channel 1 right or side; the one that is not processed gets identities.
-    const bool on[2] = { stereo != EqStereoMode::Right && stereo != EqStereoMode::Side,
-                         stereo != EqStereoMode::Left && stereo != EqStereoMode::Mid };
-    const int stages = (d.size() + 7) & ~7; // whole groups of the kernel
-    for (int k = 0; k < std::min (stages, 2 * SvfCascade::kMaxStages); ++k)
+    const bool on[2] = { c.stereo != EqStereoMode::Right && c.stereo != EqStereoMode::Side,
+                         c.stereo != EqStereoMode::Left && c.stereo != EqStereoMode::Mid };
+    const int stages = std::min ((d.size() + 7) & ~7, 2 * SvfCascade::kMaxStages); // whole groups of the kernel
+    for (int k = 0; k < stages; ++k)
     {
-        const auto c = k < d.size() ? svfBell (d.centre (k), d.quality (k), gains[(std::size_t) k], fs) : SvfCoefficients {};
-        bell[(std::size_t) k] = c;
+        const auto bell = k < d.size() ? svfBell (d.centre (k), d.quality (k), gainsTarget[(std::size_t) k], fs) : SvfCoefficients {};
         for (int ch = 0; ch < 2; ++ch)
-            if (k < SvfCascade::kMaxStages || ! upper.empty())
-                setCascadeStage (k < SvfCascade::kMaxStages ? cascade : upper[0], k % SvfCascade::kMaxStages, ch, k < d.size() && on[ch] ? c : SvfCoefficients {});
+            setCascadeStage (c.bank[(std::size_t) (k / SvfCascade::kMaxStages)], k % SvfCascade::kMaxStages, ch, on[ch] ? bell : SvfCoefficients {});
     }
 }
 
@@ -430,57 +425,37 @@ void GraphicEq::setSettings (const GraphicEqSettings& s) noexcept
 {
     if (s == settings)
         return;
-    const int newConfig = configOf (s.bands, s.fine);
     settings = s;
     design();
-    pendingConfig = newConfig;
-    if (newConfig != config || s.stereo != stereo)
-    {
-        mixTarget = 0.0; // fade out; switch size or stereo mode at silence; fade back in
-    }
+    if (running)
+        pending = true;
     else
-    {
-        gliding = true;
-        mixTarget = (config >= 0) ? 1.0 : 0.0;
-    }
+        load (chains[(std::size_t) now]); // nothing heard yet
 }
 
-void GraphicEq::runGliding (double* l, double* r, int n, int first) noexcept
+void GraphicEq::startFade() noexcept
 {
-    // The coefficients move on straight lines from the last set to the newest, sample by sample: in steps of
-    // 16 samples ten bands that move together were a click (the tone correction, when a decay time jumps).
-    const bool on[2] = { stereo != EqStereoMode::Right && stereo != EqStereoMode::Side,
-                         stereo != EqStereoMode::Left && stereo != EqStereoMode::Mid };
-    for (int k = 0; k < kBells[config] && (k < SvfCascade::kMaxStages || ! upper.empty()); ++k)
-    {
-        const auto& p = bellBefore[(std::size_t) k];
-        const auto& q = bell[(std::size_t) k];
-        auto& bank = k < SvfCascade::kMaxStages ? cascade : upper[0];
-        const int stage = k % SvfCascade::kMaxStages;
-        for (int i = 0; i < n; ++i)
+    const auto& from = chains[(std::size_t) now];
+    auto& to = chains[(std::size_t) (1 - now)];
+    pending = false;
+    load (to);
+    if (from.config == to.config && from.stereo == to.stereo) // the same bells with other gains go on from their states
+        for (std::size_t b = 0; b < to.bank.size(); ++b)
         {
-            const double t = (double) (first + i + 1) / kControlInterval;
-            SvfCoefficients c;
-            c.g = p.g + t * (q.g - p.g);
-            c.k = p.k + t * (q.k - p.k);
-            c.a1 = 1.0 / (1.0 + c.g * (c.g + c.k));
-            c.a2 = c.g * c.a1;
-            c.a3 = c.g * c.a2;
-            c.m0 = p.m0 + t * (q.m0 - p.m0);
-            c.m1 = p.m1 + t * (q.m1 - p.m1);
-            c.m2 = p.m2 + t * (q.m2 - p.m2);
-            for (int ch = 0; ch < 2; ++ch)
-                setCascadeStage (bank, stage, ch, on[ch] ? c : SvfCoefficients {});
-            l[i] = processCascadeStage (bank, stage, 0, l[i]);
-            r[i] = processCascadeStage (bank, stage, 1, r[i]);
+            std::memcpy (to.bank[b].ic1, from.bank[b].ic1, sizeof to.bank[b].ic1);
+            std::memcpy (to.bank[b].ic2, from.bank[b].ic2, sizeof to.bank[b].ic2);
         }
-    }
+    else
+        clearStates (to);
+    fadeLeft = from.config >= 0 || to.config >= 0 ? fadeLength : 0;
 }
 
-void GraphicEq::run (double* l, double* r, int n, int first) noexcept
+void GraphicEq::run (Chain& c, double* l, double* r, int n) noexcept
 {
-    const int stages = std::min ((kBells[config] + 7) & ~7, 2 * SvfCascade::kMaxStages);
-    const bool midSide = stereo == EqStereoMode::Mid || stereo == EqStereoMode::Side;
+    if (c.config < 0)
+        return;
+    const int stages = std::min ((kBells[c.config] + 7) & ~7, 2 * SvfCascade::kMaxStages);
+    const bool midSide = c.stereo == EqStereoMode::Mid || c.stereo == EqStereoMode::Side;
     if (midSide)
         for (int i = 0; i < n; ++i)
         {
@@ -488,16 +463,9 @@ void GraphicEq::run (double* l, double* r, int n, int first) noexcept
             l[i] = m;
             r[i] = s;
         }
-    if (first >= 0)
-    {
-        runGliding (l, r, n, first);
-    }
-    else
-    {
-        vectorKernels().svfCascade (cascade, 0, std::min (stages, SvfCascade::kMaxStages), l, r, n);
-        if (stages > SvfCascade::kMaxStages && ! upper.empty())
-            vectorKernels().svfCascade (upper[0], 0, stages - SvfCascade::kMaxStages, l, r, n);
-    }
+    vectorKernels().svfCascade (c.bank[0], 0, std::min (stages, SvfCascade::kMaxStages), l, r, n);
+    if (stages > SvfCascade::kMaxStages)
+        vectorKernels().svfCascade (c.bank[1], 0, stages - SvfCascade::kMaxStages, l, r, n);
     if (midSide)
         for (int i = 0; i < n; ++i)
         {
@@ -510,72 +478,39 @@ void GraphicEq::run (double* l, double* r, int n, int first) noexcept
 void GraphicEq::process (double* l, double* r, int numSamples) noexcept
 {
     constexpr int kChunk = 64;
+    running = true;
     for (int done = 0; done < numSamples;)
     {
-        if (mix <= 0.0 && mixTarget <= 0.0)
+        if (fadeLeft == 0)
         {
-            if (pendingConfig != config || stereo != settings.stereo)
-            {
-                config = pendingConfig;
-                stereo = settings.stereo;
-                clearState();
-                gains = gainsTarget;
-                applyCoefficients();
-                mixTarget = (config >= 0) ? 1.0 : 0.0;
-            }
-            if (mixTarget <= 0.0)
+            if (pending)
+                startFade();
+            if (fadeLeft == 0 && chains[(std::size_t) now].config < 0)
                 return;
         }
-        if (counter == 0 && gliding && config >= 0)
-        {
-            bool finished = true;
-            for (int k = 0; k < kBells[config]; ++k)
-            {
-                double& g = gains[(std::size_t) k];
-                g += aControl * (gainsTarget[(std::size_t) k] - g);
-                if (std::abs (gainsTarget[(std::size_t) k] - g) > 1.0e-4)
-                    finished = false;
-                else
-                    g = gainsTarget[(std::size_t) k];
-            }
-            gliding = ! finished;
-            bellBefore = bell;
-            applyCoefficients();
-        }
-        // While the gains glide there is a new set of coefficients every 16 samples, reached in a straight line.
-        // A fade ends at the end of a piece, so what follows does not depend on the block size.
-        int n = std::min (numSamples - done, gliding ? kControlInterval - counter : kChunk);
-        if (mix != mixTarget)
-        {
-            int left = 0;
-            for (double m = mix; left < n && m != mixTarget; ++left)
-                m = nextMix (m);
-            n = left;
-        }
-        const int first = gliding ? counter : -1;
-        counter = gliding ? (counter + n) % kControlInterval : 0;
         double* const x = l + done;
         double* const y = r + done;
-        if (mix >= 1.0 && mixTarget >= 1.0)
+        int n = std::min (numSamples - done, kChunk);
+        if (fadeLeft == 0)
         {
-            run (x, y, n, first);
-        }
-        else if (config >= 0)
-        {
-            double dryL[kChunk], dryR[kChunk];
-            std::copy (x, x + n, dryL);
-            std::copy (y, y + n, dryR);
-            run (x, y, n, first);
-            for (int i = 0; i < n; ++i)
-            {
-                mix = nextMix (mix);
-                x[i] = dryL[i] + mix * (x[i] - dryL[i]);
-                y[i] = dryR[i] + mix * (y[i] - dryR[i]);
-            }
+            run (chains[(std::size_t) now], x, y, n);
         }
         else
         {
-            mix = 0.0;
+            n = std::min (n, fadeLeft);
+            double a[kChunk], b[kChunk];
+            std::copy (x, x + n, a);
+            std::copy (y, y + n, b);
+            run (chains[(std::size_t) now], a, b, n);
+            run (chains[(std::size_t) (1 - now)], x, y, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const double g = softStep (1.0 - (double) --fadeLeft / fadeLength);
+                x[i] = a[i] + g * (x[i] - a[i]);
+                y[i] = b[i] + g * (y[i] - b[i]);
+            }
+            if (fadeLeft == 0)
+                now = 1 - now;
         }
         done += n;
     }

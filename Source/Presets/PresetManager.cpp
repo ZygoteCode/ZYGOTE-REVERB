@@ -308,14 +308,16 @@ float PresetManager::valueFor (juce::RangedAudioParameter& parameter, const juce
     const auto pid = parameter.getParameterID();
     const auto value = params[juce::Identifier (pid)];
     if (value.isVoid())
-        return schemaVersion < 2 && pid == "engine" ? parameter.convertTo0to1 (1.0f) // made with the v0.3 engine: sounds as it did
-                                                    : parameter.getDefaultValue();
+    {
+        float earlier = 0.0f; // the engine of its version, and the defaults of v0.5 where they have changed
+        return zygote::reverb::plugin::earlierDefault (pid, schemaVersion, earlier) ? parameter.convertTo0to1 (earlier) : parameter.getDefaultValue();
+    }
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (&parameter); choice != nullptr && value.isString())
     {
         // Choices (algorithm, modes, shapes) are stored by name, which is robust to reordering.
         int index = choice->choices.indexOf (value.toString(), true);
-        if (schemaVersion == 2 && pid == "engine" && index == 0)
-            index = 2; // "Current" of v0.4: applied with Classic 0.4, so it sounds as it did
+        if ((schemaVersion == 2 || schemaVersion == 3) && pid == "engine" && index == 0)
+            index = schemaVersion; // "Current" of v0.4 or v0.5: applied with Classic 0.4 or 0.5, so it sounds as it did
         return index >= 0 ? parameter.convertTo0to1 ((float) index) : parameter.getDefaultValue();
     }
     if (value.isBool())

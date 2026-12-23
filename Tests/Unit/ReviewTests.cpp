@@ -141,37 +141,43 @@ TEST_CASE ("A shorter decay never swells the tail on its way", "[review][fdn][de
 {
     // Between two distant designs the coefficients of the old and the new filter mixed to a loop gain of up to 9.9:
     // the bass of the tail rose by 6 to 13 dB before it died away.
-    const float which = GENERATE (0.0f, 1.0f, 2.0f), from = GENERATE (2.5f, 10.0f, 30.0f);
+    const float which = GENERATE (0.0f, 1.0f, 2.0f, 3.0f), from = GENERATE (2.5f, 10.0f, 30.0f);
     const float to = GENERATE (0.1f, 0.4f, 2.0f);
     auto v = onlyNodes ({ Node::LateTail });
     set (v, engine, which);
     set (v, decay, from);
     set (v, lowDecay, 4.0f);
     set (v, modulation, 0.0f);
-    auto e = std::make_unique<ZusteEngine>();
-    e->setSettings (mapToEngine (v.data(), 120.0, kFs));
-    e->prepare (kFs, 480);
-    Stereo tone { std::vector<float> (72000), std::vector<float> (72000) };
-    for (std::size_t i = 0; i < tone.l.size(); ++i)
-        tone.l[i] = tone.r[i] = (float) (0.2 * std::sin (kTwoPi * 80.0 * (double) i / kFs));
-    run (*e, mapToEngine (v.data(), 120.0, kFs), tone, 480);
-    Stereo tail { std::vector<float> (14400), std::vector<float> (14400) };
-    run (*e, mapToEngine (v.data(), 120.0, kFs), tail, 480);
-    // The loudest 25 ms of the tail (two periods) before the change and after it.
+    // The loudest 100 ms of the tail before the change and after it, and of a tail that is left alone.
     auto loudest = [] (const Stereo& x, std::size_t begin) {
         double most = 0.0;
-        for (std::size_t i = begin; i + 1200 <= x.l.size(); i += 600)
-            most = std::max (most, energy (x.l, i, i + 1200) + energy (x.r, i, i + 1200));
+        for (std::size_t i = begin; i + 4800 <= x.l.size(); i += 1200)
+            most = std::max (most, energy (x.l, i, i + 4800) + energy (x.r, i, i + 4800));
         return most;
     };
-    const double before = loudest (tail, 7200);
-    set (v, decay, to);
-    Stereo after { std::vector<float> (48000), std::vector<float> (48000) };
-    run (*e, mapToEngine (v.data(), 120.0, kFs), after, 480);
-    const double swell = 10.0 * std::log10 (loudest (after, 0) / before);
-    INFO ("engine " << which << ", " << from << " s -> " << to << " s: at most " << swell << " dB above the tail before");
-    // The tail of a tone beats a little. In Classic 0.3 a network with fewer lines is louder, as it always was, and
-    // a decay of 30 s has more of them.
+    auto render = [&] (bool changed) {
+        set (v, decay, from);
+        auto e = std::make_unique<ZusteEngine>();
+        e->setSettings (mapToEngine (v.data(), 120.0, kFs));
+        e->prepare (kFs, 480);
+        Stereo tone { std::vector<float> (72000), std::vector<float> (72000) };
+        for (std::size_t i = 0; i < tone.l.size(); ++i)
+            for (const double hz : { 59.0, 71.0, 80.0, 93.0, 107.0 }) // (the gain at a single one is a matter of luck)
+                tone.l[i] = tone.r[i] += (float) (0.1 * std::sin (kTwoPi * hz * (double) i / kFs));
+        run (*e, mapToEngine (v.data(), 120.0, kFs), tone, 480);
+        Stereo tail { std::vector<float> (24000), std::vector<float> (24000) };
+        run (*e, mapToEngine (v.data(), 120.0, kFs), tail, 480);
+        if (changed)
+            set (v, decay, to);
+        Stereo after { std::vector<float> (48000), std::vector<float> (48000) };
+        run (*e, mapToEngine (v.data(), 120.0, kFs), after, 480);
+        return std::pair { loudest (tail, 7200), loudest (after, 0) };
+    };
+    // The tail of tones beats by itself: the modes around them drift apart.
+    const auto [before, after] = render (true);
+    const double alone = std::max (before, render (false).second), swell = 10.0 * std::log10 (after / alone);
+    INFO ("engine " << which << ", " << from << " s -> " << to << " s: at most " << swell << " dB above the tail left alone");
+    // In Classic 0.3 a network with fewer lines is louder, as it always was, and a decay of 30 s has more of them.
     CHECK (swell < (which == 1.0f && from == 30.0f && to > 0.1f ? 5.0 : 1.5));
 }
 

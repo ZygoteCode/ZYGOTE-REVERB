@@ -7,9 +7,9 @@
 namespace zygote::reverb
 {
 /** A biquad that can be retuned or switched off while it runs: the old and the new filter crossfade
-    over 20 ms ("off" is a plain wire, which costs nothing once reached). A filter far from the old
+    over 30 ms along softStep() ("off" is a plain wire, which costs nothing once reached). A filter far from the old
     tuning warms up on the last ~10 ms of input before it fades in (v0.5). A change during a
-    crossfade waits for its end, so a control that keeps moving is followed in 20 ms steps. Moving
+    crossfade waits for its end, so a control that keeps moving is followed in 30 ms steps. Moving
     the coefficients instead would not do: for a cut at a low frequency nearly the whole change of
     the response sits in the last thousandth of the way. Before the first sample after reset() new
     settings apply at once. */
@@ -18,7 +18,7 @@ class FadingBiquad
 public:
     void prepare (double sampleRate)
     {
-        increment = 1.0 / (0.020 * sampleRate);
+        increment = 1.0 / (0.030 * sampleRate);
         int size = 1;
         while (size < (int) (0.010 * sampleRate))
             size *= 2;
@@ -60,7 +60,7 @@ public:
         if (fade >= 1.0)
             start(); // towards the newest settings, if they changed meanwhile
         else
-            return a + smoothStep (fade) * (b - a);
+            return a + softStep (fade) * (b - a);
         return b;
     }
 

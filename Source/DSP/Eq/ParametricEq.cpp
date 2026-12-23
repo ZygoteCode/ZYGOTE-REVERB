@@ -10,9 +10,7 @@ namespace zygote::reverb
 {
 namespace
 {
-    constexpr int kControlInterval = 16;
-    constexpr double kSmoothS = 0.020;
-    constexpr double kMaxGainDbPerSecond = 400.0;
+    constexpr double kFadeS = 0.030; // from one state of the settings to the next
 
     using C = std::complex<double>;
 
@@ -135,119 +133,59 @@ void ParametricEq::prepare (double sampleRate) noexcept
 {
     fs = sampleRate;
     maxGainStale = true;
-    aControl = 1.0 - std::exp (-(double) kControlInterval / (kSmoothS * fs));
-    gainW = kControlInterval / (0.5 * kSmoothS * fs); // critically damped, as quick as the 20 ms exponential
-    gainDecay = std::exp (-gainW);
-    mixStep = 1.0 / (kSmoothS * fs);
-    for (auto& b : bands)
-    {
-        b.logF = std::log (b.target.freqHz);
-        b.gain = b.target.gainDb;
-        b.logQ = std::log (b.target.q);
-        b.type = b.target.type;
-        b.stereo = b.target.stereo;
-        redesign (b);
-    }
+    fadeLength = std::max (1, (int) std::lround (kFadeS * fs));
     reset();
 }
 
 void ParametricEq::reset() noexcept
 {
-    for (auto& b : bands)
-    {
-        // Jump to the targets: a reset instance starts from silence, no fade needed.
-        b.logF = std::log (b.target.freqHz);
-        b.gain = b.target.gainDb;
-        b.logQ = std::log (b.target.q);
-        b.type = b.target.type;
-        b.stereo = b.target.stereo;
-        b.mixTarget = (settings.on && b.target.on) ? 1.0 : 0.0;
-        b.mix = b.mixTarget;
-        b.smoothing = false;
-        b.gainSpeed = 0.0;
-        if (isFitted (b))
-        {
-            aimFit (b);
-            std::memcpy (b.fit, b.fitTarget, sizeof (b.fit));
-        }
-        redesign (b);
-    }
-    for (int i = 0; i < kParametricBands; ++i)
-        clearState (i);
-    counter = 0;
-    active = settings.on;
-    settle();
+    // Straight to the settings: a reset instance starts from silence, nothing has to fade.
+    now = 0;
+    fadeLeft = 0;
+    pending = running = false;
+    load (chains[0]);
+    clearStates (chains[0]);
 }
 
-void ParametricEq::clearState (int band) noexcept
+void ParametricEq::clearStates (Chain& c) noexcept
 {
-    for (int st = 2 * band; st < 2 * band + 2; ++st)
-        for (int c = 0; c < 2; ++c)
-            cascade.ic1[st][c] = cascade.ic2[st][c] = 0.0;
+    std::memset (c.cascade.ic1, 0, sizeof c.cascade.ic1);
+    std::memset (c.cascade.ic2, 0, sizeof c.cascade.ic2);
 }
 
-void ParametricEq::loadBand (int band) noexcept
+void ParametricEq::load (Chain& c) const noexcept
 {
     // Channel 0 is left or mid, channel 1 right or side; identities where the band does nothing.
-    const auto& b = bands[(std::size_t) band];
-    const bool on[2] = { b.stereo != EqStereoMode::Right && b.stereo != EqStereoMode::Side,
-                         b.stereo != EqStereoMode::Left && b.stereo != EqStereoMode::Mid };
-    const bool heard = b.mix > 0.0 || b.mixTarget > 0.0;
-    for (int st = 0; st < 2; ++st)
-        for (int c = 0; c < 2; ++c)
-            setCascadeStage (cascade, 2 * band + st, c, heard && on[c] && st < b.design.stages ? b.design.stage[(std::size_t) st] : SvfCoefficients {});
-}
-
-void ParametricEq::settle() noexcept
-{
-    settled = true;
-    for (const auto& b : bands)
-        settled = settled && ! b.smoothing && b.mix == b.mixTarget && b.type == b.target.type && b.stereo == b.target.stereo;
-    if (! settled)
-        return;
-    numRuns = 0;
+    c.numRuns = 0;
     for (int i = 0; i < kParametricBands; ++i)
     {
-        loadBand (i);
-        const auto& b = bands[(std::size_t) i];
-        if (b.mix <= 0.0)
-        {
-            clearState (i); // switched on again later, it starts from silence
+        const auto ui = (std::size_t) i;
+        auto& b = c.band[ui];
+        b = settings.bands[ui];
+        b.freqHz = std::clamp (b.freqHz, 10.0, 0.45 * fs);
+        b.q = std::clamp (b.q, 0.1, 40.0);
+        c.on[ui] = settings.on && b.on;
+        // (through the logarithm, as every earlier version did: the same coefficients to the last bit)
+        const auto design = c.on[ui] ? designEqBand (b.type, std::exp (std::log (b.freqHz)), std::exp (std::log (b.q)), b.gainDb, fs, settings.matching) : EqBandDesign {};
+        const bool heard[2] = { c.on[ui] && b.stereo != EqStereoMode::Right && b.stereo != EqStereoMode::Side,
+                                c.on[ui] && b.stereo != EqStereoMode::Left && b.stereo != EqStereoMode::Mid };
+        for (int st = 0; st < 2; ++st)
+            for (int ch = 0; ch < 2; ++ch)
+                setCascadeStage (c.cascade, 2 * i + st, ch, heard[ch] && st < design.stages ? design.stage[(std::size_t) st] : SvfCoefficients {});
+        if (! c.on[ui])
             continue;
-        }
         const bool midSide = b.stereo == EqStereoMode::Mid || b.stereo == EqStereoMode::Side;
-        if (numRuns == 0 || runs[(std::size_t) numRuns - 1].midSide != midSide)
-            runs[(std::size_t) numRuns++] = { 2 * i, 2, midSide };
-        auto& run = runs[(std::size_t) numRuns - 1];
-        run.stages = 2 * i + 2 - run.firstStage;
-        for (int st = 0; st < b.design.stages; ++st)
-            run.used[(std::size_t) run.numUsed++] = 2 * i + st;
-    }
-}
-
-void ParametricEq::redesign (Band& b) noexcept
-{
-    const bool onTheWay = b.smoothing && isFitted (b);
-    b.design = designEqBand (b.type, std::exp (b.logF), std::exp (b.logQ), b.gain, fs, onTheWay ? EqMatching::Matched : settings.matching);
-    if (onTheWay)
-        for (std::size_t st = 0; st < 2; ++st)
+        if (c.numRuns == 0 || c.runs[(std::size_t) c.numRuns - 1].midSide != midSide)
         {
-            b.design.stage[st].m0 += b.fit[st][0];
-            b.design.stage[st].m1 += b.fit[st][1];
-            b.design.stage[st].m2 += b.fit[st][2];
+            auto& fresh = c.runs[(std::size_t) c.numRuns++];
+            fresh.firstStage = 2 * i;
+            fresh.midSide = midSide;
+            fresh.numUsed = 0;
         }
-}
-
-void ParametricEq::aimFit (Band& b) noexcept
-{
-    // What the fit adds to the matched pair at the target.
-    const auto fitted = designEqBand (b.type, b.target.freqHz, b.target.q, 0.0, fs, EqMatching::MatchedFit);
-    const auto plain = designEqBand (b.type, b.target.freqHz, b.target.q, 0.0, fs, EqMatching::Matched);
-    for (std::size_t st = 0; st < 2; ++st)
-    {
-        b.fitTarget[st][0] = fitted.stage[st].m0 - plain.stage[st].m0;
-        b.fitTarget[st][1] = fitted.stage[st].m1 - plain.stage[st].m1;
-        b.fitTarget[st][2] = fitted.stage[st].m2 - plain.stage[st].m2;
+        auto& last = c.runs[(std::size_t) c.numRuns - 1];
+        last.stages = 2 * i + 2 - last.firstStage;
+        for (int st = 0; st < design.stages; ++st)
+            last.used[(std::size_t) last.numUsed++] = 2 * i + st;
     }
 }
 
@@ -255,213 +193,108 @@ void ParametricEq::setSettings (const ParametricEqSettings& s) noexcept
 {
     if (s == settings)
         return;
-    const bool everything = s.matching != settings.matching, wasFitting = settings.matching == EqMatching::MatchedFit;
     settings = s;
-    for (std::size_t i = 0; i < bands.size(); ++i)
-    {
-        auto& b = bands[i];
-        const auto before = b.target;
-        b.target = s.bands[i];
-        b.target.freqHz = std::clamp (b.target.freqHz, 10.0, 0.45 * fs);
-        b.target.q = std::clamp (b.target.q, 0.1, 40.0);
-        const bool wantOn = s.on && b.target.on;
-        if (b.target.type != b.type || b.target.stereo != b.stereo)
-            b.mixTarget = 0.0; // fade out, switch at silence, fade back in (updateControl)
-        else
-            b.mixTarget = wantOn ? 1.0 : 0.0;
-        if (! everything && b.target.freqHz == before.freqHz && b.target.q == before.q && b.target.gainDb == before.gainDb)
-            continue; // (a band that stays where it is needs no new design)
-        b.smoothing = true;
-        if (isFitted (b))
-        {
-            if (! wasFitting)
-                std::memset (b.fit, 0, sizeof (b.fit));
-            aimFit (b);
-        }
-    }
-    active = true;
-    settled = false;
     maxGainStale = true;
+    if (running)
+        pending = true;
+    else
+        load (chains[(std::size_t) now]); // nothing heard yet
 }
 
-void ParametricEq::updateControl() noexcept
+void ParametricEq::startFade() noexcept
 {
-    bool any = false;
-    for (auto& b : bands)
+    const auto& from = chains[(std::size_t) now];
+    auto& to = chains[(std::size_t) (1 - now)];
+    pending = false;
+    load (to);
+    clearStates (to);
+    for (std::size_t i = 0; i < (std::size_t) kParametricBands; ++i)
     {
-        if (b.mix <= 0.0 && b.mixTarget <= 0.0 && (b.target.type != b.type || b.target.stereo != b.stereo))
-        {
-            b.type = b.target.type;
-            b.stereo = b.target.stereo;
-            clearState ((int) (&b - bands.data()));
-            b.mixTarget = (settings.on && b.target.on) ? 1.0 : 0.0;
-            b.smoothing = true;
-            if (isFitted (b))
+        // A band that stays near its place goes on from the state it has; elsewhere that state means
+        // something else (a low cut moved from 1 kHz to 25 Hz would thump), and silence is the better start.
+        const auto &a = from.band[i], &b = to.band[i];
+        const double ratio = b.freqHz / a.freqHz;
+        if (! from.on[i] || ! to.on[i] || a.type != b.type || a.stereo != b.stereo || ratio < 0.5 || ratio > 2.0)
+            continue;
+        for (std::size_t st = 2 * i; st < 2 * i + 2; ++st)
+            for (int ch = 0; ch < 2; ++ch)
             {
-                aimFit (b);
-                std::memcpy (b.fit, b.fitTarget, sizeof (b.fit));
+                to.cascade.ic1[st][ch] = from.cascade.ic1[st][ch];
+                to.cascade.ic2[st][ch] = from.cascade.ic2[st][ch];
             }
-        }
-        b.interpolating = false;
-        if (b.smoothing)
-        {
-            b.from = b.design; // the coefficients glide from here to the new design over this period
-            b.interpolating = b.mix > 0.0 || b.mixTarget > 0.0;
-            const double tf = std::log (b.target.freqHz), tq = std::log (b.target.q), tg = b.target.gainDb;
-            b.logF += aControl * (tf - b.logF);
-            b.logQ += aControl * (tq - b.logQ);
-            for (int k = 0; k < 6; ++k)
-                b.fit[k / 3][k % 3] += aControl * (b.fitTarget[k / 3][k % 3] - b.fit[k / 3][k % 3]);
-            // v0.5: the gain glides as a critically damped system (it starts and lands without a jump in
-            // speed) and at most 400 dB per second, so a jump of tens of dB is a glide of about 120 ms
-            // instead of most of it in the first milliseconds.
-            {
-                const double e = b.gain - tg, v = b.gainSpeed;
-                double newE = (e + (v + gainW * e)) * gainDecay;
-                double speed = (v - gainW * (v + gainW * e)) * gainDecay;
-                const double maxStep = kMaxGainDbPerSecond * kControlInterval / fs;
-                if (std::abs (speed) > maxStep)
-                {
-                    speed = std::copysign (maxStep, speed);
-                    newE = e + speed;
-                    if ((e > 0.0 && newE < 0.0) || (e < 0.0 && newE > 0.0))
-                        newE = 0.0;
-                }
-                b.gain = tg + newE;
-                b.gainSpeed = speed;
-            }
-            if (std::abs (tf - b.logF) < 1.0e-5 && std::abs (tq - b.logQ) < 1.0e-5 && std::abs (tg - b.gain) < 1.0e-4 && std::abs (b.gainSpeed) < 1.0e-4)
-            {
-                b.logF = tf;
-                b.logQ = tq;
-                b.gain = tg;
-                b.gainSpeed = 0.0;
-                b.smoothing = false;
-            }
-            redesign (b);
-        }
-        any = any || b.mix > 0.0 || b.mixTarget > 0.0 || b.smoothing;
     }
-    active = any;
-    if (! active)
-        for (int i = 0; i < kParametricBands; ++i)
-            clearState (i); // switched on again later, it starts from silence
+    fadeLeft = from.numRuns > 0 || to.numRuns > 0 ? fadeLength : 0; // (from a wire to a wire there is nothing to do)
+}
+
+void ParametricEq::run (Chain& c, double* x, double* y, int n) noexcept
+{
+    const auto& kernels = vectorKernels();
+    for (int k = 0; k < c.numRuns; ++k)
+    {
+        const auto& part = c.runs[(std::size_t) k];
+        if (part.midSide)
+            for (int i = 0; i < n; ++i)
+            {
+                const double m = 0.5 * (x[i] + y[i]), sd = 0.5 * (x[i] - y[i]);
+                x[i] = m;
+                y[i] = sd;
+            }
+        if (n >= 8)
+            kernels.svfCascade (c.cascade, part.firstStage, part.stages, x, y, n);
+        else // too short to overlap the stages: one after the other, only those in use
+            for (int st = 0; st < part.numUsed; ++st)
+                for (int i = 0; i < n; ++i)
+                {
+                    x[i] = processCascadeStage (c.cascade, part.used[(std::size_t) st], 0, x[i]);
+                    y[i] = processCascadeStage (c.cascade, part.used[(std::size_t) st], 1, y[i]);
+                }
+        if (part.midSide)
+            for (int i = 0; i < n; ++i)
+            {
+                const double m = x[i], sd = y[i];
+                x[i] = m + sd;
+                y[i] = m - sd;
+            }
+    }
 }
 
 void ParametricEq::process (double* l, double* r, int numSamples) noexcept
 {
     constexpr int kChunk = 64;
-    auto toMidSide = [] (double* a, double* b, int n) {
-        for (int i = 0; i < n; ++i)
-        {
-            const double m = 0.5 * (a[i] + b[i]), sd = 0.5 * (a[i] - b[i]);
-            a[i] = m;
-            b[i] = sd;
-        }
-    };
-    auto toLeftRight = [] (double* a, double* b, int n) {
-        for (int i = 0; i < n; ++i)
-        {
-            const double m = a[i], sd = b[i];
-            a[i] = m + sd;
-            b[i] = m - sd;
-        }
-    };
-    const auto& kernels = vectorKernels();
-    for (int done = 0; done < numSamples && active;)
+    running = true;
+    for (int done = 0; done < numSamples;)
     {
+        if (fadeLeft == 0)
+        {
+            if (pending)
+                startFade();
+            if (fadeLeft == 0 && chains[(std::size_t) now].numRuns == 0)
+                return;
+        }
         double* const x = l + done;
         double* const y = r + done;
-        if (settled)
+        int n = std::min (numSamples - done, kChunk);
+        if (fadeLeft == 0)
         {
-            const int n = std::min (numSamples - done, kChunk);
-            for (int k = 0; k < numRuns; ++k)
-            {
-                const auto& run = runs[(std::size_t) k];
-                if (run.midSide)
-                    toMidSide (x, y, n);
-                if (n >= 8)
-                    kernels.svfCascade (cascade, run.firstStage, run.stages, x, y, n);
-                else // too short to overlap the stages: one after the other, only those in use
-                    for (int st = 0; st < run.numUsed; ++st)
-                        for (int i = 0; i < n; ++i)
-                        {
-                            x[i] = processCascadeStage (cascade, run.used[(std::size_t) st], 0, x[i]);
-                            y[i] = processCascadeStage (cascade, run.used[(std::size_t) st], 1, y[i]);
-                        }
-                if (run.midSide)
-                    toLeftRight (x, y, n);
-            }
-            done += n;
-            continue;
+            run (chains[(std::size_t) now], x, y, n);
         }
-        if (counter == 0)
+        else
         {
-            updateControl();
-            if (! active)
-                return;
-            settle();
-            if (settled)
-                continue;
-        }
-        const int n = std::min (numSamples - done, kControlInterval - counter);
-        for (int k = 0; k < kParametricBands; ++k)
-        {
-            auto& b = bands[(std::size_t) k];
-            if (b.mix <= 0.0 && b.mixTarget <= 0.0)
-                continue;
-            if (counter == 0)
-                loadBand (k);
-            const bool midSide = b.stereo == EqStereoMode::Mid || b.stereo == EqStereoMode::Side;
-            if (midSide)
-                toMidSide (x, y, n);
-            double dryL[kControlInterval], dryR[kControlInterval];
-            std::copy (x, x + n, dryL);
-            std::copy (y, y + n, dryR);
-            if (b.interpolating && b.from.stages == b.design.stages)
-            {
-                // Gliding: the coefficients move linearly from the previous design to the new one, sample
-                // by sample (a step every 16 samples was a click on large changes).
-                const bool on[2] = { b.stereo != EqStereoMode::Right && b.stereo != EqStereoMode::Side,
-                                     b.stereo != EqStereoMode::Left && b.stereo != EqStereoMode::Mid };
-                for (int i = 0; i < n; ++i)
-                {
-                    const double t = (double) (counter + i + 1) / kControlInterval;
-                    for (int st = 0; st < b.design.stages; ++st)
-                    {
-                        const auto& p = b.from.stage[(std::size_t) st];
-                        const auto& q = b.design.stage[(std::size_t) st];
-                        SvfCoefficients c;
-                        c.g = p.g + t * (q.g - p.g);
-                        c.k = p.k + t * (q.k - p.k);
-                        c.a1 = 1.0 / (1.0 + c.g * (c.g + c.k));
-                        c.a2 = c.g * c.a1;
-                        c.a3 = c.g * c.a2;
-                        c.m0 = p.m0 + t * (q.m0 - p.m0);
-                        c.m1 = p.m1 + t * (q.m1 - p.m1);
-                        c.m2 = p.m2 + t * (q.m2 - p.m2);
-                        for (int ch = 0; ch < 2; ++ch)
-                            setCascadeStage (cascade, 2 * k + st, ch, on[ch] ? c : SvfCoefficients {});
-                        x[i] = processCascadeStage (cascade, 2 * k + st, 0, x[i]);
-                        y[i] = processCascadeStage (cascade, 2 * k + st, 1, y[i]);
-                    }
-                }
-            }
-            else
-            {
-                kernels.svfCascade (cascade, 2 * k, 2, x, y, n);
-            }
+            n = std::min (n, fadeLeft);
+            double a[kChunk], b[kChunk];
+            std::copy (x, x + n, a);
+            std::copy (y, y + n, b);
+            run (chains[(std::size_t) now], a, b, n);
+            run (chains[(std::size_t) (1 - now)], x, y, n);
             for (int i = 0; i < n; ++i)
             {
-                if (b.mix != b.mixTarget)
-                    b.mix = (b.mix < b.mixTarget) ? std::min (b.mixTarget, b.mix + mixStep) : std::max (b.mixTarget, b.mix - mixStep);
-                x[i] = dryL[i] + b.mix * (x[i] - dryL[i]);
-                y[i] = dryR[i] + b.mix * (y[i] - dryR[i]);
+                const double g = softStep (1.0 - (double) --fadeLeft / fadeLength);
+                x[i] = a[i] + g * (x[i] - a[i]);
+                y[i] = b[i] + g * (y[i] - b[i]);
             }
-            if (midSide)
-                toLeftRight (x, y, n);
+            if (fadeLeft == 0)
+                now = 1 - now;
         }
-        counter = (counter + n) % kControlInterval;
         done += n;
     }
 }

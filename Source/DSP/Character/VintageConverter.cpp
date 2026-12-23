@@ -282,7 +282,7 @@ void VintageConverter::process (double* l, double* r, int numSamples) noexcept
             reconstructor.read (converted[0] + start[i], converted[1] + start[i], fraction[i], y);
             if (settings.on ? mix < 1.0 : mix > 0.0)
                 mix = settings.on ? std::min (1.0, mix + mixStep) : std::max (0.0, mix - mixStep);
-            const double m = mix >= 1.0 ? 1.0 : smoothStep (mix);
+            const double m = mix >= 1.0 ? 1.0 : softStep (mix);
             for (int ch = 0; ch < 2; ++ch)
                 io[ch][i] += m * (y[ch] - io[ch][i]);
         }

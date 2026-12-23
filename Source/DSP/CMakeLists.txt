@@ -26,8 +26,11 @@ add_library(zygote_reverb_dsp STATIC
     Analysis/DecayFit.cpp
     Reverb/FDN/FdnKernel.cpp
     Reverb/FDN/FractionalInterpolator.cpp
+    Reverb/FDN/DecayFilters.cpp
     Reverb/FDN/FdnDesign.cpp
     Reverb/FDN/FeedbackDelayNetwork.cpp
+    Reverb/Ring/RingNetwork.cpp
+    Reverb/LateNetwork.cpp
     Reverb/EarlyReflections/ImageSourceModel.cpp
     Reverb/EarlyReflections/EarlyReflections.cpp
     Delay/DelayEngine.cpp

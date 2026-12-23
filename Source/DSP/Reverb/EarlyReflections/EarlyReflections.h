@@ -22,7 +22,8 @@ namespace zygote::reverb
     channel (energy-preserving, different delays left and right), 1.5 ms after the specular path:
     scattered paths are longer, and at the same instant the diffusers' first sample (g^4) would add
     coherently to the mirror reflection (+0.5 dB). Without scattering this path is idle and the
-    output is that of v0.4. */
+    output is that of v0.4. The rough walls of v0.6 (setRoughWalls) smear with eight shorter all-passes:
+    every scattered reflection is a dense burst instead of a flutter of a few echoes. */
 class EarlyReflections
 {
 public:
@@ -31,6 +32,7 @@ public:
 
     void setPattern (const ReflectionPattern& pattern) noexcept;
     void setDampingHz (double hz) noexcept;
+    void setRoughWalls (bool rough) noexcept;
 
     void process (double inL, double inR, double& outL, double& outR) noexcept;
     /** Same for n <= kMaxBlock samples: each tap adds a whole piece of the input at once. */
@@ -50,6 +52,7 @@ private:
         bool scattered = false;
     };
 
+    void configureScatter() noexcept;
     void load (TapSet& set, const ReflectionPattern& p) const noexcept;
     void accumulate (const TapSet& set, double weight, double (&groupsL)[3], double (&groupsR)[3]) const noexcept;
     void accumulateScattered (const TapSet& set, double weight, double (&groupsL)[3], double (&groupsR)[3]) const noexcept;
@@ -65,6 +68,7 @@ private:
     OnePoleTpt lowpassL[3], lowpassR[3];
     OnePoleTpt scatterLowL[3], scatterLowR[3]; // v0.5 diffusing walls
     AllpassDiffuser scatter[2];
+    bool roughWalls = false;
     int scatterHold = 0; // samples the diffusers keep running after the last scattered input
 };
 

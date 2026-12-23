@@ -15,6 +15,7 @@ namespace zygote::reverb
     crossfade of the chunk before. Each chunk is recorded with a short lead-in (the last F samples of
     the chunk before it), which is what the ending chunk plays while the next one fades in:
         gains sin(pi m / 2F) and cos(pi m / 2F), F = min(L / 4, 30 ms).
+    (v0.6, soft windows: of softStep (m / F) instead of m / F, so the gains have no corners.)
     Every input sample is played with a total energy gain of sin^2 + cos^2 = 1; the operator norm is
     at most sqrt 2 (kGainBound, for the stability analysis). A new length starts with the next
     chunk, so changing the time never clicks. */
@@ -46,6 +47,7 @@ public:
         position = 0;
     }
 
+    void setSoft (bool s) noexcept { soft = s; }
     void setLength (double samples) noexcept { nextLength = std::clamp ((int) std::lround (samples), 16, maxLength); }
 
     double process (double x) noexcept
@@ -64,11 +66,11 @@ public:
             {
                 double g = 1.0;
                 if (m.played < m.fadeIn)
-                    g = std::sin (0.5 * kPi * (m.played + 0.5) / m.fadeIn);
+                    g = std::sin (0.5 * kPi * shape ((m.played + 0.5) / m.fadeIn));
                 if (m.fadeStep == 0.0 && m.left <= m.lead)
                     m.fadeOutWithin (m.left); // the lead-in
                 if (m.fadeStep > 0.0)
-                    g *= std::cos (0.5 * kPi * std::min (1.0, m.fadePhase + 0.5 * m.fadeStep));
+                    g *= std::cos (0.5 * kPi * shape (std::min (1.0, m.fadePhase + 0.5 * m.fadeStep)));
                 y += g * m.data[(std::size_t) m.left - 1];
                 --m.left;
                 ++m.played;
@@ -110,6 +112,7 @@ private:
         void fadeOutWithin (int samples) noexcept { fadeStep = std::max (fadeStep, (1.0 - fadePhase) / std::max (1, samples)); }
     };
 
+    [[nodiscard]] double shape (double t) const noexcept { return soft ? softStep (t) : t; }
     [[nodiscard]] int fadeOf (int n) const noexcept { return std::min (n / 4, maxFade); }
 
     void begin (int index, int lead) noexcept
@@ -128,6 +131,7 @@ private:
             m.data[(std::size_t) m.written++] = (float) x;
     }
 
+    bool soft = false;
     std::array<Memory, 3> memories;
     std::array<int, 3> lengthOf { 1000, 1000, 1000 };
     int maxLength = 1000, maxFade = 100;

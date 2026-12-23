@@ -336,16 +336,15 @@ TEST_CASE ("Smoothers land exactly and have the documented time constant", "[smo
     REQUIRE_FALSE (lin.isSmoothing());
 
     const double fs = 48000.0;
-    OnePoleSmoother op;
+    SignalFollower op;
     op.setTimeConstant (0.010, fs);
     op.snap (0.0);
-    op.setTarget (1.0);
     double v = 0.0;
     for (int i = 0; i < (int) (0.010 * fs); ++i)
-        v = op.next();
+        v = op.next (1.0);
     REQUIRE_THAT (v, WithinAbs (1.0 - std::exp (-1.0), 1.0e-3));
     for (int i = 0; i < (int) fs; ++i)
-        v = op.next();
+        v = op.next (1.0);
     REQUIRE (v == 1.0);
 }
 

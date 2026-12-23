@@ -85,7 +85,8 @@ struct GraphicEqSettings
 /** Graphic EQ with 10, 15 or 31 bands at the ISO 266 centres. One set of 31 sliders serves all
     three sizes: the 10-band EQ uses the octave slots (31.5 Hz .. 16 kHz), the 15-band EQ the
     2/3-octave slots (25 Hz .. 16 kHz). Bells are TPT SVF stages; their gains come from
-    GeqDesigner (two refinement passes) and glide over 20 ms when sliders move. */
+    GeqDesigner (two refinement passes). A change builds a second, finished cascade and moves to its output
+    within 30 ms (as ParametricEq, v0.6). */
 class GraphicEq
 {
 public:
@@ -101,12 +102,14 @@ public:
 
     void prepare (double sampleRate);
     void reset() noexcept;
+    /** Off and silent, as an EQ that has been running flat: the next settings fade in (reset() would apply them at once). */
+    void resetToWire() noexcept;
     void setSettings (const GraphicEqSettings& s) noexcept;
     /** Any number of samples in place. The bells run as one vectorised cascade (SvfCascade). */
     void process (double* l, double* r, int n) noexcept;
     void process (double& l, double& r) noexcept { process (&l, &r, 1); }
 
-    [[nodiscard]] bool isActive() const noexcept { return mix > 0.0 || mixTarget > 0.0; }
+    [[nodiscard]] bool isActive() const noexcept { return pending || fadeLeft > 0 || chains[(std::size_t) now].config >= 0; }
     /** Response of the processed component (designed gains of the current settings). */
     [[nodiscard]] std::complex<double> response (double freqHz) const noexcept;
     /** Largest gain over frequency of the whole two-channel unit (>= 1 when only part of it is processed). */
@@ -115,31 +118,32 @@ public:
     /** Designed bell gains (dB) of the active size, in bell order (with `fine`, the bells between the
         centres come in between). */
     [[nodiscard]] const std::array<double, kMaxBells>& designedGains() const noexcept { return gainsTarget; }
-    [[nodiscard]] int activeBands() const noexcept { return config >= 0 ? kSizes[config % 3] : 0; }
+    [[nodiscard]] int activeBands() const noexcept { return chains[(std::size_t) now].config >= 0 ? kSizes[chains[(std::size_t) now].config % 3] : 0; }
 
 private:
     static constexpr int kSizes[3] = { 10, 15, 31 };
     static constexpr int kBells[6] = { 10, 15, 31, 19, 29, 61 }; // configurations 3 .. 5: fine
     static int configOf (int bands, bool fine) noexcept;
+    struct Chain // the bells of one state of the settings
+    {
+        int config = -1; // -1: a plain wire
+        EqStereoMode stereo = EqStereoMode::Stereo;
+        std::array<SvfCascade, 2> bank {}; // bells 1 .. 32 and 33 .. 64
+    };
     void design() noexcept;
-    void applyCoefficients() noexcept;
-    void clearState() noexcept;
-    [[nodiscard]] double nextMix (double m) const noexcept { return m < mixTarget ? std::min (mixTarget, m + mixStep) : std::max (mixTarget, m - mixStep); }
-    void run (double* l, double* r, int n, int first = -1) noexcept;
-    void runGliding (double* l, double* r, int n, int first) noexcept;
+    void load (Chain& c) const noexcept;
+    void startFade() noexcept;
+    static void clearStates (Chain& c) noexcept;
+    static void run (Chain& c, double* l, double* r, int n) noexcept;
 
     double fs = 48000.0;
     GraphicEqSettings settings;
     std::array<GeqDesigner, 6> designers;
-    int config = -1, pendingConfig = -1;
-    std::array<double, kMaxBells> gains {}, gainsTarget {};
-    SvfCascade cascade {};
-    std::array<SvfCoefficients, kMaxBells> bell {}, bellBefore {}; // while gliding: the newest coefficients and those before
-    std::vector<SvfCascade> upper; // the fine design's bells beyond the 32nd (allocated in prepare)
-    EqStereoMode stereo = EqStereoMode::Stereo; // the mode being processed (changes at silence)
-    double mix = 0.0, mixTarget = 0.0, mixStep = 0.0, aControl = 0.0;
-    int counter = 0;
-    bool gliding = false;
+    std::array<double, kMaxBells> gainsTarget {};
+    std::array<Chain, 2> chains;
+    int now = 0;                      // the running one
+    int fadeLeft = 0, fadeLength = 1; // samples of the crossfade to the other one
+    bool pending = false, running = false;
     double cachedMaxGain = 1.0;
 };
 

@@ -33,8 +33,12 @@ void SmartProcessor::prepare (double sampleRate) noexcept
     aDeEssAtt = coefficient (0.0005, fs);
     aDeEssRel = coefficient (0.040, fs);
     aDuckSmooth = coefficient (0.003, fs);
-    for (OnePoleSmoother* r : { &guardRange, &deEssRange, &duckRange, &duckThreshold })
+    aCutSmooth = coefficient (0.004, fs);
+    for (SoftSmoother* r : { &guardRange, &deEssRange, &duckRange, &duckThreshold })
         r->setTimeConstant (0.020, fs);
+    moveLength = std::max (1, (int) std::lround (0.030 * fs));
+    lowMid.wetWeight.setTime (0.050, fs);
+    damp.wetWeight.setTime (0.050, fs);
     const auto s = settings;
     settings = SmartSettings {};
     settings.deEssHz = -1.0; // force the coefficient set-up
@@ -45,7 +49,7 @@ void SmartProcessor::prepare (double sampleRate) noexcept
 
 void SmartProcessor::reset() noexcept
 {
-    for (OnePoleSmoother* r : { &guardRange, &deEssRange, &duckRange, &duckThreshold })
+    for (SoftSmoother* r : { &guardRange, &deEssRange, &duckRange, &duckThreshold })
         r->snapToTarget();
     fastEnv = slowEnv = 0.0;
     guardGr = 0.0;
@@ -66,8 +70,12 @@ void SmartProcessor::reset() noexcept
         b->gr = 0.0;
         b->appliedGr = -1.0;
         b->freqNow = b->qNow = 0.0;
+        b->moveLeft = 0;
         b->counter = 0;
-        b->wetWeight = (b == &damp && settings.dampInLoop) ? 0.0 : 1.0;
+        for (auto& c : { &b->from[0], &b->from[1], &b->to[0], &b->to[1] })
+            *c = {};
+        b->heardDb = b->appliedDb = b->softGr = 0.0;
+        b->wetWeight.snap ((b == &damp && settings.dampInLoop) ? 0.0 : 1.0);
     }
     activity = {};
 }
@@ -81,8 +89,7 @@ void SmartProcessor::configureBand (DynamicBand& b, double freqHz, double q, dou
     b.aAttack = coefficient (attackS, fs);
     b.aRelease = coefficient (releaseS, fs);
     b.aPower = coefficient (0.010, fs);
-    // The cut keeps its gain and glides to the new frequency (processWet). Until v0.4 its gain was
-    // marked unknown here, which left it out for up to one control period: a step in the signal.
+    // The cut keeps its gain and crossfades to the new frequency (processWet).
 }
 
 void SmartProcessor::setSettings (const SmartSettings& s) noexcept
@@ -199,6 +206,7 @@ double SmartProcessor::runBand (DynamicBand& b, double mono, double maxDb, doubl
         target = std::clamp (excess - thresholdDb, 0.0, maxDb);
     }
     b.gr = target + ((target > b.gr) ? b.aAttack : b.aRelease) * (b.gr - target);
+    b.softGr = b.gr + aCutSmooth * (b.softGr - b.gr); // (a new target turns the course of gr: this one takes the corner off)
     if (++b.counter >= kControlInterval)
     {
         b.counter = 0;
@@ -206,6 +214,25 @@ double SmartProcessor::runBand (DynamicBand& b, double mono, double maxDb, doubl
             b.appliedGr = b.gr; // the caller redesigns the cut (control rate)
     }
     return b.gr;
+}
+
+void SmartProcessor::designCuts (DynamicBand& b, bool moved) noexcept
+{
+    // The cut at the end of the coming control period; processWet() moves there sample by sample.
+    const double before = b.heardDb;
+    b.heardDb = std::max (b.softGr, b.appliedDb);
+    b.appliedDb = b.softGr;
+    if (b.heardDb < 1.0e-4 && before < 1.0e-4)
+        return;
+    if (moved)
+        b.to[1] = b.to[0];
+    for (int k = 0; k < (b.moveLeft > 0 ? 2 : 1); ++k)
+    {
+        b.from[k] = b.to[k];
+        b.to[k] = svfBell (k == 0 ? b.freqNow : b.freqBefore, k == 0 ? b.qNow : b.qBefore, -b.softGr, fs);
+        if (moved && k == 0)
+            b.from[0] = b.to[0]; // (the new cut starts where it belongs, at no weight)
+    }
 }
 
 void SmartProcessor::processWet (double& l, double& r) noexcept
@@ -227,43 +254,75 @@ void SmartProcessor::processWet (double& l, double& r) noexcept
         const double previousApplied = b.appliedGr;
         runBand (b, mono, job.maxDb, job.threshold);
         bool moved = false;
-        if (b.counter == 0) // control rate: the cut glides to a new frequency and Q in about 20 ms
+        if (b.counter == 0) // control rate
         {
             if (b.freqNow <= 0.0)
             {
                 b.freqNow = job.freq;
                 b.qNow = job.q;
             }
-            else if (b.freqNow != job.freq || b.qNow != job.q)
+            else if ((b.freqNow != job.freq || b.qNow != job.q) && b.moveLeft == 0)
             {
-                const double step = 1.0 - std::exp (-kControlInterval / (0.020 * fs));
-                b.freqNow *= std::pow (job.freq / b.freqNow, step);
-                b.qNow *= std::pow (job.q / b.qNow, step);
-                if (std::abs (std::log (job.freq / b.freqNow)) < 1.0e-4 && std::abs (std::log (job.q / b.qNow)) < 1.0e-4)
+                // A new frequency or Q: a second cut with the same gain takes over within 30 ms.
+                b.freqBefore = b.freqNow;
+                b.qBefore = b.qNow;
+                b.coeffsBefore = b.cutCoeffs;
+                b.freqNow = job.freq;
+                b.qNow = job.q;
+                for (int ch = 0; ch < 2; ++ch)
+                    b.cutBefore[ch] = b.cut[ch];
+                b.moveLeft = moveLength;
+                moved = true;
+            }
+        }
+        if (settings.smoothCuts)
+        {
+            if (b.counter == 0)
+                designCuts (b, moved);
+        }
+        else if (b.appliedGr != previousApplied || (moved && b.appliedGr > 0.0))
+        {
+            b.cutCoeffs = svfBell (b.freqNow, b.qNow, -b.appliedGr, fs);
+            if (b.moveLeft > 0)
+                b.coeffsBefore = svfBell (b.freqBefore, b.qBefore, -b.appliedGr, fs);
+        }
+        // v0.5: in Adaptive Decay mode the damping leaves the wet alone.
+        b.wetWeight.setTarget ((&b == &damp && settings.dampInLoop) ? 0.0 : 1.0);
+        const double weight = b.wetWeight.next();
+        if (b.moveLeft > 0)
+            --b.moveLeft;
+        if ((settings.smoothCuts ? b.heardDb >= 1.0e-4 : b.appliedGr > 0.0) && weight > 0.0)
+        {
+            SvfCoefficients now = b.cutCoeffs, before = b.coeffsBefore;
+            if (settings.smoothCuts)
+            {
+                const double t = (b.counter + 1.0) / kControlInterval;
+                auto between = [t] (const SvfCoefficients& p, const SvfCoefficients& q) {
+                    SvfCoefficients c = q;
+                    c.k = p.k + t * (q.k - p.k);
+                    c.a1 = 1.0 / (1.0 + c.g * (c.g + c.k));
+                    c.a2 = c.g * c.a1;
+                    c.a3 = c.g * c.a2;
+                    c.m1 = p.m1 + t * (q.m1 - p.m1);
+                    return c;
+                };
+                now = between (b.from[0], b.to[0]);
+                if (b.moveLeft > 0)
+                    before = between (b.from[1], b.to[1]);
+            }
+            double x[2] = { l, r };
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                double y = b.cut[ch].process (now, x[ch]);
+                if (b.moveLeft > 0)
                 {
-                    b.freqNow = job.freq;
-                    b.qNow = job.q;
+                    const double old = b.cutBefore[ch].process (before, x[ch]);
+                    y = old + softStep (1.0 - (double) b.moveLeft / moveLength) * (y - old);
                 }
-                moved = true;
+                x[ch] = weight >= 1.0 ? y : x[ch] + weight * (y - x[ch]);
             }
-        }
-        if (b.counter == 0)
-        {
-            // v0.5: in Adaptive Decay mode the damping leaves the wet alone (the cut fades out in 50 ms).
-            const double wanted = (&b == &damp && settings.dampInLoop) ? 0.0 : 1.0;
-            if (b.wetWeight != wanted)
-            {
-                const double step = kControlInterval / (0.050 * fs);
-                b.wetWeight = wanted > b.wetWeight ? std::min (wanted, b.wetWeight + step) : std::max (wanted, b.wetWeight - step);
-                moved = true;
-            }
-        }
-        if (b.appliedGr != previousApplied || (moved && b.appliedGr > 0.0))
-            b.cutCoeffs = svfBell (b.freqNow, b.qNow, -b.appliedGr * b.wetWeight, fs);
-        if (b.appliedGr > 0.0 && b.wetWeight > 0.0)
-        {
-            l = b.cut[0].process (b.cutCoeffs, l);
-            r = b.cut[1].process (b.cutCoeffs, r);
+            l = x[0];
+            r = x[1];
         }
     }
     activity.lowMidDb = std::max (activity.lowMidDb, (float) lowMid.gr);

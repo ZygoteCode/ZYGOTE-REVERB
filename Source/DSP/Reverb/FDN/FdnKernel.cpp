@@ -9,10 +9,10 @@ const FdnKernels& fdnKernelsBaseline() noexcept
 {
 #if defined(ZYGOTE_SIMD_X64)
     using V = simd::Vec4Sse;
-    static const FdnKernels k { &kernel::readAndFilter<V>, &kernel::hadamard<V>, &kernel::addTap<V>, &kernel::mixDown<V>, "SSE2" };
+    static const FdnKernels k { &kernel::readAndFilter<V>, &kernel::hadamard<V>, &kernel::addTap<V>, &kernel::mixDown<V>, &kernel::runChain<V>, "SSE2" };
 #else
     using V = simd::Vec4Scalar;
-    static const FdnKernels k { &kernel::readAndFilter<V>, &kernel::hadamard<V>, &kernel::addTap<V>, &kernel::mixDown<V>, "scalar" };
+    static const FdnKernels k { &kernel::readAndFilter<V>, &kernel::hadamard<V>, &kernel::addTap<V>, &kernel::mixDown<V>, &kernel::runChain<V>, "scalar" };
 #endif
     return k;
 }

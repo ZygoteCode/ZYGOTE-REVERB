@@ -136,12 +136,13 @@ namespace
         }
 
         // Render the tail as the node runs it (same structure, decay from the analysis).
-        FeedbackDelayNetwork fdn;
+        LateNetwork fdn;
         AllpassDiffuser dif[2];
-        fdn.prepare (fs, 0.1);
+        fdn.prepare (fs, HybridTailStructure::kMaxLineS);
         for (auto& d : dif)
             d.prepare (fs, 0.03);
-        HybridTailStructure::configure (fdn, dif, fs, true);
+        (void) fdn.use (false);
+        HybridTailStructure::configure (fdn, dif, fs, HybridTailStructure::Kind::V3);
         fdn.setDecay (m.decay);
         fdn.reset();
         const double longest = std::max ({ m.decay.t60Low, m.decay.t60Mid, m.decay.t60High });
@@ -251,7 +252,7 @@ namespace
 
     /** Hybrid hand-over and matching since v0.4 (docs/CONVOLUTION_ENGINE.md section 8). Returns the
         window of the IR's early part (from its first sample until it closes). */
-    std::vector<double> matchTailInOctaves (PreparedConvolution& p, const StereoSignal& y, double fs, double splitS, bool smooth,
+    std::vector<double> matchTailInOctaves (PreparedConvolution& p, const StereoSignal& y, double fs, double splitS, bool smooth, bool ring,
                                             const std::function<bool()>& cancelled)
     {
         constexpr int B = HybridTailMatch::kBands;
@@ -259,6 +260,7 @@ namespace
         m = {};
         m.classic = false;
         m.smooth = smooth;
+        m.ring = smooth && ring;
         m.splitS = splitS;
         m.fadeS = std::min (0.5 * splitS, kFadeMaxS);
 
@@ -287,12 +289,14 @@ namespace
             m.decay.graphicScale[(std::size_t) k] = std::clamp (t60[(std::size_t) k] / base, 0.1, 8.0);
 
         // Render the tail as the node runs it.
-        FeedbackDelayNetwork fdn;
+        LateNetwork fdn;
         AllpassDiffuser dif[2];
-        fdn.prepare (fs, 0.1);
+        fdn.prepare (fs, HybridTailStructure::kMaxLineS);
         for (auto& d : dif)
             d.prepare (fs, 0.03);
-        HybridTailStructure::configure (fdn, dif, fs, false, smooth);
+        const auto kind = HybridTailStructure::kindOf (m);
+        (void) fdn.use (m.ring);
+        HybridTailStructure::configure (fdn, dif, fs, kind);
         const double longest = *std::max_element (t60.begin(), t60.end());
         const int n = std::min (ConvolutionPlan::maxIrSamples (fs), (int) std::ceil ((1.2 * longest + 0.2) * fs));
         StereoSignal r;
@@ -300,10 +304,12 @@ namespace
         r.r.resize ((std::size_t) n);
         std::vector<float> both ((std::size_t) n);
         const int passes = 3; // (more corrections do not converge better: the octaves pull on each other)
+        constexpr double kMostCorrection = 1.35;
         for (int pass = 0; pass < passes; ++pass)
         {
             fdn.setDecay (m.decay);
             fdn.reset();
+            HybridTailStructure::configureDiffusers (dif, fs, kind, m.decay.t60Mid);
             for (auto& d : dif)
                 d.reset();
             constexpr int kBlock = 256;
@@ -333,6 +339,8 @@ namespace
                     {
                         double& scale = m.decay.graphicScale[(std::size_t) k];
                         scale = std::clamp (scale * std::clamp (t60[(std::size_t) k] / got, 0.6, 1.6), 0.05, 8.0);
+                        if (m.ring) // (a middle that dies faster does not hide the slow edge of an octave)
+                            scale = std::clamp (scale, t60[(std::size_t) k] / base / kMostCorrection, t60[(std::size_t) k] / base * kMostCorrection);
                     }
         }
 
@@ -666,24 +674,38 @@ GraphicEqSettings HybridTailStructure::equaliser (const HybridTailMatch& m) noex
     return g;
 }
 
-void HybridTailStructure::configure (FeedbackDelayNetwork& fdn, AllpassDiffuser (&diffusers)[2], double fs, bool classic, bool smooth) noexcept
+void HybridTailStructure::configureDiffusers (AllpassDiffuser (&diffusers)[2], double fs, Kind kind, double t60) noexcept
 {
+    const bool ring = kind == Kind::Ring;
+    const double scale = kind == Kind::V3 ? 1.0 : (kind == Kind::V4 ? kDiffuserScaleV4 : kDiffuserScaleSmooth);
+    for (int c = 0; c < 2; ++c)
+        setup::configureDiffuser (diffusers[c], c, ring ? kRingDiffuserStages : kDiffuserStages, ring ? kRingDiffuserSizeMs : scale * kDiffuserSizeMs,
+                                  kDiffuserCoefficient, fs, ring ? t60 : 0.0);
+}
+
+void HybridTailStructure::configure (LateNetwork& fdn, AllpassDiffuser (&diffusers)[2], double fs, Kind kind) noexcept
+{
+    const bool ring = kind == Kind::Ring;
     FdnStructure structure;
-    if (! classic)
+    if (ring)
+    {
+        structure.ring = structure.polyphase = true;
+        structure.storeMinMs = kRingMinMs;
+        structure.storeMaxMs = kRingMaxMs;
+    }
+    else if (kind != Kind::V3)
     {
         structure.polyphase = true;
         structure.scatterMs = kScatterMs;
         structure.outputTaps = FdnStructure::kMaxTaps;
-        structure.lengthWeightedInput = structure.seededStart = smooth;
+        structure.lengthWeightedInput = structure.seededStart = kind == Kind::V5;
     }
     fdn.setStructure (structure);
-    setup::configureFdnLines (fdn, kLines, kMinDelayMs, kMaxDelayMs, kSeed, fs);
+    setup::configureFdnLines (fdn, kLines, ring ? kRingMinMs : kMinDelayMs, ring ? kRingMaxMs : kMaxDelayMs, kSeed, fs);
     fdn.setMatrixType (FeedbackMatrixType::Hadamard);
     fdn.setModulation (kModDepthMs * 1.0e-3 * fs, kModRateHz);
     fdn.setDecay (DecaySpec {});
-    for (int c = 0; c < 2; ++c)
-        setup::configureDiffuser (diffusers[c], c, kDiffuserStages,
-                                  classic ? kDiffuserSizeMs : (smooth ? kDiffuserScaleSmooth : kDiffuserScaleV4) * kDiffuserSizeMs, kDiffuserCoefficient, fs);
+    configureDiffusers (diffusers, fs, kind, DecaySpec {}.t60Mid);
 }
 
 std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const ConvolutionBuildSpec& spec, double fs, const std::function<bool()>& cancelled)
@@ -743,7 +765,7 @@ std::unique_ptr<PreparedConvolution> prepareConvolution (const IrData& ir, const
     }
     else
     {
-        window = matchTailInOctaves (*p, y, fs, splitS, spec.smooth, cancelled);
+        window = matchTailInOctaves (*p, y, fs, splitS, spec.smooth, spec.ring, cancelled);
     }
     if (cancelled && cancelled())
         return nullptr;
@@ -776,12 +798,13 @@ void ConvolutionNode::prepare (double sampleRate)
         lowCut[c].prepare (fs);
         highCut[c].prepare (fs);
     }
-    tail.prepare (fs, 0.1);
-    HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic, tailSmooth);
+    tail.prepare (fs, HybridTailStructure::kMaxLineS);
+    (void) tail.use (tailKind == HybridTailStructure::Kind::Ring);
+    HybridTailStructure::configure (tail, tailDiffuser, fs, tailKind);
     tailEq.prepare (fs);
-    preDelaySamples.setTimeConstant (0.050, fs);
-    tailDelaySamples.setTimeConstant (0.050, fs);
-    for (OnePoleSmoother* s : { &level, &widthSmoothed, &tailGain })
+    preDelaySamples.prepare (fs);
+    tailDelaySamples.prepare (fs);
+    for (SoftSmoother* s : { &level, &widthSmoothed, &tailGain })
         s->setTimeConstant (0.020, fs);
     // Node data is built for one sample rate: a new rate needs a rebuild by the owner.
     prepared = nullptr;
@@ -822,7 +845,9 @@ void ConvolutionNode::reset (bool clearMemory) noexcept
         highCut[c].reset();
     }
     resetTail (clearMemory);
-    for (OnePoleSmoother* s : { &preDelaySamples, &tailDelaySamples, &level, &widthSmoothed, &tailGain })
+    preDelaySamples.snapToTarget();
+    tailDelaySamples.snapToTarget();
+    for (SoftSmoother* s : { &level, &widthSmoothed, &tailGain })
         s->snapToTarget();
     tailActive = tailGainTarget > 0.0;
 }
@@ -851,14 +876,19 @@ void ConvolutionNode::setSettings (const ConvolutionSettings& s) noexcept
 
 void ConvolutionNode::applyTail() noexcept
 {
+    tailWaiting = false;
     if (prepared != nullptr && prepared->mode == ConvolutionMode::Hybrid && prepared->tail.gain > 0.0)
     {
         const auto& m = prepared->tail;
-        if (m.classic != tailClassic || m.smooth != tailSmooth)
+        if (const auto kind = HybridTailStructure::kindOf (m); kind != tailKind)
         {
-            tailClassic = m.classic;
-            tailSmooth = m.smooth;
-            HybridTailStructure::configure (tail, tailDiffuser, fs, tailClassic, tailSmooth);
+            if (! tail.use (kind == HybridTailStructure::Kind::Ring) && tail.waiting())
+            {
+                tailWaiting = true; // the network it needs is still being cleared: process() comes back here
+                return;
+            }
+            tailKind = kind;
+            HybridTailStructure::configure (tail, tailDiffuser, fs, tailKind);
         }
         DecaySpec d = m.decay;
         const double k = std::clamp (settings.tailDecayScale, 0.1, 10.0);
@@ -866,7 +896,9 @@ void ConvolutionNode::applyTail() noexcept
         d.t60Mid = std::clamp (d.t60Mid * k, 0.1, 60.0);
         d.t60High = std::clamp (d.t60High * k, 0.1, 60.0);
         tail.setDecay (d);
-        if (tailClassic)
+        if (tailKind == HybridTailStructure::Kind::Ring)
+            HybridTailStructure::configureDiffusers (tailDiffuser, fs, tailKind, d.t60Mid);
+        if (tailKind == HybridTailStructure::Kind::V3)
         {
             for (int c = 0; c < 2; ++c)
             {
@@ -922,7 +954,7 @@ double ConvolutionNode::gainBound() const noexcept
     if (engine.isSwitching())
         g = std::max (g, boundBefore); // the old kernel still plays
     if (tailActive || tailGainTarget > 0.0)
-        g += std::max (tailGainTarget, tailGain.value()) * tailShelfMax * tail.outputNorm() / std::max (1.0 - tail.maxLoopGain(), 1.0e-6);
+        g += std::max (tailGainTarget, tailGain.value()) * tailShelfMax * tail.gainBound (1.0e-6);
     // Butterworth cuts have |H| <= 1; the M/S width matrix has singular values 1 and w.
     return g * dbToAmplitude (settings.levelDb) * std::max (1.0, std::clamp (settings.width, 0.0, 2.0));
 }
@@ -938,14 +970,16 @@ void ConvolutionNode::process (const double* inL, const double* inR, double* out
             applyTail(); // a hybrid IR may be waiting for it
         }
     }
+    if (tailWaiting && tail.ready())
+        applyTail();
     double u[2][kMaxBlock], y[2][kMaxBlock];
     for (int i = 0; i < n; ++i)
     {
         preDelay[0].push (inL[i]);
         preDelay[1].push (inR[i]);
-        const double d = preDelaySamples.next();
-        u[0][i] = preDelay[0].readLinear (d);
-        u[1][i] = preDelay[1].readLinear (d);
+        preDelaySamples.next();
+        u[0][i] = preDelaySamples ([&] (double d) { return preDelay[0].readLinear (d); });
+        u[1][i] = preDelaySamples ([&] (double d) { return preDelay[1].readLinear (d); });
     }
     engine.process (u[0], u[1], y[0], y[1], n);
 
@@ -955,14 +989,14 @@ void ConvolutionNode::process (const double* inL, const double* inR, double* out
         {
             tailDelay[0].push (u[0][i]);
             tailDelay[1].push (u[1][i]);
-            const double d = tailDelaySamples.next();
-            u[0][i] = tailDelay[0].readLinear (d);
-            u[1][i] = tailDelay[1].readLinear (d);
+            tailDelaySamples.next();
+            u[0][i] = tailDelaySamples ([&] (double d) { return tailDelay[0].readLinear (d); });
+            u[1][i] = tailDelaySamples ([&] (double d) { return tailDelay[1].readLinear (d); });
         }
         for (int c = 0; c < 2; ++c)
             tailDiffuser[c].process (u[c], n);
         tail.process (u[0], u[1], u[0], u[1], n);
-        if (tailClassic)
+        if (tailKind == HybridTailStructure::Kind::V3)
             for (int c = 0; c < 2; ++c)
                 for (int i = 0; i < n; ++i)
                     u[c][i] = tailHighShelf[c].process (tailLowShelf[c].process (u[c][i]));

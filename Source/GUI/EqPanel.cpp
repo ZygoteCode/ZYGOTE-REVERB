@@ -3,7 +3,7 @@
 #include "DSP/Engine/ParameterSpecs.h"
 #include "DSP/Eq/EqBand.h"
 #include "DSP/Eq/GraphicEq.h"
-#include "DSP/Reverb/FDN/FeedbackDelayNetwork.h"
+#include "DSP/Reverb/LateNetwork.h"
 #include "GUI/EqDisplay.h"
 #include "GUI/Panels.h"
 

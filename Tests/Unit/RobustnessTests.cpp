@@ -336,7 +336,7 @@ TEST_CASE ("Nodes switched off are cleared in slices and come back empty", "[eng
 
     SECTION ("switched off and on")
     {
-        run (e, off, 256 * 5); // the 20 ms fade
+        run (e, off, 256 * 7); // the 30 ms fade
         zygote::test::ScopedAllocationCounter counter;
         const auto y = run (e, on, 256 * 40); // back on while they are being cleared
         REQUIRE (counter.allocations() <= 2); // (the two buffers of the helper)
@@ -434,7 +434,7 @@ TEST_CASE ("Retuning a cut leaves no thump behind", "[filters][smoothing]")
                 if (i == change)
                     f.set (b);
                 const double x = std::sin (kTwoPi * m.tone * i / kFs), ya = before.process (x), yb = after.process (x);
-                const double w = i < change ? 0.0 : smoothStep (std::min (1.0, (i - change + 1) / 960.0));
+                const double w = i < change ? 0.0 : softStep (std::min (1.0, (i - change + 1) / 1440.0));
                 worst = std::max (worst, std::abs (f.process (x) - (ya + w * (yb - ya))));
             }
         }

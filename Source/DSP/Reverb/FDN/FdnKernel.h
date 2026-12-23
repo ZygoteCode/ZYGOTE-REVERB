@@ -51,6 +51,23 @@ struct FdnBlock
     alignas (32) double y[kMaxLines][kSamples]; // line outputs
 };
 
+/** One pass of 16 samples through the all-passes and the lane mixers of the ring network (v0.6). For every line j
+        z_j = through[j] x_j + stored[j] s_j,   next_j = keep[j] x_j + back[j] s_j,   s_j = T_j (gain[j] read[j][n])
+    (an orthogonal 2 x 2 matrix; T_j: loss of the memory over frequency), then for the lanes j, j + 1 of a layer
+    out = (z_j + z_j+1, z_j - z_j+1) / sqrt 2. */
+struct ChainBlock
+{
+    int lines = 0;
+    const double* read[FdnBlock::kMaxLines] {}; // 16 samples of each all-pass memory
+    alignas (32) double gain[FdnBlock::kMaxLines] {};
+    alignas (32) double through[FdnBlock::kMaxLines] {}, stored[FdnBlock::kMaxLines] {}, keep[FdnBlock::kMaxLines] {}, back[FdnBlock::kMaxLines] {};
+    FdnBlock::Shelf tone {};
+    bool holding = false; // freeze: s_j goes to read[j][n] along hold[n]
+    alignas (32) double hold[FdnBlock::kSamples] {};
+    alignas (32) double out[FdnBlock::kMaxLines][FdnBlock::kSamples];
+    alignas (32) double next[FdnBlock::kMaxLines][FdnBlock::kSamples];
+};
+
 /** The kernels, in the version the CPU supports. */
 struct FdnKernels
 {
@@ -62,6 +79,8 @@ struct FdnKernels
     void (*addTap) (const double* x, double gain, double step, const double* sign, double* const* out) noexcept;
     /** out[n] = sum_i gains[i] x[i][n]. */
     void (*mixDown) (const double (*x)[FdnBlock::kSamples], const double* gains, int lines, double* out) noexcept;
+    /** All-passes and lane mixers of every layer (v0.6): fills chain.out and chain.next. */
+    void (*runChain) (const double (*x)[FdnBlock::kSamples], ChainBlock& chain) noexcept;
     const char* name;
 };
 

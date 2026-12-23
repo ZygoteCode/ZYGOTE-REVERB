@@ -61,7 +61,8 @@ int engineGeneration (const float* v) noexcept
     {
         case 1:  return 3;
         case 2:  return 4;
-        default: return 5;
+        case 3:  return 5;
+        default: return 6;
     }
 }
 
@@ -143,6 +144,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     e.early = model.early;
     e.lateOffsetS = model.lateOffsetS;
     e.earlyOnTime = c.generation >= 5;
+    e.wholeSamplePreDelay = c.generation >= 6;
     e.earlyLevelDb = v[earlyLevel] + model.earlyOffsetDb;
     e.lateLevelDb = v[lateLevel];
     // v0.5: the pre-delay may follow the tempo (note values; at most the 500 ms of the delay line).
@@ -297,6 +299,9 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     sm.dampReleaseS = v[adRelease] * 1.0e-3;
     sm.dampInLoop = choice (v, adMode) == 1;
     sm.freezeModulation = on (v, freezeMod);
+    sm.smoothCuts = c.generation >= 6;
+    e.gate.smooth = c.generation >= 6;
+    e.delay.softWindows = c.generation >= 6;
     return e;
 }
 
@@ -310,6 +315,7 @@ ConvolutionBuildSpec convolutionBuildSpec (const float* v) noexcept
     b.splitS = v[convSplit] * 1.0e-3;
     b.classic = b.mode == ConvolutionMode::Hybrid && choice (v, engine) == 1; // (irrelevant without a tail)
     b.smooth = b.mode == ConvolutionMode::Hybrid && engineGeneration (v) >= 5; // v0.5 hand-over (Classic 0.4: as v0.4)
+    b.ring = b.mode == ConvolutionMode::Hybrid && engineGeneration (v) >= 6;   // v0.6 network
     const auto recipe = irRecipe (v);
     b.processing.trimOnset = recipe.sourceA != roomSource() || recipe.sourceB != roomSource(); // (its first gap belongs to the room)
     b.processing.startMs = v[convStart];

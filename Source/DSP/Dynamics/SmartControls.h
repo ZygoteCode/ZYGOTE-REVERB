@@ -36,6 +36,7 @@ struct SmartSettings
     bool dampInLoop = false;       // v0.5 Adaptive Decay: the band's decay is shortened inside the late network instead of cutting the wet
 
     bool freezeModulation = false; // LFOs stop while the late tail is frozen
+    bool smoothCuts = false;       // v0.6: the dynamic cuts follow their gain sample by sample, not in steps of 16 samples
 
     [[nodiscard]] bool operator== (const SmartSettings&) const = default;
 };
@@ -89,23 +90,29 @@ public:
 private:
     struct DynamicBand
     {
-        SvfState detector, cut[2];
-        SvfCoefficients detectorCoeffs, cutCoeffs;
+        SvfState detector, cut[2], cutBefore[2];
+        SvfCoefficients detectorCoeffs, cutCoeffs, coeffsBefore;
+        SvfCoefficients from[2], to[2]; // smoothCuts: the cut (and the one it takes over from) at both ends of the control period
+        double softGr = 0.0;                    // smoothCuts: gr without corners
+        double heardDb = 0.0, appliedDb = 0.0; // smoothCuts: larger cut of the two ends, cut at the later one
         double bandPower = 0.0, totalPower = 0.0, gr = 0.0, appliedGr = -1.0;
         double referenceDb = -8.5, minimumShare = 0.0, aAttack = 0.0, aRelease = 0.0, aPower = 0.0;
-        double freqNow = 0.0, qNow = 0.0; // the cut glides to a new frequency or Q (v0.5, no step)
-        double wetWeight = 1.0;           // v0.5: share of the cut applied to the wet (0 in Adaptive Decay mode, glides)
+        double freqNow = 0.0, qNow = 0.0; // where the cut is; a new place crossfades from the old one (v0.6)
+        double freqBefore = 0.0, qBefore = 0.0;
+        int moveLeft = 0;                 // samples of that crossfade
+        SoftSwitch wetWeight;             // v0.5: share of the cut applied to the wet (0 in Adaptive Decay mode)
         int counter = 0;
     };
     void configureBand (DynamicBand& b, double freqHz, double q, double attackS, double releaseS) noexcept;
     double runBand (DynamicBand& b, double mono, double maxDb, double thresholdDb) noexcept;
+    void designCuts (DynamicBand& b, bool moved) noexcept;
 
-    [[nodiscard]] static bool isOn (const OnePoleSmoother& range) noexcept { return range.getTarget() > 0.0 || range.value() > 0.0; }
+    [[nodiscard]] static bool isOn (const SoftSmoother& range) noexcept { return range.getTarget() > 0.0 || range.value() > 0.0; }
 
     double fs = 48000.0;
     SmartSettings settings;
-    OnePoleSmoother guardRange, deEssRange, duckRange; // dB
-    OnePoleSmoother duckThreshold; // dB, v0.5: a new threshold glides (a jump engaged the ducking at once)
+    SoftSmoother guardRange, deEssRange, duckRange; // dB
+    SoftSmoother duckThreshold; // dB, v0.5: a new threshold glides (a jump engaged the ducking at once)
     // Transient guard
     double fastEnv = 0.0, slowEnv = 0.0, aFastAtt = 0.0, aFastRel = 0.0, aSlowAtt = 0.0, aSlowRel = 0.0;
     double guardGr = 0.0, aGuardRelease = 0.0;
@@ -115,8 +122,10 @@ private:
     double envHigh = 0.0, envFull = 0.0, aDeEssAtt = 0.0, aDeEssRel = 0.0, deEssGr = 0.0;
     // Ducking
     double duckEnv = 0.0, duckHoldLeft = 0.0, aDuckAtt = 0.0, aDuckRel = 0.0, duckFloor = 0.0, duckGrSmoothed = 0.0, aDuckSmooth = 0.0;
+    double aCutSmooth = 0.0;
     // Wet dynamic bands
     DynamicBand lowMid, damp;
+    int moveLength = 1;
     Activity activity;
 };
 

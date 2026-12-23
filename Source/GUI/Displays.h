@@ -33,7 +33,7 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
-    reverb::FeedbackDelayNetwork network; // design only, no signal memory
+    reverb::LateNetwork network; // design only, no signal memory
     double networkRate = 0.0;
     std::array<std::vector<float>, reverb::FdnStructure::kMaxSlopes> t60;
     std::vector<float> eqDb;

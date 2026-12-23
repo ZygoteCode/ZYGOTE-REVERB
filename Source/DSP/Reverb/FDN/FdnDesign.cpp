@@ -7,7 +7,6 @@ namespace zygote::reverb
 {
 namespace
 {
-    constexpr double kShelfQ = 0.70710678118654752440;
     constexpr double kLoopLimit = 0.9995;
     constexpr double kGlideFromDb = 2.0; // change of a line's loss per pass from which the way goes through designs
 
@@ -43,27 +42,6 @@ namespace
         d.adaptive = band (a.adaptive, b.adaptive);
         return d;
     }
-
-    struct SquaredResponse // of a biquad: (n0 p0 + n1 p1 + n2 p2) / (d0 p0 + d1 p1 + d2 p2)
-    {
-        double n0, n1, n2, d0, d1, d2;
-        explicit SquaredResponse (const BiquadCoefficients& c) noexcept
-        {
-            auto sq = [] (double x) { return x * x; };
-            n0 = sq (c.b0 + c.b1 + c.b2);
-            n1 = sq (c.b0 - c.b1 + c.b2);
-            n2 = -4.0 * c.b0 * c.b2;
-            d0 = sq (1.0 + c.a1 + c.a2);
-            d1 = sq (1.0 - c.a1 + c.a2);
-            d2 = -4.0 * c.a2;
-        }
-        [[nodiscard]] double at (double p0, double p1, double p2) const noexcept
-        {
-            return (n0 * p0 + n1 * p1 + n2 * p2) / (d0 * p0 + d1 * p1 + d2 * p2);
-        }
-    };
-
-    double toDb (double power) noexcept { return 10.0 * std::log10 (std::max (power, 1.0e-30)); }
 } // namespace
 
 double FeedbackDelayNetwork::effectiveLength (int line) const noexcept
@@ -261,173 +239,18 @@ void FeedbackDelayNetwork::setStage (int stage, int line, const SvfCoefficients&
     s.m2[line] = c.m2;
 }
 
-template <typename BaseDb>
-void FeedbackDelayNetwork::solveOctaves (const double* logScale, double* gains, const BaseDb& baseDb) const noexcept
-{
-    // What counts is the error of T60, i.e. the error of the loss relative to the loss that
-    // remains: each point is weighted by 1 / loss^2. The points between the octave centres ask for
-    // the mean loss of their neighbours and weigh less, unless the decay there would overshoot the
-    // longer neighbour by more than 10 %: then they weigh more and the system is solved again.
-    constexpr int M = 2 * DecaySpec::kGraphicBands - 1;
-    double base[M], target[M], weight[M], wanted[M];
-    const bool compensate = structure.polyphase && modDepth > 0.0;
-    for (int j = 0; j < M; j += 2)
-    {
-        base[j] = std::min (baseDb (designPoint[(std::size_t) j]), -1.0e-6);
-        wanted[j] = base[j] * std::exp (-logScale[j / 2]);
-    }
-    for (int j = 1; j < M; j += 2)
-    {
-        base[j] = std::min (baseDb (designPoint[(std::size_t) j]), -1.0e-6);
-        wanted[j] = 0.5 * base[j] * (std::exp (-logScale[j / 2]) + std::exp (-logScale[j / 2 + 1]));
-    }
-    for (int j = 0; j < M; ++j)
-    {
-        if (compensate) // the modulated reads already lose this much
-            wanted[j] -= std::max (interpolator::averageLossDb (true, designFrequency[(std::size_t) j]), 0.9 * wanted[j]);
-        target[j] = wanted[j] - base[j];
-        weight[j] = (j % 2 == 0 ? 1.0 : 0.25) / (wanted[j] * wanted[j]);
-    }
-    for (int attempt = 0; attempt < 4; ++attempt)
-    {
-        decayDesigner.solveWeighted (target, weight, gains, 4);
-        double residual[M];
-        decayDesigner.residual (target, gains, residual);
-        bool again = false;
-        for (int j = 1; j < M; j += 2)
-            if (wanted[j] - residual[j] > 0.9 * std::max (wanted[j - 1], wanted[j + 1])) // losses are negative
-            {
-                weight[j] *= 3.0;
-                again = true;
-            }
-        if (! again)
-            return;
-    }
-}
-
 void FeedbackDelayNetwork::designLine (int i) noexcept
 {
     auto& l = lines[(std::size_t) i];
-    const auto& spec = designSpec;
     const double ratio = slopeRatio (l.slope), m = glide >= 1.0 ? effectiveLength (i) : designPass[(std::size_t) i] * ratio;
-    const double tMid = std::max (spec.t60Mid * ratio, 0.01);
-    const double tLow = std::max (spec.t60Low * ratio, 0.01);
-    const double tHigh = std::max (spec.t60High * ratio, 0.01);
-    double gain = decayGainForT60 (m, tMid, fs);
-    const double lowDb = -60.0 * m / fs * (1.0 / tLow - 1.0 / tMid);
-    const double highDb = -60.0 * m / fs * (1.0 / tHigh - 1.0 / tMid);
-    const auto low = designBiquad (FilterType::LowShelf, spec.lowCrossoverHz, kShelfQ, lowDb, fs);
-    const auto high = designBiquad (FilterType::HighShelf, spec.highCrossoverHz, kShelfQ, highDb, fs);
-    if (i % 4 == 1 && shimmer.amount > 0.0)
-        gain *= dbToAmplitude (-shimmerShare (i) * voices[(std::size_t) (i / 4)].meanLossDb());
-
-    const SquaredResponse lowPower (low), highPower (high);
-    const std::size_t points = grid.size();
-    double* power = gridPower.data();
-    for (std::size_t p = 0; p < points; ++p)
-        power[p] = lowPower.at (grid[p].p0, grid[p].p1, grid[p].p2) * highPower.at (grid[p].p0, grid[p].p1, grid[p].p2);
-
-    int count = 0;
-    struct Bell
-    {
-        double warped, q, power; // power: squared linear gain at the centre
-    } bells[FdnBlock::kMaxStages];
-    if (spec.hasDecayEq())
-    {
-        constexpr int G = DecaySpec::kGraphicBands;
-        const double gainPower = gain * gain;
-        auto bell = [&] (double warped, double q, double db) {
-            const double A = std::exp (0.5 * db * kDbToNeper), k = 1.0 / (q * A);
-            SvfCoefficients c;
-            c.g = warped;
-            c.k = k;
-            c.a1 = 1.0 / (1.0 + warped * (warped + k));
-            c.a2 = warped * c.a1;
-            c.a3 = warped * c.a2;
-            c.m0 = 1.0;
-            c.m1 = k * (A * A - 1.0);
-            c.m2 = 0.0;
-            bells[count] = { warped, q, A * A };
-            setStage (count++, i, c);
-            const double a2 = A * A, inverse = 1.0 / a2, iw = 1.0 / warped, iq = 1.0 / q;
-            for (std::size_t p = 0; p < points; ++p)
-            {
-                const double x = gridTan[p] * iw, u = 1.0 - x * x, v = x * iq;
-                power[p] *= (u * u + v * v * a2) / (u * u + v * v * inverse);
-            }
-        };
-        double logScale[G];
-        bool graphic = false;
-        for (int k = 0; k < G; ++k)
-        {
-            const double s = std::clamp (spec.graphicScale[(std::size_t) k], 0.05, 20.0);
-            logScale[k] = std::log (s);
-            graphic = graphic || s != 1.0;
-        }
-        if (graphic)
-        {
-            double gains[G];
-            solveOctaves (logScale, gains, [&] (const GridPoint& g) { return toDb (gainPower * lowPower.at (g.p0, g.p1, g.p2) * highPower.at (g.p0, g.p1, g.p2)); });
-            for (int k = 0; k < G; ++k)
-                bell (decayDesigner.warped (k), decayDesigner.quality (k), gains[k]);
-        }
-        for (const auto& b : { spec.bands[0], spec.bands[1], spec.adaptive })
-        {
-            if (! b.on || b.scale == 1.0)
-                continue;
-            const double f = std::clamp (b.freqHz, 20.0, 0.45 * fs);
-            const double t = std::tan (kPi * f / fs), p1 = t * t / (1.0 + t * t), p0 = 1.0 - p1, p2 = 4.0 * p0 * p1;
-            const double base = toDb (gainPower * lowPower.at (p0, p1, p2) * highPower.at (p0, p1, p2));
-            const double place = std::log2 (std::clamp (f, DecaySpec::kGraphicCentres[0], DecaySpec::kGraphicCentres[G - 1]) / DecaySpec::kGraphicCentres[0]);
-            const int k = std::min (G - 2, (int) place);
-            const double r = place - k;
-            const double withGraphic = base * std::exp (-((1.0 - r) * logScale[k] + r * logScale[k + 1]));
-            bell (t, std::clamp (b.q, 0.2, 20.0), withGraphic * (1.0 / std::clamp (b.scale, 0.05, 20.0) - 1.0));
-        }
-    }
-    double worst = 0.0;
-    std::size_t peak = 0;
-    for (std::size_t p = 0; p < points; ++p)
-        if (power[p] > worst)
-        {
-            worst = power[p];
-            peak = p;
-        }
-    if (count > 0)
-    {
-        // The parametric bands can be much narrower than the grid: climb from its best point and from
-        // their centres to the true maximum.
-        auto powerAt = [&] (double t) {
-            const double p1 = t * t / (1.0 + t * t), p0 = 1.0 - p1, p2 = 4.0 * p0 * p1;
-            double value = lowPower.at (p0, p1, p2) * highPower.at (p0, p1, p2);
-            for (int e = 0; e < count; ++e)
-            {
-                const double x = t / bells[e].warped, u = 1.0 - x * x, w = x / bells[e].q;
-                value *= (u * u + w * w * bells[e].power) / (u * u + w * w / bells[e].power);
-            }
-            return value;
-        };
-        auto climb = [&] (double t, double ratio) {
-            double value = powerAt (t);
-            for (int step = 0; step < 40 && ratio > 1.0001; ++step)
-            {
-                const double below = powerAt (t / ratio), above = powerAt (t * ratio);
-                if (below <= value && above <= value)
-                {
-                    ratio = std::pow (ratio, 0.3);
-                    continue;
-                }
-                t = above > below ? t * ratio : t / ratio;
-                value = std::max (below, above);
-            }
-            worst = std::max (worst, value);
-        };
-        climb (gridTan[peak], 1.02);
-        for (int e = 0; e < count; ++e)
-            if (bells[e].power > 1.0 && bells[e].q > 2.0)
-                climb (bells[e].warped, 1.0 + 0.3 / (bells[e].q * std::sqrt (bells[e].power)));
-    }
-    worst = std::sqrt (worst) * mixers[(std::size_t) activeMixer].peakGain[(std::size_t) l.slope];
+    auto& d = lineDesign;
+    const double shifted = (i % 4 == 1 && shimmer.amount > 0.0) ? dbToAmplitude (-shimmerShare (i) * voices[(std::size_t) (i / 4)].meanLossDb()) : 1.0;
+    decayDesigner.design (designSpec, m, ratio, shifted, structure.polyphase && modDepth > 0.0, d);
+    const int count = d.stages;
+    for (int e = 0; e < count; ++e)
+        setStage (e, i, d.stage[(std::size_t) e]);
+    double gain = d.gain;
+    const double worst = d.peak * mixers[(std::size_t) activeMixer].peakGain[(std::size_t) l.slope];
     // Contractivity guard: a very long decay (or a decay EQ boost) must never reach unit loop gain.
     if (gain * worst > kLoopLimit)
         gain = kLoopLimit / worst;
@@ -440,8 +263,8 @@ void FeedbackDelayNetwork::designLine (int i) noexcept
         s.a1[i] = c.a1;
         s.a2[i] = c.a2;
     };
-    store (designed.low, low);
-    store (designed.high, high);
+    store (designed.low, d.low);
+    store (designed.high, d.high);
     for (int e = count; e < l.stagesRunning; ++e) // stages no longer used fade to a plain wire
     {
         designed.stage[e].m0[i] = 1.0;
@@ -592,7 +415,7 @@ double FeedbackDelayNetwork::lineLoopGainDb (int line, double freqHz) const noex
         c.m2 = s.m2[i];
         power *= std::norm (c.responseAtTan (t));
     }
-    return toDb (power);
+    return responseToDb (power);
 }
 
 double FeedbackDelayNetwork::reverberationTime (double freqHz, int slope) const noexcept
