@@ -20,7 +20,7 @@ A new network for the tail — dense from its first milliseconds and more even t
 
 ### Click-free controls
 - Every control now moves along a curve without corners. EQ bands, filters, reflections and the whole late network no longer slide their coefficients: a finished second version is built and faded in within 30 ms. While a control keeps moving (automation, an LFO) the fades follow it without a gap.
-- A jump of any single parameter on a sounding tone (1488 tried): 1478 stay below −100 dB; v0.5 kept them below −60 dB. Three of the rest are the output protection doing its job at +24 dB, the other seven lie between −93 and −100 dB.
+- A jump of any single parameter on a sounding tone (1488 tried): 1478 stay below −100 dB; in v0.5 all but three stayed below −60 dB. Three of the rest are the output protection doing its job at +24 dB, the other seven lie between −93 and −100 dB.
 - A jump of the pre-delay no longer bends the pitch. LFOs change their rate, shape and phase without a restart. *Glide* starts and lands softly.
 
 ### Changed
