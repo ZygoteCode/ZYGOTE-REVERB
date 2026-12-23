@@ -71,24 +71,27 @@ ZYGOTE REVERB is a VST3, CLAP and LV2 audio plug-in (Windows x64), also as a sta
 
 From [docs/VALIDATION.md](docs/VALIDATION.md) (real engine, 48 kHz):
 
-| Measure | v0.4.0 | v0.5.0 |
+| Measure | v0.5.0 | v0.6.0 |
 |---|---|---|
-| Metallic ringing: spectral spread of the tail, worst model (noise: 5.6 dB) | 10.3 dB | 6.3 dB |
-| Hybrid against full convolution around the hand-over | −4.2 … +2.4 dB | −1.0 … +1.3 dB |
-| Graphic EQ at ±18 dB, worst error between the sliders | 2.8 dB | 0.3 dB |
-| 24 dB/octave high cut against its prototype, up to 20 kHz, at 44.1 kHz | 1.7 dB | 1.0 dB |
-| Control jumps that click louder than −60 dB (1129 tried) | 120 | none |
-| Decay accuracy (T30 against the set time, 2 s and 5 s) | within ±0.5 % | within ±0.7 % |
+| Spectral spread of the tail at the factory settings, worst model (noise: 5.5 dB; more = single resonances stand out) | 6.3 dB | 5.5 dB |
+| The same, mean of Hall, Plate, Room and Ambience | 6.1 dB | 5.3 dB |
+| Time until the echo density of noise is reached, Hall | 95 ms | 3 ms |
+| Largest repetition within the tail, Room (noise of the same colour: 0.05) | 0.14 | 0.06 |
+| Decay accuracy (T30 against the set time, 2 s and 5 s) | within ±0.7 % | within ±0.5 % |
+| Level against decay time (energy proportional to T60), 0.15 to 8 s | up to 3 dB off | within 0.2 dB |
+| Loudest click of any single control that jumps (1488 tried; output protection aside) | −50 dB | −93 dB |
 | Latency | 0 samples | 0 samples |
 
-235 automated tests cover the DSP, the plug-in, and the built VST3, CLAP and LV2 binaries, each in a host of its format. The *Classic 0.4* engine is bit-identical to v0.4.0 on all of its 281 factory presets.
+The engine of 0.5 is still there as *Classic 0.5*: bit-identical to v0.5.0 on its 335 factory presets and 160 random settings (one uses *Bass Mono*, corrected in every engine). 257 automated tests cover the DSP, the plug-in, and the built VST3, CLAP and LV2 binaries, each in a host of its format.
+
+These numbers say how closely the tail resembles steadily decaying noise, not how much you will like it: no listening test has been made.
 
 ## Known limits
 
 - Windows x64 only; the binaries are not code-signed and there is no installer.
 - The surround reverb is a stereo engine with decorrelated outputs, not one reverb per speaker.
 - CPU use has not been measured again since 0.4, whose figures are in the validation report. For 0.6 only the operations were counted: about 40 % fewer than 0.5 at the default density.
-- No formal listening test has been made, and the plug-in has not been tested in every DAW.
+- The plug-in has not been tested in every DAW.
 
 ## Installation (Windows 10/11 x64)
 

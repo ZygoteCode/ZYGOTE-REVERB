@@ -246,7 +246,7 @@ int main (int argc, char** argv)
     if (eqPage >= 0)
         editor->showEqPage (eqPage);
 
-    // ~3 s: short percussive and tonal bursts so meters and the wet bus show activity.
+    // ~3 s: short struck chords so meters and the wet bus show activity.
     juce::AudioBuffer<float> buffer (2, block);
     juce::MidiBuffer midi;
     juce::Random rng (7);
@@ -256,8 +256,10 @@ int main (int argc, char** argv)
         {
             const double t = (b * block + i) / fs;
             const double env = std::exp (-std::fmod (t, 0.75) * 9.0);
-            const double v = env * (0.35 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t)
-                                    + 0.15 * (rng.nextFloat() * 2.0f - 1.0f));
+            double v = 0.18 * (rng.nextFloat() * 2.0f - 1.0f);
+            for (const double hz : { 146.8, 220.0, 277.2, 329.6, 440.0, 659.3 }) // (a chord: the correlation of a single tone is chance)
+                v += 0.09 * std::sin (2.0 * juce::MathConstants<double>::pi * hz * t);
+            v *= env;
             buffer.setSample (0, i, (float) v);
             buffer.setSample (1, i, (float) (0.8 * v));
         }

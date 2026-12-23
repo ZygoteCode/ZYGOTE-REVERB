@@ -266,4 +266,10 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
 - **Scelte:** *Wall Diffusion* al 100 % e metà delle riflessioni verso la coda come nuovi valori predefiniti (le sessioni tengono i loro); semi per modello scelti
   fra 200 su 18 regolazioni; nessuna funzione tolta, nessun parametro nuovo oltre alla voce *Classic 0.5*.
 - **Decisione del titolare:** per ora nessuna misura di CPU. Le operazioni sono contate, non cronometrate.
+- **Trovato in fondo:** lo script che divideva i test in quattro parti non fissava il seme dell'ordine casuale e poteva saltarne qualcuno. Con la
+  copertura piena tre casi fallivano: due regole dei test da aggiornare e un difetto vero, la legge di livello ereditata dalla v0.5, per cui accorciare un
+  decadimento lungo alzava la coda di 2 dB per un attimo. Ora l'energia è proporzionale al decadimento e basta.
+- **Test:** 257 voci CTest (206 della libreria DSP, il resto del plug-in e dei binari VST3, CLAP e LV2 nei loro host), tutte superate; libreria DSP pulita
+  sotto AddressSanitizer; identità con v0.5.0 e v0.4.0; 1488 salti di un controllo a suono in corso.
+- **Release:** v0.6.0 pubblicata come release normale con VST3, CLAP, LV2, standalone, manuale PDF e SHA256SUMS.
 - **Non fatto:** test d'ascolto, prova nelle DAW, pluginval, misure di CPU.

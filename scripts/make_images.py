@@ -31,7 +31,7 @@ PICTURES = [
     ("manual/window", ["0", "0"], False),
     ("manual/reverb", ["0", "0", "motion=40", "toneCorrection=1"], True),
     ("manual/shape", ["0", "1", *SHAPE], True),
-    ("manual/early", ["1", "2", "erMicPattern=2", "erScatter=30"], True),
+    ("manual/early", ["1", "2", "erMicPattern=2"], True),
     ("manual/delay", ["4", "3", "onDelay=1", "dlyPitch=12"], True),
     ("manual/convolution", ROOM, True),
     ("manual/eq", ["3", "9", *EQ], False),

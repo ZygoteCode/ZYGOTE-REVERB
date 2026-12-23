@@ -156,8 +156,8 @@ usate qui, il fondo. Sono poche e comuni a tutto il motore (`Core/Smoothing.h`, 
 | `SignalFollower`, un passa-basso | solo segnali di controllo che seguono il suono (guadagno del ducking dei *Classic*) |
 
 Una regolazione che cambia di più non fa muovere coefficienti: si costruisce il risultato finito e si passa dall'uscita vecchia alla nuova. Un cambio
-durante una dissolvenza ne aspetta la fine. Risultato, un salto di ogni parametro con un tono ([VALIDATION.md](VALIDATION.md) §10): 1477 salti su
-1488 sotto −100 dB; tre degli altri sono la protezione d'uscita che lavora a +24 dB, otto stanno fra −93 e −100 dB.
+durante una dissolvenza ne aspetta la fine. Risultato, un salto di ogni parametro con un tono ([VALIDATION.md](VALIDATION.md) §10): 1478 salti su
+1488 sotto −100 dB; tre degli altri sono la protezione d'uscita che lavora a +24 dB, sette stanno fra −93 e −100 dB.
 
 I motori *Classic* hanno le stesse transizioni, tranne dove cambierebbero il suono a controlli fermi (gate, tagli dinamici, reverse).
 

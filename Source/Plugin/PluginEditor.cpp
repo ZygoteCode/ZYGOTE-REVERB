@@ -14,8 +14,8 @@ namespace
         "Room: small to large rooms, dense early reflections, short to medium decays.",
         "Chamber: hard-walled echo chamber, strong early reflections, smooth medium decays.",
         "Hall: concert-hall proportions, later early reflections, long smooth tails.",
-        "Cathedral: very large volumes, sparse early field, very long tails (32 lines when needed).",
-        "Plate: no room reflections, very fast echo build-up from dense short lines.",
+        "Cathedral: very large volumes, sparse early field, very long tails.",
+        "Plate: no room reflections, dense from its first milliseconds.",
         "Ambience: very small spaces, early reflections dominate, short tails.",
     };
 } // namespace

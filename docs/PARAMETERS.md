@@ -37,6 +37,10 @@ valori predefiniti neutri. `abMorph` e i parametri MIDI appartengono alla sessio
 tabella c'è l'elenco dei bersagli della matrice di modulazione, con il numero che `mod1Dst` … `mod6Dst` salvano:
 cresce solo in fondo, quindi i numeri salvati restano validi.
 
+Dalla v0.6: `engine` ha una quarta scelta (*Classic 0.5*, con cui si caricano le sessioni della v0.5); i valori predefiniti di `erScatter` (*Wall
+Diffusion*) e di `snd_er_late` passano da 0 a 100 % e da 30 a 15 %. Uno stato di una versione precedente in cui un parametro manca prende il valore
+predefinito di allora. Nessun parametro nuovo, nessun ID cambiato.
+
 | ID | Name | Type | Range | Default | Unit | Group |
 |---|---|---|---|---|---|---|
 | `inputGain` | Input | float | -24 .. 24 | 0 | dB | Output |

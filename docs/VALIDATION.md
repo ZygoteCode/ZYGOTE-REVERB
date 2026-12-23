@@ -130,6 +130,17 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
 
 ## 5. Test automatici
 
+**Stato alla release v0.6.0:** 257 voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti, ciascuno in un host del suo
+formato. I 206 casi della libreria DSP sono eseguiti anche sotto AddressSanitizer, senza errori di memoria. Rispetto alla v0.5 si aggiungono:
+
+- **anello** (`RingNetworkTests`): coda più uniforme del rumore in ogni modello, ogni ottava che svanisce regolare anche se smorzata, energia
+  proporzionale al decadimento da 0,15 a 8 s, decadimento per banda, con pendenze e con decay EQ, livello contro la v0.5, limite del guadagno, canali
+  scorrelati in ogni istante, freeze e *Infinite*, shimmer, ogni regolazione che salta senza click, rete cambiata in corsa identica a una nuova, cambi
+  casuali di tutto senza crescita d'energia né allocazioni, kernel identico al bit fra SSE2 e AVX2, passaggio fra anello e rete *Classic*;
+- **transizioni** (`SmoothChangeTests`): ogni controllo di ogni nodo che salta resta a −85 dB dal segnale (v0.5: −60), livellamenti e LFO nuovi;
+- **compatibilità**: sessioni e preset delle versioni 1–4 con il motore e i valori predefiniti del loro tempo, in entrambi gli slot di A/B;
+- **rigonfiamento**: accorciare il decadimento non alza mai la coda sopra quella lasciata a sé, tutti i motori.
+
 **Stato alla release v0.5.0:** 235 voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti,
 ciascuno in un host del suo formato. I 185 casi della libreria DSP sono eseguiti anche sotto AddressSanitizer, senza errori di
 memoria. Rispetto alla v0.4 si aggiungono:
@@ -436,9 +447,9 @@ Lo stesso giro del §9 (1488 salti, compresi quelli dietro a un interruttore), c
 |---|---|---|
 | −60 dB | 3 | 2 (protezione d'uscita a +24 dB) |
 | −80 dB | — | 3 (gli stessi e il guadagno d'uscita) |
-| −100 dB | — | 11 |
+| −100 dB | — | 10 |
 
-Gli otto fra −93 e −100 dB: soglia e range del ducking (4), ritardo del chorus (2), Q del damping adattivo, *Manual* del flanger. La rete da sola, con ogni
+I sette fra −93 e −100 dB: soglia e range del ducking (4), ritardo del chorus (2), *Manual* del flanger. La rete da sola, con ogni
 regolazione che salta compresi numero di linee, dimensione, semi e passaggio a *Classic 0.5*, resta a −128 dB, il fondo della misura.
 
 ### 10.7 Nessuna regressione

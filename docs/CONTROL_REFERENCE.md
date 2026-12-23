@@ -16,16 +16,16 @@ On its own panel an effect's name is left out of the labels: *Delay Feedback* is
 | **Low Crossover** | 50.0 Hz to 1.00 kHz | 250 Hz | Crossover between the low and mid decay bands. |
 | **High Crossover** | 1.00 kHz to 16.0 kHz | 4.50 kHz | Crossover between the mid and high decay bands. |
 | **Pre-Delay** | 0.00 ms to 500 ms | 20.0 ms | Time between the dry sound and the first reflection. |
-| **Diffusion** | 0 % to 100 % | 70 % | Input allpass diffusion of the tail: smooths the onset without changing the decay time. |
+| **Diffusion** | 0 % to 100 % | 70 % | How much the all-pass sections blur the tail, at its input and all along the network. Low: separate echoes at the start; high: dense at once. The decay time does not change. |
 | **Modulation** | 0 % to 100 % | 30 % | Slow random modulation of the delay lines (depth scaled per algorithm). |
 | **Mod Rate** | 0.05 Hz to 5.00 Hz | 0.50 Hz | Speed of Modulation and of Motion. |
-| **Density** | Eco (8 lines), Standard (16 lines), High (32 lines) | Standard (16 lines) | Delay lines of the network. Raised automatically when the decay needs more modal density. |
+| **Density** | Eco (8 lines), Standard (16 lines), High (32 lines) | Standard (16 lines) | Delay lines of the tail. Standard is already more even than noise; High doubles its resonances for very long, exposed tails; Eco saves CPU. (The classic engines raise the count by themselves when the decay needs it.) |
 | **Freeze** | off, on | off | Holds the current tail indefinitely and mutes new input into the tail. |
 | **Tail Level** | -24.0 dB to 12.0 dB | 0.0 dB | Level of the tail (the decaying part of the reverb). |
 | **Freeze Modulation** | off, on | off | While Freeze is fully engaged, also holds the delay-line modulation: the frozen tail stops drifting in pitch. |
-| **Sound Engine** | Current, Classic 0.3, Classic 0.4 | Current | Current: the v0.5 sound (a tail without metallic ringing in small rooms and plates, more exact EQs). Classic 0.4 and Classic 0.3: the sound of those versions; sessions and presets saved with them load this way. |
+| **Sound Engine** | Current, Classic 0.3, Classic 0.4, Classic 0.5 | Current | Current: the v0.6 sound (a tail that is dense from its first milliseconds and more even than noise, and controls that move without clicks). Classic 0.5, 0.4 and 0.3: the sound of those versions; sessions and presets saved with them load this way. |
 | **Freeze Mode** | Freeze, Infinite, Near-Infinite, Kill Input | Freeze | What FREEZE does. Freeze: holds the tail, mutes the input. Infinite: holds the tail and keeps adding the input. Near-Infinite: 90 s decay, input on. Kill Input: mutes the input and lets the tail ring out. |
-| **Motion** | 0 % to 100 % | 0 % | Movement of the tail without detuning: the feedback matrix turns slowly (speed: Mod Rate), so the resonances keep moving and never ring. Unlike Modulation it changes no delay, so pitch stays put. |
+| **Motion** | 0 % to 100 % | 0 % | Movement of the tail without detuning: the mixing inside the network turns slowly (speed: Mod Rate), so the resonances keep moving and never ring. Unlike Modulation it changes no delay, so pitch stays put. |
 | **Tone Correction** | off, on | off | Jot's tonal correction: the tail's energy becomes flat over frequency, so a band that rings longer (Low Decay above 1, decay EQ boosts) no longer sounds louder too. Changes the colour, not the decay. |
 | **Pre-Delay Sync** | off, on | off | The pre-delay follows the tempo of the host (note value below) instead of milliseconds. |
 | **Pre-Delay Note** | note values, 1/64 to 2/1 | 1/16 | Note value of the synchronised pre-delay (at most 500 ms). |
@@ -63,7 +63,7 @@ On its own panel an effect's name is left out of the labels: *Delay Feedback* is
 | **Early Damping** | 1.00 kHz to 20.0 kHz | 9.00 kHz | High-frequency absorption of the walls (stronger for later reflections). |
 | **Mic Pattern** | Omni, Wide Cardioid, Cardioid, Supercardioid, Hypercardioid, Figure-8 | Omni | Polar pattern of the two virtual microphones. Omni hears every reflection alike; directional patterns favour the reflections from the front and change the stereo image (figure-8: rear ones with inverted polarity). The early level stays the same. |
 | **Mic Angle** | 0 ° to 90 ° | 45 ° | How far each microphone turns from the source towards its side (45 = an XY pair, 55 = ORTF). No effect with Omni. |
-| **Wall Diffusion** | 0 % to 100 % | 0 % | Diffusing walls: share of every reflection that the walls scatter instead of mirroring. Scattered sound arrives as a short diffuse burst; higher orders are scattered more. |
+| **Wall Diffusion** | 0 % to 100 % | 100 % | Diffusing walls: share of every reflection that the walls scatter instead of mirroring. Scattered sound arrives as a short diffuse burst; higher orders are scattered more. 0 % = mirrors, with every echo distinct. |
 
 ## DELAY
 
