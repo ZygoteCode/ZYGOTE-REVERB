@@ -187,7 +187,7 @@ cresce solo in fondo, quindi i numeri salvati restano validi.
 | `adAttack` | Damping Attack | float | 1 .. 200 (skewed) | 20 | ms | Smart |
 | `adRelease` | Damping Release | float | 20 .. 2000 (skewed) | 300 | ms | Smart |
 | `freezeMod` | Freeze Modulation | bool | off / on | off |  | Reverb |
-| `engine` | Sound Engine | choice | Current / Classic 0.3 / Classic 0.4 | Current |  | Reverb |
+| `engine` | Sound Engine | choice | Current / Classic 0.3 / Classic 0.4 / Classic 0.5 | Current |  | Reverb |
 | `freezeMode` | Freeze Mode | choice | Freeze / Infinite / Near-Infinite / Kill Input | Freeze |  | Reverb |
 | `slopes` | Decay Slopes | choice | Single / Double / Triple | Single |  | Shape |
 | `slope2Time` | Slope 2 Time | float | 0.05 .. 10 (skewed) | 2.5 | x | Shape |
@@ -207,7 +207,7 @@ cresce solo in fondo, quindi i numeri salvati restano validi.
 | `sprWash` | Spring Wash | float | 0 .. 100 | 50 | % | Convolution |
 | `erMicPattern` | Mic Pattern | choice | Omni / Wide Cardioid / Cardioid / Supercardioid / Hypercardioid / Figure-8 | Omni |  | Early |
 | `erMicAngle` | Mic Angle | float | 0 .. 90 | 45 | deg | Early |
-| `erScatter` | Wall Diffusion | float | 0 .. 100 | 0 | % | Early |
+| `erScatter` | Wall Diffusion | float | 0 .. 100 | 100 | % | Early |
 | `motion` | Motion | float | 0 .. 100 | 0 | % | Reverb |
 | `dlyInterp` | Delay Interpolation | choice | Hermite / Lagrange | Hermite |  | Delay |
 | `toneCorrection` | Tone Correction | bool | off / on | off |  | Reverb |
@@ -274,7 +274,7 @@ cresce solo in fondo, quindi i numeri salvati restano validi.
 | `vinBits` | Converter Bits | int | 6 .. 16 | 12 | bit | Shape |
 | `vinAlias` | Aliasing | float | 0 .. 100 | 25 | % | Shape |
 | `dlyPitch` | Repeat Pitch | int | -24 .. 24 | 0 | st | Delay |
-| `snd_er_late` | Send Early Reflections > Late Tail | float | 0 .. 100 | 30 | % | Routing |
+| `snd_er_late` | Send Early Reflections > Late Tail | float | 0 .. 100 | 15 | % | Routing |
 | `snd_er_dly` | Send Early Reflections > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_pp` | Send Early Reflections > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_cho` | Send Early Reflections > Chorus | float | 0 .. 100 | 0 | % | Routing |

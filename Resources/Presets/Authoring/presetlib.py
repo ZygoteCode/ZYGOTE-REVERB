@@ -118,7 +118,8 @@ def routes(*edges) -> dict:
     return p
 
 
-REVERB = routes(("in", "er", 100), ("in", "late", 100), ("er", "late", 30), ("er", "out", 100), ("late", "out", 100))
+# v0.6: half as much of the early reflections in the tail (it was 30 %), which the new network fills by itself
+REVERB = routes(("in", "er", 100), ("in", "late", 100), ("er", "late", 15), ("er", "out", 100), ("late", "out", 100))
 TAIL_ONLY = routes(("in", "late", 100), ("late", "out", 100))
 EARLY_ONLY = routes(("in", "er", 100), ("er", "out", 100))
 
@@ -299,7 +300,7 @@ def motion(amount: float, rate: float | None = None) -> dict:
     return {"motion": amount, "modulation": 0.0, **({} if rate is None else {"modRate": rate})}
 
 
-def mics(pattern: str, angle: float = 45.0, scatter: float = 0.0) -> dict:
+def mics(pattern: str, angle: float = 45.0, scatter: float = 100.0) -> dict:
     return {"erMicPattern": pattern, "erMicAngle": angle, "erScatter": scatter}
 
 

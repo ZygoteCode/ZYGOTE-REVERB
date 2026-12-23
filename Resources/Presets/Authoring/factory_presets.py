@@ -26,6 +26,9 @@ motion, the room microphones, the tempo pre-delay, decay rates and adaptive deca
 Again the earlier presets are trimmed to the level they had with the engine they were balanced with
 (Classic 0.3 up to v0.3, Classic 0.4 for those of v0.4; library version 1.3.0).
 
+v0.6 moves the library to the new tail (a ring of all-pass layers) and to walls that scatter, with
+half as much of the early reflections in the tail; those of v0.5 are trimmed too (library version 1.4.0).
+
 Run:  .venv\\Scripts\\python.exe Resources\\Presets\\Authoring\\factory_presets.py
 """
 from __future__ import annotations
@@ -40,7 +43,7 @@ from presetlib import (CONV_ONLY, EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, adaptive_
                        mod, modeq, morph, motion, out, pingpong, pre_note, routes, shimmer, slopes, space, spring, steel, validate, vintage)
 
 OUT = ROOT / "Resources" / "Presets" / "Factory"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 LIBRARY: list[dict] = []
 
 
@@ -50,7 +53,7 @@ def P(name: str, category: str, description: str, source: str, result: str, limi
         params.update(part)
     params.update(extra)
     validate(params)
-    LIBRARY.append({"schema": "zygote-reverb-preset", "schemaVersion": 3, "name": name, "category": category,
+    LIBRARY.append({"schema": "zygote-reverb-preset", "schemaVersion": 4, "name": name, "category": category,
                     "description": description, "intendedSource": source, "intendedResult": result,
                     "limitations": limits, "author": "ZygoteCode", "version": VERSION, "parameters": params})
 
@@ -618,7 +621,7 @@ P("Ballad Hall Guarded", V, "Long hall with a transient guard, so plosives and h
 P("Live Vocal Ducked Slap", S, "Room with a quiet sixteenth-note slap, both ducked under the singing.", "Live and rock vocals.",
   "Slap and room fill the gaps, not the words.", "The slap is synced to the host tempo.",
   space("room", 40, 0.8, pre=10), delay("1/16", feedback=10, lowcut=250, highcut=4500),
-  routes(("in", "er", 100), ("in", "late", 100), ("er", "late", 30), ("er", "out", 100), ("late", "out", 100), ("in", "dly", 100), ("dly", "out", 70)),
+  routes(("in", "er", 100), ("in", "late", 100), ("er", "late", 15), ("er", "out", 100), ("late", "out", 100), ("in", "dly", 100), ("dly", "out", 70)),
   duck(6, thresh=-30, target="Wet"), out(wet=-12))
 P("Choir Clarity Hall", S, "Large hall with the low-mid tamer, so dense choir chords do not muddy the tail.", "Choirs, vocal groups.",
   "Big hall with clear harmonies.", "The tamer reacts to the tail's own balance: a very bass-heavy choir is cut more.",
@@ -741,7 +744,7 @@ P("Hybrid Hall Clear", HY, "Velvet Hall IR with a tuned FDN tail, de-essed and k
 P("Delay into Ducked Hall", HY, "Quarter-note delay feeding a hall whose late field ducks under the source.", "Vocals, leads.",
   "Echoes that bloom into a hall in the gaps.", "Synced delay: set the host tempo.",
   space("hall", 70, 2.5), delay("1/4", feedback=30, lowcut=200, highcut=6000),
-  routes(("in", "dly", 100), ("dly", "out", 70), ("dly", "late", 60), ("in", "er", 100), ("er", "late", 30), ("er", "out", 80), ("late", "out", 100)),
+  routes(("in", "dly", 100), ("dly", "out", 70), ("dly", "late", 60), ("in", "er", 100), ("er", "late", 15), ("er", "out", 80), ("late", "out", 100)),
   duck(9, thresh=-30, target="Late"), out(wet=-11))
 
 P("Acoustic Guitar Clarity", I, "Room with an input low cut and the low-mid tamer.", "Acoustic guitar, mandolin.",
@@ -982,13 +985,13 @@ P("Turning Cathedral", A, "Vast space that turns slowly on itself.", "Pads, choi
 
 P("Cardioid Pair Room", R, "Medium room recorded with two cardioids at ninety degrees; the walls diffuse.", "Drums, acoustic guitar, percussion.",
   "Direct, stable stereo picture with little sound from behind.", "Early reflections only change with the microphones, the tail does not.",
-  space("room", 55, 0.9, pre=4, early=2, spread=40), REVERB, mics("Cardioid", 45, 40), out(wet=-11, lowcut=100, highcut=13000))
+  space("room", 55, 0.9, pre=4, early=2, spread=40), REVERB, mics("Cardioid", 45), out(wet=-11, lowcut=100, highcut=13000))
 P("Crossed Figure-8 Room", R, "Two crossed figure-8 microphones in a wooden-sounding room.", "Solo instruments, vocal groups, foley.",
   "Room tone from the sides and the back, focused and wide.", "Reflections from the exact sides cancel.",
-  space("room", 60, 1.0, pre=5, early=3, damping=7500, spread=30), REVERB, mics("Figure-8", 45, 25), out(wet=-12, lowcut=110, highcut=11000))
+  space("room", 60, 1.0, pre=5, early=3, damping=7500, spread=30), REVERB, mics("Figure-8", 45), out(wet=-12, lowcut=110, highcut=11000))
 P("Diffusing Stage", H, "Stage with fully diffusing walls: early energy without single echoes.", "Orchestra sections, brass, choir.",
   "Presence and body, no slap from any wall.", "Softens the sense of distance a little.",
-  space("hall", 60, 1.9, pre=12, early=3, distance=55), REVERB, mics("Wide Cardioid", 50, 100), out(wet=-11, lowcut=80, highcut=11000))
+  space("hall", 60, 1.9, pre=12, early=3, distance=55), REVERB, mics("Wide Cardioid", 50), out(wet=-11, lowcut=80, highcut=11000))
 
 P("In-Time Vocal Hall", V, "Hall that waits a thirty-second note before it answers.", "Lead vocals at any tempo.",
   "The word first, the space in time after it.", "Follows the host tempo.",
@@ -1056,6 +1059,7 @@ P("Fifths into Cathedral", HY, "Stacked fifths from the delay feeding a cathedra
   space("cathedral", 80, 7.0, pre=40), delay("1/4", feedback=40, lowcut=200, highcut=6000, diffusion=40), routes(("in", "dly", 100), ("in", "late", 40), ("dly", "late", 80), ("late", "out", 100)),
   out(wet=-11, lowcut=180), dlyPitch=7)
 
+FIRST_V06 = len(LIBRARY)  # those from FIRST_V05 up to here with the engine of v0.5
 TRIMS = Path(__file__).with_name("level_trims.json")
 
 
@@ -1066,7 +1070,7 @@ def build(trims: dict | None = None) -> list[dict]:
     out_list = []
     for i, p in enumerate(LIBRARY):
         q = {**p, "parameters": dict(p["parameters"])}
-        if i < FIRST_V05:
+        if i < FIRST_V06:
             q["parameters"]["wet"] = max(-60.0, min(6.0, q["parameters"]["wet"] + trims.get(f"{p['category']}/{p['name']}", 0.0)))
         out_list.append(q)
     return out_list

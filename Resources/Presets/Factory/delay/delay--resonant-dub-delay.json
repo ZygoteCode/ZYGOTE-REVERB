@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "name": "Resonant Dub Delay",
   "category": "Delay",
   "description": "Dark, driven delay with a feedback EQ peak at 800 Hz that colours every repeat.",
@@ -8,7 +8,7 @@
   "intendedResult": "Repeats that resonate more and more as they fade.",
   "limitations": "Feedback is capped by the loop's peak gain: the resonance comes from the EQ, not from runaway feedback.",
   "author": "ZygoteCode",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
@@ -175,7 +175,7 @@
     "sprWash": 50.0,
     "erMicPattern": "Omni",
     "erMicAngle": 45.0,
-    "erScatter": 0.0,
+    "erScatter": 100.0,
     "motion": 0.0,
     "dlyInterp": "Hermite",
     "toneCorrection": false,
