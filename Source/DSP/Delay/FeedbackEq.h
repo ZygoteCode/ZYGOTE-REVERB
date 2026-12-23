@@ -26,6 +26,9 @@ namespace zygote::reverb
     return peakDb <= 0.0 ? worst : dbToAmplitude (peakDb + std::min (0.5, peakDb));
 }
 
+/** Mean time the one-pole cuts in a feedback loop take to glide to a new place. */
+inline constexpr double kLoopCutS = 0.020;
+
 /** Gain of a feedback loop while the path in it changes (v0.6). A path that never amplifies by more than P takes any
     gain up to 0.98 / P. While the feedback EQ crossfades from A to B the path is (1 - x) A + x B, bounded by
     (1 - x) P_A + x P_B. With the gains g_A <= 0.98 / P_A and g_B <= 0.98 / P_B,
@@ -51,8 +54,8 @@ public:
         for (State* s : { &before, &now })
             for (SoftSmoother* g : { &s->rest, &s->open })
                 g->setTimeConstant (0.020, sampleRate);
-        cutting.setTimeConstant (0.005, sampleRate); // (the cuts take twice as long: OnePoleTpt)
-        cutTime = (int) std::ceil (0.080 * sampleRate);
+        cutting.setTimeConstant (0.25 * kLoopCutS, sampleRate); // (a cut that opens lets through most of a band early on its way)
+        cutTime = (int) std::ceil (5.0 * kLoopCutS * sampleRate);
     }
     /** What the feedback control asks for. */
     void setFeedback (double f) noexcept
@@ -94,14 +97,15 @@ public:
     {
         if (changesTaken != seen)
         {
-            // The EQ has begun to crossfade to the newest settings: they start with the gain that plays, or what they allow.
+            // The EQ has begun to crossfade to the newest settings: their gain goes on from the one that plays, as far as
+            // they allow it. (It keeps its motion: a band that changes all the time must not hold the feedback up.)
             seen = changesTaken;
             waiting = false;
             before = now;
             now.openLimit = newestOpen;
             now.restLimit = arrived ? newestRest : newestOpen; // (the peak at rest is that of the cuts at their new places)
-            now.rest.snap (std::min (before.rest.value(), now.restLimit));
-            now.open.snap (std::min (before.open.value(), now.openLimit));
+            now.rest.limitTo (now.restLimit);
+            now.open.limitTo (now.openLimit);
             now.aim (feedback);
         }
         cutting.setTarget (cutsLeft > 0 ? 1.0 : 0.0);

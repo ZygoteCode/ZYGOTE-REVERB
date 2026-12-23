@@ -89,6 +89,27 @@ TEST_CASE ("CONV node in convolution mode is the IR, sample-aligned, after its p
     REQUIRE (node.isInUse (p.get()));
 }
 
+TEST_CASE ("CONV node: what is set before the first sample does not fade in", "[convnode][review6]")
+{
+    auto render = [] (bool before) {
+        auto p = prepareConvolution (noiseIr (3000, 2u), plainSpec(), kFs);
+        ConvolutionNode node;
+        node.prepare (kFs);
+        ConvolutionSettings s;
+        s.preDelayS = 0.010;
+        s.levelDb = -12.0;
+        s.width = 0.2;
+        s.highCutHz = 3000.0;
+        if (before)
+            node.setSettings (s);
+        node.reset();
+        node.setPrepared (p.get());
+        node.setSettings (s);
+        return impulseResponse (node, 6000);
+    };
+    CHECK (render (false) == render (true));
+}
+
 TEST_CASE ("Kernel gain bound is an upper bound of the largest gain over frequency", "[convnode]")
 {
     // Single tap: |H| = 1 everywhere; two taps: max |H| = 2 at DC.

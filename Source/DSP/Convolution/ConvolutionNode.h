@@ -200,6 +200,7 @@ public:
 
 private:
     void applyTail() noexcept;
+    void arrive() noexcept; // every control where it belongs
     void resetTail (bool clearMemory) noexcept;
     template <typename F>
     void forEachTailBuffer (F&& f) noexcept
@@ -232,6 +233,7 @@ private:
     bool tailActive = false;
     bool tailDirty = false;         // faded out, being cleared: it can start again when it is clean
     bool tailWaiting = false;       // the IR asks for the other network, which is not clean yet
+    bool running = false;           // something was played since the last reset
     std::size_t tailCleared = 0;    // bytes
     double boundBefore = 0.0;       // gain bound of the kernel that is being replaced
 

@@ -2,15 +2,18 @@
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/Random.h"
 #include "DSP/Core/Smoothing.h"
+#include "DSP/Delay/FeedbackEq.h"
 #include "DSP/Delay/DelayEngine.h"
 #include "DSP/Delay/PingPongEngine.h"
 #include "DSP/Engine/ParameterMapping.h"
+#include "DSP/Engine/ParameterSpecs.h"
 #include "DSP/Engine/ZusteEngine.h"
 #include "DSP/Eq/ParametricEq.h"
 #include "DSP/Filters/Biquad.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 
 #include <cmath>
 #include <functional>
@@ -205,6 +208,122 @@ TEST_CASE ("What is set before the first sample does not fade in", "[review6][en
     play (*e, v, io, 480);
     CHECK (peakOf (io.l, 0, 9000) < 1.0e-6);
     CHECK (peakOf (io.l, 9650, 9750) > 0.3); // the first repeat, 200 ms later
+}
+
+TEST_CASE ("Any settings made before the first sample sound as if the engine had started with them", "[review6][engine]")
+{
+    const auto seed = GENERATE (range (1u, 25u));
+    Random rng (seed);
+    auto v = defaultValues();
+    const auto& all = specs();
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        const auto& s = all[i];
+        if (s.id == "bypass" || s.id == "outputGain" || s.id == "inputGain" || rng.nextUniform() > 0.5)
+            continue;
+        const double x = s.min + rng.nextUniform() * (s.max - s.min);
+        v[i] = (float) (s.kind == Kind::Float ? x : std::round (x));
+    }
+    for (int id : { onEarly, onLate, onDelay, onPingPong, onChorus, onFlanger, onDiffusion })
+        set (v, id, 1.0f);
+    set (v, freeze, 0.0f);
+    set (v, dlyTimeL, 20.0f + 100.0f * (float) rng.nextUniform()); // heard within the test
+    set (v, dlySync, 0.0f);
+    set (v, ppSync, 0.0f);
+    set (v, ppTime, 10.0f + 80.0f * (float) rng.nextUniform());
+    auto changed = engineFor (defaultValues()); // (what was there before)
+    auto fresh = engineFor (v);
+    auto a = noise (19200, 100 + seed), b = a;
+    play (*changed, v, a, 480);
+    play (*fresh, v, b, 480);
+    std::size_t first = 0;
+    while (first < a.l.size() && a.l[first] == b.l[first] && a.r[first] == b.r[first])
+        ++first;
+    INFO ("seed " << seed << ": the same up to sample " << first);
+    CHECK (first == a.l.size());
+}
+
+TEST_CASE ("A reset while a switch of the sound engine is pending starts with the engine that is wanted", "[review6][engine]")
+{
+    auto v = onlyNode (Node::LateTail);
+    auto e = engineFor (v);
+    auto io = noise (480 * 12, 13);
+    play (*e, v, io, 480, [] (Values& w, int at) {
+        if (at == 480 * 4)
+            set (w, engine, 3.0f);
+        if (at == 480 * 9) // the other network is still being faded out or cleared
+            set (w, engine, 0.0f);
+    });
+    e->reset();
+    auto a = noise (14400, 14), b = a;
+    play (*e, v, a, 480);
+    auto fresh = engineFor (v);
+    play (*fresh, v, b, 480);
+    CHECK (a == b);
+}
+
+TEST_CASE ("The gain of a delay loop keeps moving while the EQ in it changes", "[review6][delay][modulation]")
+{
+    // Every change of the EQ started the way of the gain again: with a band that changes every 5 ms the feedback took
+    // a quarter of a second to follow its control instead of 50 ms.
+    LoopGain gain;
+    gain.prepare (kFs);
+    gain.setPath (1.0, 1.0, false, false);
+    gain.setFeedback (0.9);
+    gain.arrive (0);
+    double g = 0.0;
+    gain.setFeedback (0.0);
+    unsigned taken = 0;
+    for (int i = 0; i < 4800; ++i)
+    {
+        if (i % 240 == 0)
+        {
+            gain.setPath (i % 480 == 0 ? 1.1 : 1.0, i % 480 == 0 ? 1.1 : 1.0, true, false);
+            ++taken;
+        }
+        g = gain.next (taken, (i % 240 + 1) / 240.0);
+    }
+    CHECK (g < 0.01);
+}
+
+TEST_CASE ("The gain of a delay loop falls ahead of a cut that opens", "[review6][delay][stability]")
+{
+    const double hz = GENERATE (40.0, 300.0, 1000.0, 5000.0, 12000.0), db = GENERATE (12.0, 24.0);
+    enum What { HighOpens, HighCloses, LowOpens, LowCloses };
+    const auto what = GENERATE (HighOpens, HighCloses, LowOpens, LowCloses);
+    const auto eq = boost (hz, db, 1.0);
+    const double high[2] = { what == HighOpens ? 500.0 : 20000.0, what == HighCloses ? 500.0 : 20000.0 };
+    const double low[2] = { what == LowOpens ? 2000.0 : 10.0, what == LowCloses ? 2000.0 : 10.0 };
+    LoopGain gain;
+    gain.prepare (kFs);
+    gain.setPath (feedbackLoopPeak (eq, low[0], high[0], kFs), feedbackLoopPeak (eq, 1.0, 0.45 * kFs, kFs), false, false);
+    gain.setFeedback (0.98);
+    gain.arrive (0);
+    gain.setPath (feedbackLoopPeak (eq, low[1], high[1], kFs), feedbackLoopPeak (eq, 1.0, 0.45 * kFs, kFs), false, true);
+    auto place = [] (double f) { const double g = std::tan (kPi * f / kFs); return g / (1.0 + g); };
+    SoftSmoother lowNow, highNow; // as OnePoleTpt moves them
+    for (auto* s : { &lowNow, &highNow })
+        s->setTimeConstant (kLoopCutS, kFs);
+    lowNow.snap (place (low[0]));
+    lowNow.setTarget (place (low[1]));
+    highNow.snap (place (high[0]));
+    highNow.setTarget (place (high[1]));
+    const ParametricEqCurve curve (eq, kFs);
+    double worst = 0.0;
+    for (int i = 0; i < 14400; ++i)
+    {
+        const double g = gain.next (0, 1.0), l = lowNow.next(), h = highNow.next();
+        if (i % (i < 4800 ? 24 : 240) != 0)
+            continue;
+        const double gl = l / (1.0 - l), gh = h / (1.0 - h);
+        const double path = curve.peak ([&] (double t) {
+            const double xl = t / gh, xh = t / gl;
+            return (1.0 / std::sqrt (1.0 + xl * xl)) * (xh / std::sqrt (1.0 + xh * xh));
+        });
+        worst = std::max (worst, g * path);
+    }
+    INFO (db << " dB at " << hz << " Hz, case " << (int) what << ": at most " << worst);
+    CHECK (worst < 1.0);
 }
 
 TEST_CASE ("No change of its settings lets a delay loop grow", "[review6][delay][stability]")

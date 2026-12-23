@@ -279,10 +279,12 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   Quelli nati in questa versione, mai usciti: valori infiniti nelle memorie con decadimenti sotto 10 ms (decadimento minimo, pendenza 0,05× e decay EQ
   insieme); linee aggiunte a riproduzione ferma mai più pulite; regolazioni perse se si torna indietro mentre l'altra rete è attesa; il cambio di rete che
   dipendeva dal blocco dell'host; i tagli dinamici che sparivano cambiando motore; EQ e pre-delay che campionavano una modulazione a 33 Hz.
-- **Una correzione da correggere:** il primo rimedio per l'anello dei delay prendeva il minore fra feedback e limite. Test verdi, ma la scansione dei salti
+- **Correzioni da correggere.** Il primo rimedio per l'anello dei delay prendeva il minore fra feedback e limite. Test verdi, ma la scansione dei salti
   ha mostrato lo spigolo dove le due curve si incrociano (−65 dB). La forma definitiva è una dissolvenza armonica, esatta a ogni campione
-  ([MODULATION.md](MODULATION.md) §3).
-- **Test:** 272 voci CTest (221 della libreria DSP, il resto del plug-in e dei binari VST3, CLAP e LV2 nei loro host), tutte superate; identità con v0.5.0 e
+  ([MODULATION.md](MODULATION.md) §3). Una terza revisione, solo sulle correzioni, ne ha trovati altri cinque: il feedback che seguiva il suo controllo in un quarto
+  di secondo mentre una banda cambiava di continuo; il limite in ritardo di 5 ms su un taglio che si apre (prodotto 1,16); ping-pong, convoluzione e
+  riflessioni che partivano dalle regolazioni di prima. Per l'avvio ora c'è una regola sola: finché nulla ha suonato, ogni nodo riparte dalle regolazioni nuove.
+- **Test:** 277 voci CTest (226 della libreria DSP, il resto del plug-in e dei binari VST3, CLAP e LV2 nei loro host), tutte superate; identità con v0.5.0 e
   v0.4.0; 1488 salti di un controllo a suono in corso. Nessun controllo della memoria: decisione del titolare.
 - **Release:** v0.6.0 pubblicata come release normale con VST3, CLAP, LV2, standalone, manuale PDF e SHA256SUMS.
 - **Non fatto:** test d'ascolto, prova nelle DAW, pluginval, misure di CPU.

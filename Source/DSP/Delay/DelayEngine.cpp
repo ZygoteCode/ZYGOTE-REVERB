@@ -142,8 +142,8 @@ void DelayEngine::setSettings (const DelaySettings& s) noexcept
 
     for (auto& k : ch)
     {
-        k.lowCut.setCutoff (std::clamp (s.lowCutHz, 10.0, 2000.0), fs);
-        k.highCut.setCutoff (std::clamp (s.highCutHz, 500.0, 0.45 * fs), fs);
+        k.lowCut.setCutoff (std::clamp (s.lowCutHz, 10.0, 2000.0), fs, kLoopCutS);
+        k.highCut.setCutoff (std::clamp (s.highCutHz, 500.0, 0.45 * fs), fs, kLoopCutS);
         // Without diffusion the allpasses blend out completely (at g = 0 they would still delay).
         const bool diffuse = settings.diffusion > 0.0;
         k.diffuser.configure (k.diffuserDelays, diffuse ? 4 : 0, settings.diffusion);

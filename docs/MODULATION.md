@@ -50,8 +50,8 @@ Per canale `c`:
 - **Stabilità durante un cambio** (`LoopGain`, v0.6). Mentre il feedback EQ sfuma da A a B il percorso è `(1 − x) A + x B` e amplifica al più
   `(1 − x) P_A + x P_B`. Con i guadagni `g_A ≤ 0,98/P_A` e `g_B ≤ 0,98/P_B` che i due stati ammettono, la dissolvenza **armonica**
   `1/g = (1 − x)/g_A + x/g_B` dà `g ((1 − x) P_A + x P_B) ≤ 0,98` a ogni campione, per qualunque durata e con una modulazione che non si ferma mai. Mentre
-  un taglio si sposta vale il massimo dell'EQ da solo, raggiunto allo stesso modo prima che il taglio arrivi. A riposo il guadagno è
-  `min(feedback, 0,98/P)`, bit per bit. L'ingresso e l'uscita dal *Freeze* sono una media pesata fra due percorsi che non amplificano. Fino alla v0.5 guadagno
+  un taglio si sposta vale il massimo dell'EQ da solo, raggiunto allo stesso modo quattro volte più in fretta del taglio (20 ms): il prodotto resta sotto 1
+  in tutte le 40 combinazioni provate di banda, guadagno e taglio. A riposo il guadagno è `min(feedback, 0,98/P)`, bit per bit. L'ingresso e l'uscita dal *Freeze* sono una media pesata fra due percorsi che non amplificano. Fino alla v0.5 guadagno
   ed EQ seguivano ognuno la propria curva e il loro prodotto poteva superare 1. Test: EQ acceso di colpo, banda mossa da un'onda quadra e da una
   sinusoide (±24 dB, fino a 6 Hz), tagli e *Freeze* alternati ogni 100 ms, feedback 0,98, anelli di 10 e 150 ms. Il minore di due curve avrebbe uno
   spigolo dove si incrociano (−65 dB): questa forma non ne ha (test: sotto −96 dB).

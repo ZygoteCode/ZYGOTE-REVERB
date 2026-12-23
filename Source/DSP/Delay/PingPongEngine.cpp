@@ -96,14 +96,23 @@ void PingPongEngine::setSettings (const PingPongSettings& in) noexcept
 
     for (auto& s : stages)
     {
-        s.lowCut.setCutoff (std::clamp (in.lowCutHz, 10.0, 2000.0), fs);
-        s.highCut.setCutoff (std::clamp (in.highCutHz, 500.0, 0.45 * fs), fs);
+        s.lowCut.setCutoff (std::clamp (in.lowCutHz, 10.0, 2000.0), fs, kLoopCutS);
+        s.highCut.setCutoff (std::clamp (in.highCutHz, 500.0, 0.45 * fs), fs, kLoopCutS);
         // Without diffusion the allpasses blend out completely (at g = 0 they would still delay).
         s.diffuser.configure (s.diffuserDelays, in.diffusion > 0.0 ? 3 : 0, std::clamp (in.diffusion, 0.0, 0.8));
     }
     arrange();
-    if (! running)
+    if (! running) // nothing has been played yet: nothing to glide or to fade from
+    {
+        for (auto& s : stages)
+        {
+            s.lowCut.reset();
+            s.highCut.reset();
+        }
+        modDepth.snapToTarget();
+        freezeMix.snap (settings.freeze ? 1.0 : 0.0);
         loopGain.arrive (fbEq[0].changesTaken());
+    }
 }
 
 void PingPongEngine::arrange() noexcept

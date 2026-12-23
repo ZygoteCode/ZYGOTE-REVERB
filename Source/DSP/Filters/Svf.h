@@ -51,13 +51,13 @@ private:
 class OnePoleTpt
 {
 public:
-    /** The first setting applies at once; later ones glide sample by sample (10 ms, SoftSmoother): a jump of the
+    /** The first setting applies at once; later ones glide sample by sample (SoftSmoother): a jump of the
         cutoff was a step in the output. The filter is passive at every point of the way (0 <= G < 1). */
-    void setCutoff (double cutoffHz, double sampleRate) noexcept
+    void setCutoff (double cutoffHz, double sampleRate, double glideSeconds = 0.010) noexcept
     {
         const double f = std::clamp (cutoffHz, 1.0, 0.49 * sampleRate);
         const double g = std::tan (kPi * f / sampleRate);
-        glide.setTimeConstant (0.010, sampleRate);
+        glide.setTimeConstant (glideSeconds, sampleRate);
         glide.setTarget (g / (1.0 + g));
         if (! tuned)
             glide.snapToTarget();

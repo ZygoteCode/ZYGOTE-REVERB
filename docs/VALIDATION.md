@@ -130,7 +130,7 @@ T60 medio 2 s, crossover 250 Hz e 4 kHz, T30 misurato per ottava. Obiettivi: Hal
 
 ## 5. Test automatici
 
-**Stato alla release v0.6.0:** 272 voci CTest superate (221 della libreria DSP): libreria, plug-in, e i binari VST3, CLAP e LV2 costruiti, ciascuno in un
+**Stato alla release v0.6.0:** 277 voci CTest superate (226 della libreria DSP): libreria, plug-in, e i binari VST3, CLAP e LV2 costruiti, ciascuno in un
 host del suo formato. Su questa versione AddressSanitizer non è stato eseguito. Rispetto alla v0.5 si aggiungono:
 
 - **anello** (`RingNetworkTests`): coda più uniforme del rumore in ogni modello, ogni ottava che svanisce regolare anche se smorzata, energia
@@ -140,9 +140,10 @@ host del suo formato. Su questa versione AddressSanitizer non è stato eseguito.
 - **transizioni** (`SmoothChangeTests`): ogni controllo di ogni nodo che salta resta a −85 dB dal segnale (v0.5: −60), livellamenti e LFO nuovi;
 - **compatibilità**: sessioni e preset delle versioni 1–4 con il motore e i valori predefiniti del loro tempo, in entrambi gli slot di A/B;
 - **rigonfiamento**: accorciare il decadimento non alza mai la coda sopra quella lasciata a sé, tutti i motori;
-- **revisioni** (`Review6Tests` e due casi di `RingNetworkTests`): due revisioni indipendenti del codice prima del rilascio hanno trovato 19 difetti, tutti
-  corretti; per ognuno che si possa provare qui c'è il controllo che l'avrebbe trovato. Quelli della libreria DSP sono stati eseguiti anche sul codice di prima,
-  dove falliscono ([DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md)).
+- **revisioni** (`Review6Tests`, due casi di `RingNetworkTests`, uno di `ConvolutionNodeTests`): due revisioni indipendenti del codice prima del rilascio
+  hanno trovato 19 difetti, una terza altri 5 nelle correzioni; tutti corretti. Per ognuno che si possa provare qui c'è il controllo che l'avrebbe trovato.
+  Quelli della libreria DSP sono stati eseguiti anche sul codice di prima, dove falliscono ([DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md));
+- **avvio**: 24 regolazioni casuali di tutto, fatte prima del primo campione, danno gli stessi campioni di un avvio con quelle regolazioni.
 
 **Stato alla release v0.5.0:** 235 voci CTest superate: libreria DSP, plug-in, e i binari VST3, CLAP e LV2 costruiti,
 ciascuno in un host del suo formato. I 185 casi della libreria DSP sono eseguiti anche sotto AddressSanitizer, senza errori di

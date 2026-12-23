@@ -845,6 +845,12 @@ void ConvolutionNode::reset (bool clearMemory) noexcept
         highCut[c].reset();
     }
     resetTail (clearMemory);
+    arrive();
+    running = false;
+}
+
+void ConvolutionNode::arrive() noexcept
+{
     preDelaySamples.snapToTarget();
     tailDelaySamples.snapToTarget();
     for (SoftSmoother* s : { &level, &widthSmoothed, &tailGain })
@@ -872,6 +878,8 @@ void ConvolutionNode::setSettings (const ConvolutionSettings& s) noexcept
         setCuts();
     if (tailChanged && ! tailWaiting) // (takeNetwork() applies the newest ones)
         applyTail();
+    if (! running)
+        arrive(); // nothing has been played yet: nothing to glide or to fade from
 }
 
 void ConvolutionNode::applyTail() noexcept
@@ -961,6 +969,7 @@ double ConvolutionNode::gainBound() const noexcept
 
 void ConvolutionNode::process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
 {
+    running = true;
     if (tailDirty)
     {
         std::size_t budget = kClearBytesPerSample * (std::size_t) n;

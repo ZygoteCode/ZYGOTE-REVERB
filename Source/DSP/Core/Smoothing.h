@@ -53,6 +53,17 @@ public:
         moving = false;
     }
     void snapToTarget() noexcept { snap (target); }
+    /** Nothing above `most` from here on; what is below goes on as it moves. (A jump if it was above: for a value
+        that is not heard at the moment. The target has to be at or below `most` too.) */
+    void limitTo (double most) noexcept
+    {
+        for (double& s : x)
+            if (s > most)
+            {
+                s = most;
+                moving = true;
+            }
+    }
 
     double next() noexcept
     {

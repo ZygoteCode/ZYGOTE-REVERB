@@ -195,6 +195,7 @@ void ZusteEngine::reset() noexcept
         nodeSwitch[n].snap (nodeGain[n]);
     }
     resetControls();
+    networkDue = 0;
     played = false;
 }
 
@@ -493,19 +494,22 @@ void ZusteEngine::setSettings (const EngineSettings& s) noexcept
     firstSettings = false;
     if (toneChanged)
         updateToneCorrection (s.late.toneCorrection);
-    updateGainBounds();
-    if (routingChanged || previousBounds != telemetry.nodeGainBounds)
-        telemetry.stability = analyseStability (s.routing, telemetry.nodeGainBounds);
-    lateDesigning = fdn.isDesigning();
-    if (! played) // nothing has sounded since the reset: nothing to fade from
+    if (! played) // nothing has sounded since the reset: every node starts with these settings, nothing has to fade
     {
+        if (lateWaiting && fdn.ready())
+            applyLate (current.late, true, true);
         for (int n = 0; n < kNumNodes; ++n)
         {
+            resetNode (n, false); // (the memories are empty)
             nodeGain[n] = nodeGainTarget[n];
             nodeSwitch[n].snap (nodeGain[n]);
         }
         resetControls();
     }
+    updateGainBounds();
+    if (routingChanged || previousBounds != telemetry.nodeGainBounds)
+        telemetry.stability = analyseStability (s.routing, telemetry.nodeGainBounds);
+    lateDesigning = fdn.isDesigning();
 }
 
 void ZusteEngine::processNode (int node, const Chunk& c, int first, int n, double* l, double* r) noexcept
