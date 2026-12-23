@@ -69,7 +69,7 @@ Esiti, mostrati nel display GRAPH:
   Guard protegge l'uscita.
 
 Il criterio è sufficiente, non necessario: molti cicli "non garantiti" sono di fatto stabili (il bound
-dell'FDN in particolare è conservativo). È una scelta deliberata — meglio dichiarare "non garantito" che
+della coda in particolare è conservativo; per la rete della v0.6 il suo calcolo è in [RING_THEORY.md](RING_THEORY.md) §6). È una scelta deliberata — meglio dichiarare "non garantito" che
 promettere una stabilità non dimostrata. Test: raggi spettrali analitici per cicli di 2 e 3 nodi
 (`√(s1γ1 s2γ2)`, `∛(s1 s2 s3)`), classificazione, disattivazione di nodi.
 
@@ -85,7 +85,7 @@ loro intervento è sempre visibile. Test: un grafo volutamente instabile (DELAY 
 
 | Preset | Percorsi principali |
 |---|---|
-| Classic Serial | input → early → coda (0,3), input → coda, early e coda → uscita |
+| Classic Serial | input → early → coda (0,15; 0,3 fino alla v0.5), input → coda, early e coda → uscita |
 | Parallel Space | input → early, coda, delay, chorus in parallelo |
 | Reverb Into Delay | coda → delay (0,6) |
 | Delay Into Reverb | delay → coda (0,7) |

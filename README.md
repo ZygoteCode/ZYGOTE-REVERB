@@ -4,35 +4,35 @@
 
 ZYGOTE REVERB is a VST3, CLAP and LV2 audio plug-in (Windows x64), also as a standalone application, written in C++20 with JUCE. Algorithmic and convolution reverberation, repetitions, modulation and diffusion are nodes of a single engine; you decide which effect feeds which — serial, parallel, send/return or feedback — and every feedback loop is analysed for stability instead of being hidden behind a limiter.
 
-![ZYGOTE REVERB v0.5](docs/images/zygote_reverb_ui_v0.5.png)
+![ZYGOTE REVERB v0.6](docs/images/zygote_reverb_ui_v0.6.png)
 
-> **Version 0.5.0 — a tail without metallic ringing, spaces computed from physics, and full control.** Zero latency at every setting, 0 % CPU when nothing sounds. Everything under *Features* is implemented, tested and measured; what is missing is listed under *Known limits*. Sessions and presets made with earlier versions keep their sound.
+> **Version 0.6.0 — a tail more even than noise, dense from its first milliseconds, and controls that move without clicks.** Zero latency at every setting, 0 % CPU when nothing sounds. Everything under *Features* is implemented, tested and measured; what is missing is listed under *Known limits*. Sessions and presets made with earlier versions keep their sound.
 
 **[User manual](docs/USER_MANUAL.md)** · **[Every control](docs/CONTROL_REFERENCE.md)** · **[Changelog](CHANGELOG.md)** · **[Downloads](https://github.com/ZygoteCode/ZYGOTE-REVERB/releases)**
 
 ## Features
 
 ### Algorithmic reverb
-- **A feedback delay network** with 8, 16 or 32 delay lines, delays inside the mixing matrix and four output taps per line: dense **without relying on modulation**, and since 0.5 with more than one mode per hertz, so small rooms and plates no longer ring metallically.
-- **Six models:** Room, Chamber, Hall, Cathedral, Plate, Ambience. The line count rises automatically to respect Schroeder's modal-density rule.
+- **A ring of all-pass layers** (new): 8, 16 or 32 delay lines in a closed chain where every resonance sounds equally loud and nothing returns before it has crossed the whole chain. The outputs are read with **complementary (Golay) signs**, so what two taps have in common cancels. The tail is more even than noise and dense within milliseconds, **without relying on modulation**. [How it works](docs/RING_THEORY.md) (Italian).
+- **Six models:** Room, Chamber, Hall, Cathedral, Plate, Ambience, each with its own chain. The decay time changes no delay, so moving it never changes the room.
 - **Decay you can shape, not just EQ:** low/mid/high decay times, ten octave multipliers and two parametric bands inside the network — as a multiplier or in **dB per second**. The tail darkens (or brightens) *as it decays*.
-- **Motion** (new): the tail keeps moving without any detuning, because the feedback matrix turns and no delay changes. Classic delay modulation is there too.
-- **Tone Correction** (new): a band that rings longer no longer gets louder as well.
+- **Motion:** the tail keeps moving without any detuning, because the mixing turns and no delay changes. Classic delay modulation is there too.
+- **Tone Correction:** a band that rings longer no longer gets louder as well.
 - **Draw the decay:** up to three decay rates at once, as in coupled rooms. **Shimmer** that can never run away. **Four freeze modes.**
-- **Early reflections from an image-source model**, with six **microphone patterns** and **walls that scatter** (new).
+- **Early reflections from an image-source model**, with six **microphone patterns** and **walls that scatter** instead of mirroring (new diffusers, on by default).
 
 ![Decay shapes, shimmer, gate and vintage converters](docs/images/ui_shape.png)
 
 ### Character
-- **Vintage Digital** (new): the converters of an early digital reverb around the reverb nodes — their own clock (4–40 kHz, can be modulated), 6–16 bits with gain ranging, fold-over. A model of the technique, not of a unit.
-- **Gated reverb** (new), keyed by the input or by the reverb itself, drawn on the decay curve.
+- **Vintage Digital:** the converters of an early digital reverb around the reverb nodes — their own clock (4–40 kHz, can be modulated), 6–16 bits with gain ranging, fold-over. A model of the technique, not of a unit.
+- **Gated reverb**, keyed by the input or by the reverb itself, drawn on the decay curve.
 
 ### Convolution, and spaces computed from physics
 - **Zero-latency convolution** up to 10 s at any sample rate; mono, stereo and true stereo; WAV, AIFF, FLAC, also by drag and drop; seamless changes.
-- **Hybrid mode:** the beginning of the response, then an algorithmic tail matched to it in ten octaves, now without a dip at the hand-over.
-- **Room Designer** (new): a room from its dimensions and the materials of walls, floor and ceiling. Decay per octave from Eyring's formula and the air, mirror reflections, scattering, and a diffuse field with the level, density and stereo coherence that room acoustics predicts.
-- **Physical Plate** (new): a steel plate computed mode by mode, about 17 000 at the default size. **Spring Tank:** the dispersion of helical wires.
-- **Match reverb to IR** (new): sets the algorithmic decay, in ten octaves, to that of a response you load.
+- **Hybrid mode:** the beginning of the response, then an algorithmic tail matched to it in ten octaves, without a dip at the hand-over.
+- **Room Designer:** a room from its dimensions and the materials of walls, floor and ceiling. Decay per octave from Eyring's formula and the air, mirror reflections, scattering, and a diffuse field with the level, density and stereo coherence that room acoustics predicts.
+- **Physical Plate:** a steel plate computed mode by mode, about 17 000 at the default size. **Spring Tank:** the dispersion of helical wires.
+- **Match reverb to IR:** sets the algorithmic decay, in ten octaves, to that of a response you load.
 - **IR morph, IR browser** with tags, **capture** of the current reverb, analysis with noise-floor detection. Twelve synthetic responses are built in; no recorded or third-party response is included.
 
 ![Room Designer](docs/images/ui_convolution.png)
@@ -44,27 +44,28 @@ ZYGOTE REVERB is a VST3, CLAP and LV2 audio plug-in (Windows x64), also as a sta
 ![EQ display and panel](docs/images/ui_eq.png)
 
 ### Intelligent controls
-- **Ducking** with sidechain, **transient guard**, **vocal clarity**, **adaptive damping** — which can now shorten the *decay* of a ringing band (**Adaptive Decay**, new) instead of only cutting it.
-- **Assistant** (new): listens for eight seconds, names the kind of source and proposes a setting with its reasons, with a small EQ that leaves room for the source. Explicit rules; nothing is learned or sent anywhere.
+- **Ducking** with sidechain, **transient guard**, **vocal clarity**, **adaptive damping** — which can shorten the *decay* of a ringing band (**Adaptive Decay**) instead of only cutting it.
+- **Assistant:** listens for eight seconds, names the kind of source and proposes a setting with its reasons, with a small EQ that leaves room for the source. Explicit rules; nothing is learned or sent anywhere.
 
 ### Time and modulation effects
-- **Delay** with multi-tap, reverse, tape wear, five laws for time changes and **transposed repeats** (new). **Ping-pong** with 2–4 stages. **Chorus**, **flanger** (true through-zero), **diffuser**.
-- **Modulation matrix** (new): two LFOs and the input envelope on the continuous controls, EQ bands, sends and the A/B Morph included. Right-click a control to assign one.
+- **Delay** with multi-tap, reverse, tape wear, five laws for time changes and **transposed repeats**. **Ping-pong** with 2–4 stages. **Chorus**, **flanger** (true through-zero), **diffuser**.
+- **Modulation matrix:** two LFOs and the input envelope on the continuous controls, EQ bands, sends and the A/B Morph included. Right-click a control to assign one.
 
 ### Routing
-- Eight nodes and **72 automatable sends**: any topology, feedback included. Edit it as a matrix or as a **graph with the mouse** (new).
+- Eight nodes and **72 automatable sends**: any topology, feedback included. Edit it as a matrix or as a **graph with the mouse**.
 - **Stability analysis** with the small-gain theorem tells you whether a loop is *guaranteed* to die away, with its margin in dB. Cycle Guard and output protection are idle — exactly transparent — in normal use.
 - The engine's output is **identical for any host buffer size** (the modulation matrix and the Morph move once per buffer).
 
 ![Graphical routing](docs/images/ui_graph_routing.png)
 
 ### Workflow
+- **No control clicks** (new): every change is a fade between two finished states, 30 ms along a curve without corners. Automate anything.
 - **335 factory presets** with search, tags and favourites; **Wet Lock** keeps your levels while you browse.
 - **Undo/redo**, **A/B compare** and a continuous, automatable **Morph** between the two settings.
 - **MIDI:** notes freeze the tail, a controller drives the Morph.
-- **Surround and immersive buses up to 9.1.6** (new, VST3).
+- **Surround and immersive buses up to 9.1.6** (VST3).
 - Resizable window (70–200 %), live spectrum, correlation meters, a help text on every control, the host's own parameter menu on right-click.
-- **Rests on silence** (new): no CPU at all once everything has died away; the first sample wakes it.
+- **Rests on silence:** no CPU at all once everything has died away; the first sample wakes it.
 
 ## Measured
 
@@ -86,7 +87,7 @@ From [docs/VALIDATION.md](docs/VALIDATION.md) (real engine, 48 kHz):
 
 - Windows x64 only; the binaries are not code-signed and there is no installer.
 - The surround reverb is a stereo engine with decorrelated outputs, not one reverb per speaker.
-- CPU use has not been measured again for 0.5; the last figures, in the validation report, are those of 0.4.
+- CPU use has not been measured again since 0.4, whose figures are in the validation report. For 0.6 only the operations were counted: about 40 % fewer than 0.5 at the default density.
 - No formal listening test has been made, and the plug-in has not been tested in every DAW.
 
 ## Installation (Windows 10/11 x64)
@@ -120,7 +121,7 @@ Measurement harness (Python 3.11): `Research/Python` (ISO 3382 metrics, echo den
 
 For users: [manual](docs/USER_MANUAL.md) · [control reference](docs/CONTROL_REFERENCE.md).
 
-Technical documents, in Italian: architecture [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · equations [docs/MATHEMATICAL_MODEL.md](docs/MATHEMATICAL_MODEL.md) · late network [docs/FDN_THEORY.md](docs/FDN_THEORY.md) · routing and stability [docs/ROUTING.md](docs/ROUTING.md) · convolution, plate and room [docs/CONVOLUTION_ENGINE.md](docs/CONVOLUTION_ENGINE.md) · EQ [docs/EQ.md](docs/EQ.md) · intelligent controls [docs/SMART.md](docs/SMART.md) · character [docs/CHARACTER.md](docs/CHARACTER.md) · assistant [docs/ASSISTANT.md](docs/ASSISTANT.md) · delay and modulation [docs/MODULATION.md](docs/MODULATION.md) · models [docs/ALGORITHMS.md](docs/ALGORITHMS.md) · parameters [docs/PARAMETERS.md](docs/PARAMETERS.md) · presets [docs/PRESETS.md](docs/PRESETS.md) · measurements [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) and [docs/VALIDATION.md](docs/VALIDATION.md) · research [docs/RESEARCH.md](docs/RESEARCH.md) · roadmap [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md).
+Technical documents, in Italian: architecture [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · equations [docs/MATHEMATICAL_MODEL.md](docs/MATHEMATICAL_MODEL.md) · late network [docs/RING_THEORY.md](docs/RING_THEORY.md), that of the classic engines [docs/FDN_THEORY.md](docs/FDN_THEORY.md) · routing and stability [docs/ROUTING.md](docs/ROUTING.md) · convolution, plate and room [docs/CONVOLUTION_ENGINE.md](docs/CONVOLUTION_ENGINE.md) · EQ [docs/EQ.md](docs/EQ.md) · intelligent controls [docs/SMART.md](docs/SMART.md) · character [docs/CHARACTER.md](docs/CHARACTER.md) · assistant [docs/ASSISTANT.md](docs/ASSISTANT.md) · delay and modulation [docs/MODULATION.md](docs/MODULATION.md) · models [docs/ALGORITHMS.md](docs/ALGORITHMS.md) · parameters [docs/PARAMETERS.md](docs/PARAMETERS.md) · presets [docs/PRESETS.md](docs/PRESETS.md) · measurements [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) and [docs/VALIDATION.md](docs/VALIDATION.md) · research [docs/RESEARCH.md](docs/RESEARCH.md) · roadmap [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md).
 
 ## License
 

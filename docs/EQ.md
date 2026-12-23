@@ -64,7 +64,12 @@ codifica M = (L+R)/2, S = (L−R)/2; per l'analisi la banda è una matrice 2×2 
 [[(h+1)/2, (h−1)/2], [(h−1)/2, (h+1)/2]]); il guadagno massimo dell'EQ stereo è il valore singolare
 massimo del prodotto delle matrici.
 
-**Levigatura**: frequenza (in log), guadagno e Q (in log) seguono un glide di 20 ms aggiornato ogni 16
+**Transizioni (v0.6)**: ogni cambio costruisce una seconda cascata finita accanto a quella che suona e passa dall'uscita vecchia alla nuova in
+30 ms lungo `softStep`: le due sono esatte in ogni istante, un cambio di tipo o di modo stereo non passa più dal silenzio, e del click di
+coefficienti in movimento non resta nulla sopra −120 dB. Una banda che si muove poco riparte dallo stato di quella che sostituisce; un controllo che
+continua a muoversi è seguito a passi di 30 ms. L'EQ grafico fa lo stesso.
+
+**Levigatura (fino alla v0.5)**: frequenza (in log), guadagno e Q (in log) seguivano un glide di 20 ms aggiornato ogni 16
 campioni; on/off, tipo e modo stereo passano per un crossfade, così nessun cambio produce click. EQ
 spento o tutte le bande spente = bypass esatto (verificato dai test).
 

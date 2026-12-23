@@ -8,9 +8,10 @@ import pathlib
 import sys
 
 import numpy as np
+from scipy import signal
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from zr import metrics  # noqa: E402
+from zr import bench, metrics  # noqa: E402
 
 FS = 48000.0
 K60 = 6 * np.log(10)  # energy decay rate constant: 60 dB in T60 -> exp(-K60 t / T60)
@@ -80,10 +81,46 @@ def test_correlation() -> None:
     check("correlation of independent noises (< 0.05)", metrics.interchannel_correlation(a, b, FS), 0.0, 0.05)
 
 
+def test_tail_texture() -> None:
+    # Noise that decays exponentially, white and dark; the same with an echo inside; and a train of bursts.
+    rng = np.random.default_rng(11)
+    t60, n = 2.0, int(2.4 * FS)
+    t = np.arange(n) / FS
+    fall = np.exp(-0.5 * K60 * t / t60)[:, None]
+    white = rng.standard_normal((n, 2))
+    dark = signal.lfilter([0.15], [1.0, -0.85], white, axis=0)
+    echo = white.copy()
+    echo[1200:] += 0.5 * white[:-1200]  # correlation 0.5 / 1.25 at 25 ms
+    burst = white * (np.modf(t / 0.2)[0] < 0.1)[:, None]
+
+    def measure(y):
+        k0 = 0
+        s, _, r = bench.structure(y * fall, k0, t60, 0.25 * t60, 0.5 * t60)
+        e, gap = bench.evenness(y * fall, k0, t60, 0.25 * t60, 0.75 * t60)
+        return s, r, bench.flat_repetition(y * fall, k0, t60, 0.25 * t60, 0.5 * t60), e, gap
+
+    s, r, flat, e, gap = measure(white)
+    check("spread of white noise", s, 5.55, 0.12)
+    check("repetition of white noise (< 0.03)", r, 0.0, 0.03)
+    check("repetition without tone of white noise (< 0.04)", flat, 0.0, 0.04)
+    check("evenness of white noise", e, 4.343 * np.sqrt(2.0 / (2 * 960)), 0.04)
+    check("deepest gap of white noise", gap, -0.4, 0.25)
+    s, r, flat, e, gap = measure(dark)
+    check("spread of dark noise", s, 5.55, 0.12)
+    check("repetition without tone of dark noise (< 0.04)", flat, 0.0, 0.04)
+    s, r, flat, e, gap = measure(echo)
+    check("repetition of noise with an echo", r, 0.4, 0.03)
+    check("repetition without tone of noise with an echo", flat, 0.4, 0.03)
+    s, r, flat, e, gap = measure(burst)
+    check("spread of a train of bursts (hardly higher)", s, 5.6, 0.6)
+    check("gap of a train of bursts (< -30 dB)", min(gap, -30.0), gap, 1e-9)
+
+
 if __name__ == "__main__":
     test_decay_times()
     test_clarity_analytic()
     test_echo_density()
     test_band_decay()
     test_correlation()
+    test_tail_texture()
     print("All harness self-checks passed.")

@@ -231,3 +231,39 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   corso.
 - **Release:** v0.5.0 pubblicata come release normale con VST3, CLAP, LV2, standalone, manuale PDF e SHA256SUMS.
 - **Non fatto:** test d'ascolto, prova nelle DAW, pluginval, misure di CPU.
+
+## 2026-12-23 — v0.6.0: una coda più regolare del rumore, controlli senza scatti
+
+- **Richiesta del titolare:** il massimo possibile, senza la minima regressione, superando la concorrenza dove la v0.5 non era prima: coda di *Hall*,
+  *Room* e *Plate* e click dei controlli.
+- **Garanzia contro le regressioni:** motore *Classic 0.5* confrontato col programma della v0.5.0 a ogni passo: 335 preset e 160 regolazioni casuali, campioni
+  identici, tranne *Bass Mono* al 100 % (difetto corretto in tutti i motori). La v0.4.0 resta verificata allo stesso modo.
+- **Da dove è venuto il miglioramento.** Prima ipotesi: servono più modi. Il calcolo degli autovettori dice altro: nella rete a una matrice i modi sono
+  eccitati in modo molto disuguale (8 dB), e aggiungerne cambia poco. Prototipi in Python di sei topologie; scelta la catena chiusa di
+  strati passa-tutto a due corsie, 1 dB ([RING_THEORY.md](RING_THEORY.md)).
+- **Oltre il rumore.** Con la catena la coda era arrivata al limite teorico del rumore (5,54 dB): scegliere un seme migliore non serviva più, la
+  misura oscilla da sola di 0,06. Il passo in più è venuto dai segni delle prese: coppie complementari di Golay sulle due corsie, 5,2–5,3 dB in
+  media con qualunque seme. Strade provate e scartate: leggere il segnale prima del passa-tutto (il livello ondeggia: la parte già uscita è
+  contata due volte); sezioni identiche nelle due corsie (gli impulsi coincidono); passi regolari (un periodo spicca).
+- **Un difetto che le metriche a banda larga non vedevano**, comune a tutte le reti con prese interne: dentro una linea gli acuti restano fermi fino
+  al filtro in fondo e poi scendono di colpo. Ogni presa ora ha il tono della sua età.
+- **Errori trovati strada facendo:**
+  - senza perdita per banda dentro le memorie dei passa-tutto lo smorzamento degli acuti si mangiava metà del vantaggio;
+  - con cambi casuali l'energia cresceva senza limite: i filtri nuovi ereditavano lo stato dei vecchi, le prese compensavano fino a +75 dB. Ora i
+    filtri partono da zero e la compensazione si ferma a +2 dB;
+  - con il decay EQ che accorcia una banda la coda suonava più a lungo del richiesto (0,72 s invece di 0,50): le memorie ora seguono la curva a tre
+    bande e il coefficiente scende dove serve;
+  - i diffusori d'ingresso senza perdite lasciavano la loro impronta nella coda; con le perdite toglievano fino a 4 dB ai decadimenti brevi, ora
+    restituiti;
+  - l'accordo della coda ibrida accorciava senza fine un'ottava il cui bordo lento non può scendere: correzione limitata al 35 %.
+- **Difetti della v0.5 trovati e corretti:** il livello di *Bass Mono* al 100 % oscillava fra 1 e 0,999 a ogni campione (−66 dB); il pre-delay che cadeva fra due
+  campioni toglieva acuti alla coda (−1,3 dB a 8 kHz, −6 dB a 16 kHz); *Freeze* abbassava le code corte fino a 3,5 dB; la rete alzava da sola le
+  linee da 16 a 32, quindi *Standard* costava quanto *High*.
+- **Transizioni rifatte da capo:** curve a derivata continua ovunque; EQ, rete, filtri e riflessioni non muovono più coefficienti, passano da una
+  configurazione finita all'altra ([ARCHITECTURE.md](ARCHITECTURE.md) §2.8).
+- **Banco di confronto:** aggiunte uniformità nel tempo e ripetizione a tono tolto. La dispersione da sola premia anche raffiche separate da silenzi
+  ([MEASUREMENTS.md](MEASUREMENTS.md) §6.1).
+- **Scelte:** *Wall Diffusion* al 100 % e metà delle riflessioni verso la coda come nuovi valori predefiniti (le sessioni tengono i loro); semi per modello scelti
+  fra 200 su 18 regolazioni; nessuna funzione tolta, nessun parametro nuovo oltre alla voce *Classic 0.5*.
+- **Decisione del titolare:** per ora nessuna misura di CPU. Le operazioni sono contate, non cronometrate.
+- **Non fatto:** test d'ascolto, prova nelle DAW, pluginval, misure di CPU.

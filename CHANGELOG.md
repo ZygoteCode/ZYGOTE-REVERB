@@ -2,6 +2,40 @@
 
 All notable changes to ZYGOTE REVERB are documented here. The project follows [Semantic Versioning](https://semver.org/); dates are ISO 8601.
 
+## [0.6.0] - 2026-12-23
+
+A new network for the tail — dense from its first milliseconds and more even than noise, in every model — and controls that move without clicks.
+
+### Sound (engine "Current"; "Classic 0.5", "Classic 0.4" and "Classic 0.3" keep the earlier sounds)
+- **New late reverb.** A closed chain of all-pass layers replaces the feedback network with one mixing matrix. In a matrix network a few resonances are always excited far more than the others, whatever their number; in the chain they all sound equally loud. Its outputs are read with complementary (Golay) signs, which cancel the comb filtering that several taps on one line always leave behind. Spectral spread of the tail, all models, early reflections included: 5.2 to 5.5 dB (Gaussian noise: 5.5 dB; v0.5: 5.8 to 6.3 dB).
+- **Dense at once.** The echo density of noise is reached 3 to 8 ms after the onset (v0.5: 7 to 95 ms).
+- **Nothing comes back.** Largest repetition within the tail: 0.03 to 0.06 at the factory settings (v0.5: 0.06 to 0.14; noise of the same colour: 0.04 to 0.05). A sound crosses the whole chain, 0.7 to 2.7 seconds of delays, before it returns to where it entered.
+- **Every octave fades steadily.** Every all-pass loses its own share of the decay at every frequency, the input diffusers included, and every output tap follows lows and highs as well as mids. A strongly damped octave no longer falls in steps, not even with 8 lines.
+- **Exact level.** The energy of the tail is proportional to the decay time within 0.2 dB, from 0.15 to 8 seconds. Long decays in small models (Room, Plate, Ambience above 4 s) are therefore louder than in v0.5, which lost up to 4 dB there.
+- **Freeze keeps the level** that was sounding, within 1 dB. With short decays it used to drop by up to 3.5 dB.
+- **Walls that scatter.** *Wall Diffusion* has new diffusers, different for left and right, and is on by default: no slap, no flutter. The tail takes half as much of the early reflections as before.
+- **Pre-delay without a loss of treble.** A time that fell between two samples dulled the tail by up to 1.3 dB at 8 kHz and 6 dB at 16 kHz.
+- **Hybrid convolution** continues the response with the new network.
+- **Less work.** *Standard* density needs about 40 % fewer operations per sample than the v0.5 network, which silently used 32 lines (counted, not timed).
+
+### Click-free controls
+- Every control now moves along a curve without corners. EQ bands, filters, reflections and the whole late network no longer slide their coefficients: a finished second version is built and faded in within 30 ms.
+- A jump of any single parameter on a sounding tone (1488 tried): 1477 stay below −100 dB; v0.5 kept them below −60 dB. Three of the rest are the output protection doing its job at +24 dB, the other eight lie between −93 and −100 dB.
+- Pre-delay changes no longer bend the pitch. LFOs change their rate, shape and phase without a restart. *Glide* starts and lands softly.
+
+### Changed
+- **Sessions and user presets saved by v0.5 load with the Classic 0.5 engine**, bit-identical to v0.5.0 as long as no control moves (checked on its 335 factory presets and 160 random settings), and keep the defaults of that version. Choose *Current* to get the new sound; the level stays within 1 dB, except for long decays in small models (see above).
+- New defaults: *Wall Diffusion* 100 % (was 0 %), EARLY → TAIL 15 % (was 30 %).
+- *Density* means what it says: 8, 16 or 32 lines. Sixteen are enough at any decay time.
+- The factory library uses the new engine, with every level measured again.
+- *Sound Engine* has one more entry. Values stored in sessions and presets stay valid; host automation written on this selector must be redrawn.
+
+### Fixed
+- *Bass Mono* fully on: the level of the mono part alternated between 1 and 0.999 from sample to sample (an error at −66 dB). Corrected in every engine.
+
+### Measuring
+- The comparison bench also measures how even the tail is in time, and its repetition without the influence of tone. A train of separate echo bursts can have a smoother average spectrum than noise; these numbers tell it from a tail.
+
 ## [0.5.0] - 2026-12-22
 
 A tail without metallic ringing, two impulse responses computed from physics, vintage converters, a modulation matrix, surround up to 9.1.6, undo and A/B, CLAP and LV2, and an English manual.

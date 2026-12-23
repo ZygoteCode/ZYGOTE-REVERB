@@ -14,7 +14,13 @@ peak of the channel-energy envelope):
   decay removed with the measured T30, in the window where the tail falls from -15 to -45 dB (0.25 to
   0.75 T30 after the onset). 5.57 dB for Gaussian noise; more when few resonances ring (metallic).
   spread_fixed: same with the window 0.5 - 1.5 s after the onset (docs/VALIDATION.md section 8).
-- repetition: largest normalised autocorrelation between 2 and 100 ms in the same window.
+- repetition: largest normalised autocorrelation between 2 and 100 ms in the same window. It also counts the
+  tone: a dark tail resembles itself over a few milliseconds without repeating anything. repetition_flat: the
+  same once the tone is taken off (thirds of an octave, 100 Hz - 10 kHz): only what really comes back.
+- evenness_db: standard deviation (dB) of the level in windows of 20 ms around the straight line of the decay,
+  same window; gap_db: how far the lowest of them lies below the line. About 0.2 and -0.6 dB for noise. A low
+  spread is only worth something together with these: a train of separate echo bursts has a smooth long-term
+  spectrum too, but it is not a tail.
 - density_ms: time after the onset at which the normalised echo density (Abel and Huang) of L + R
   reaches 0.9.
 - mono_db: level of the mono sum (L + R) / 2 relative to the mean channel level: 0 dB for identical
@@ -163,6 +169,39 @@ def structure(y, k0, t30, start_s, length_s):
     return tuple(float(v) for v in np.mean(out, axis=0))
 
 
+def flat_repetition(y, k0, t30, start_s, length_s):
+    """Largest autocorrelation from 2 to 100 ms once the tone is taken off, averaged over the channels."""
+    a, n = k0 + int(round(start_s * FS)), int(round(length_s * FS))
+    if a + n > y.shape[0] or not np.isfinite(t30) or t30 <= 0:
+        return float("nan")
+    env = 10 ** (3 * np.arange(n) / FS / t30)
+    f = np.fft.rfftfreq(2 * n, 1 / FS)
+    thirds = np.geomspace(50.0, 16000.0, 26)
+    out = []
+    for ch in range(y.shape[1]):
+        z = y[a:a + n, ch] * env
+        p = np.abs(np.fft.rfft(z - z.mean(), 2 * n)) ** 2
+        tone = [np.log(p[(f > c / 1.122) & (f < c * 1.122)].mean() + 1e-300) for c in thirds]
+        flat = p / np.exp(np.interp(np.log(np.maximum(f, 1.0)), np.log(thirds), tone))
+        flat[(f < 100) | (f > 10000)] = 0.0
+        r = np.fft.irfft(flat)[:int(0.1 * FS)]
+        out.append(np.abs(r[int(0.002 * FS):]).max() / max(r[0], 1e-300))
+    return float(np.mean(out))
+
+
+def evenness(y, k0, t30, start_s, stop_s, step_s=0.02):
+    """(standard deviation, lowest value) in dB of the level per step around the line fitted to the decay."""
+    n = int(round(step_s * FS))
+    first, last = int(round(start_s / step_s)), int(stop_s / step_s)
+    if k0 + last * n > y.shape[0] or not np.isfinite(t30) or t30 <= 0 or last - first < 5:
+        return float("nan"), float("nan")
+    k = np.arange(first, last)
+    e = (y[k0:k0 + last * n] ** 2).sum(axis=1).reshape(last, n).mean(axis=1)[first:]
+    level = 10 * np.log10(e + 1e-300)
+    deviation = level - np.polyval(np.polyfit(k, level, 1), k)
+    return float(deviation.std()), float(deviation.min())
+
+
 def mono(y, k0):
     left, right = y[k0:, 0], y[k0:, 1]
 
@@ -185,6 +224,7 @@ def impulse_metrics(y):
     edt = metrics.decay_time(edc, FS, 0.0, -10.0)
     spread, peak, repetition = structure(y, k0, t30, 0.25 * t30, 0.5 * t30)
     spread_fixed, _, repetition_fixed = structure(y, k0, t30, 0.5, 1.0)
+    even, gap = evenness(y, k0, t30, 0.25 * t30, 0.75 * t30)
     head = y[k0:k0 + int(0.35 * FS)].sum(axis=1)
     eta = metrics.echo_density(head, FS)
     hit = np.nonzero(eta >= 0.9)[0]
@@ -192,6 +232,7 @@ def impulse_metrics(y):
         "t30": t30, "edt_ratio": edt / t30 if np.isfinite(t30) and t30 > 0 else float("nan"),
         "spread": spread, "peak": peak, "repetition": repetition,
         "spread_fixed": spread_fixed, "repetition_fixed": repetition_fixed,
+        "repetition_flat": flat_repetition(y, k0, t30, 0.25 * t30, 0.5 * t30), "evenness_db": even, "gap_db": gap,
         "density_ms": 1000.0 * hit[0] / FS if hit.size else float("nan"),
         "onset_ms": 1000.0 * k0 / FS,
     }

@@ -49,7 +49,20 @@ d'interpolazione segue l'ordine atteso (test: lineare < 3·10⁻³, cubici < 10�
   `lp + k·bp + hp = x`; usato dove i coefficienti cambiano a ogni campione.
 - **One-pole TPT**: `G = g/(1+g)`, `lp + hp = x`; usato nei percorsi di feedback (|H| ≤ 1).
 
-## 4. Rete a ritardi retroazionati (FDN) — vedi [FDN_THEORY.md](FDN_THEORY.md)
+## 4. Anello di strati passa-tutto (v0.6) — vedi [RING_THEORY.md](RING_THEORY.md)
+
+    y_i[n] = H_i( x_i[n − m_i(n)] )                                       ritardo, filtro della linea
+    z_i[n] = g_i y_i[n] + t_i a_i(v_i[n − q_i])                           passa-tutto a traliccio, t_i² = 1 − g_i²
+    v_i[n] = t_i y_i[n] − g_i a_i(v_i[n − q_i])
+    x_{2k+2}, x_{2k+3} = (z_{2k} ± z_{2k+1}) / √2                         due corsie; l'ultimo strato alimenta il primo
+
+Perdita di uno strato: `20 log10 (|H_i| · |a_i|) = −60 (m_i + q_i) / (fs T60(f))` dB, con `a_i` (guadagno e biquad) che toglie la quota di `q_i` e
+`H_i` il resto, mai negativo. Residuo di un modo: `1/τ`, con `τ` il ritardo di gruppo di un giro intero. Limite del guadagno: `Λ = Π σ_k`,
+`σ_k = max |H_i| (|a_i| + g_i) / (1 + |a_i| g_i)`, ingresso amplificato al più di `1/(1 − Λ)`.
+
+Transizioni: `softStep(t) = t⁴ (35 − 84 t + 70 t² − 20 t³)`; livellamento `(1 − a)⁴ / (1 − a z⁻¹)⁴` con `a = e^{−4/(τ fs)}`.
+
+## 4b. Rete a ritardi retroazionati (FDN, motori *Classic*) — vedi [FDN_THEORY.md](FDN_THEORY.md)
 
     s[n]  = A y[n] + b_L x_L[n] + b_R x_R[n]          A ortogonale (Hadamard o Householder)
     d_i[n] = s_i[n − m_i(n)]                           letture Hermite, m_i(n) = m_i + D·LFO_i(n)

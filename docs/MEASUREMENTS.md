@@ -32,7 +32,8 @@ condotte con lo stesso materiale e lo stesso protocollo (sezione 6).
 
 Le funzioni sono verificate contro decadimenti analitici (`Research/Python/tests/test_metrics.py`):
 T20/T30 di rumore esponenziale entro il 3–4 %, C50/C80/D50/Ts/EDT esatti su un esponenziale puro,
-densità d'eco ≈ 1 sul rumore gaussiano e ≈ 0 su click radi, correlazione 1 / ≈ 0.
+densità d'eco ≈ 1 sul rumore gaussiano e ≈ 0 su click radi, correlazione 1 / ≈ 0; dispersione, ripetizioni, *evenness* e *gap* su rumore
+bianco e scuro, su un'eco nota e su un treno di raffiche.
 
 ## 3. Criteri d'accettazione
 
@@ -81,9 +82,21 @@ stesso metodo per tutti:
 
 1. impulso su entrambi gli ingressi; il decadimento di ogni prodotto è tarato finché il T30 misurato è entro il 3 % dello stesso
    obiettivo (2 s per hall e plate, 1 s per room e ambience), modulazione al minimo;
-2. dispersione spettrale della coda, ripetizione, densità d'eco, livello della somma in mono, latenza dichiarata;
+2. dispersione spettrale della coda, ripetizione, densità d'eco, livello della somma in mono, latenza dichiarata; dalla v0.6 anche
+   *evenness*, *gap* e ripetizione a tono tolto (sotto);
 3. click: salto istantaneo di un controllo su un tono a 1 kHz, residuo sopra 6 kHz;
 4. facoltativo (`--no-cpu` lo esclude): tempo di CPU del processo.
+
+| Misura della coda (finestra da 0,25 a 0,75 T30) | Definizione | Rumore ideale |
+|---|---|---|
+| Dispersione (*spread*) | deviazione standard dello spettro, tolto il decadimento, attorno alla media su 200 Hz, 100 Hz – 8 kHz | 5,54 ± 0,06 dB |
+| Ripetizione | massima autocorrelazione normalizzata fra 2 e 100 ms | 0,02 |
+| Ripetizione a tono tolto | la stessa dopo aver spianato lo spettro per terzi d'ottava: solo ciò che ritorna davvero | 0,03 |
+| *Evenness* | deviazione standard del livello a passi di 20 ms attorno alla retta del decadimento | 0,1–0,3 dB, secondo il tono |
+| *Gap* | il passo più basso sotto quella retta | −0,2 … −0,7 dB |
+
+La dispersione vale solo insieme alle ultime due: un treno di raffiche separate da silenzi ha uno spettro medio persino più liscio del rumore
+(5,41 dB nel test del banco) e non è una coda. `compare_products.py --rescore` rimisura i file salvati con le metriche di oggi.
 
 Le regolazioni dei prodotti (`Research/Bench/local`) e i rendering restano sulla macchina e non sono nel repository. Nessun
 prodotto di terzi viene analizzato all'interno, copiato o imitato.

@@ -3,12 +3,14 @@
     python compare_products.py --config ../Bench/local/products.json --out ../Measurements/generated/bench/run
            [--zygote "path/to/ZYGOTE REVERB.vst3"] [--only id,id] [--scenarios hall,plate,room,ambience]
            [--workers 3] [--no-clicks] [--no-cpu] [--cpu-runs 3]
+    python compare_products.py --rescore --out ../Measurements/generated/bench/run
 
 For every product and scenario the decay setting is tuned until the measured T30 is within 3 % of the
 target (2 s for hall and plate, 1 s for room and ambience) with modulation off; the same setting is then
 measured with the product's default modulation. Clicks: parameter jumps on a 1 kHz tone (hall setting,
 default modulation). CPU: pink noise, block 256, best and median of several runs, one product at a time.
-The wet impulse responses are kept as WAV files next to results.json (local only).
+The wet impulse responses are kept as WAV files next to results.json (local only). --rescore measures these
+again with the metrics of today, without starting a plug-in.
 """
 from __future__ import annotations
 
@@ -112,9 +114,26 @@ def measure_cpu(product, hall, runs, log):
     return {"best": min(values), "median": statistics.median(values), "runs": values, "blockP99": min(p99)}
 
 
+def rescore(out_dir, workers):
+    """The impulse metrics of a finished run, from its WAV files."""
+    path = out_dir / "results.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+
+    def job(item):
+        r, tag = item
+        y = wavfile.read(str(out_dir / f"{r['product']}_{r['scenario']}_{tag}.wav"))[1].astype(np.float64)
+        r[tag] = bench.impulse_metrics(y)
+
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(job, [(r, tag) for r in report["scenarios"] for tag in ("modoff", "mod")]))
+    path.write_text(json.dumps(report, indent=1, default=float), encoding="utf-8")
+    print(f"{len(report['scenarios'])} scenarios measured again in {path}")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config", required=True)
+    ap.add_argument("--config")
+    ap.add_argument("--rescore", action="store_true")
     ap.add_argument("--out", required=True)
     ap.add_argument("--zygote", default=str(DEFAULT_ZYGOTE))
     ap.add_argument("--only", default="")
@@ -124,6 +143,11 @@ def main():
     ap.add_argument("--no-cpu", action="store_true")
     ap.add_argument("--cpu-runs", type=int, default=3)
     args = ap.parse_args()
+    if args.rescore:
+        rescore(pathlib.Path(args.out), args.workers)
+        return
+    if not args.config:
+        ap.error("--config is required")
 
     cfg = json.loads(pathlib.Path(args.config).read_text(encoding="utf-8"))
     only = set(filter(None, args.only.split(",")))

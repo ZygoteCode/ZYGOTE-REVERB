@@ -2,7 +2,7 @@
 
 Questo documento descrive l'architettura del plug-in così come è implementata. Le equazioni sono in
 [MATHEMATICAL_MODEL.md](MATHEMATICAL_MODEL.md); i dettagli per componente in
-[FDN_THEORY.md](FDN_THEORY.md), [ROUTING.md](ROUTING.md), [MODULATION.md](MODULATION.md),
+[RING_THEORY.md](RING_THEORY.md) (coda), [FDN_THEORY.md](FDN_THEORY.md) (coda dei motori *Classic*), [ROUTING.md](ROUTING.md), [MODULATION.md](MODULATION.md),
 [ALGORITHMS.md](ALGORITHMS.md), [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md), [EQ.md](EQ.md),
 [SMART.md](SMART.md), [CHARACTER.md](CHARACTER.md), [ASSISTANT.md](ASSISTANT.md),
 [PARAMETERS.md](PARAMETERS.md); il manuale per l'utente è [USER_MANUAL.md](USER_MANUAL.md) (inglese);
@@ -32,9 +32,9 @@ specifica corrispondono a queste parti del codice:
 
 | Componente della specifica | Implementazione |
 |---|---|
-| Acoustic Field Engine | `FeedbackDelayNetwork` (FDN 4–32 linee, matrici ortogonali, decadimento a tre bande, modulazione) preceduto da `AllpassDiffuser`; i sei modelli d'algoritmo (`AlgorithmModels`) ne fissano la struttura |
+| Acoustic Field Engine | `LateNetwork`: `RingNetwork` (v0.6, anello di strati passa-tutto, 8–32 linee) o, nei motori *Classic*, `FeedbackDelayNetwork` (FDN 4–32 linee); decadimento a tre bande con decay EQ, modulazione; preceduto da `AllpassDiffuser`; i sei modelli d'algoritmo (`AlgorithmModels`) ne fissano la struttura |
 | Temporal Reflection Engine | pre-delay, `ImageSourceModel` (sorgenti immagine, due ricevitori) e `EarlyReflections` (multi-tap con assorbimento per ordine), offset early → coda calcolato dal tempo di mixing percettivo |
-| Spatial Modulation Engine | `ChorusEngine`, `FlangerEngine`, modulazione delle linee dell'FDN, decorrelazione L/R delle uscite dell'FDN, larghezza Mid/Side |
+| Spatial Modulation Engine | `ChorusEngine`, `FlangerEngine`, modulazione delle linee dell'FDN, decorrelazione L/R delle uscite della rete, larghezza Mid/Side |
 | Spectral Evolution Engine | decadimento per banda (T60 basse/medie/alte con crossover) e **decay EQ** (v0.3: 10 moltiplicatori d'ottava e 2 bande parametriche) realizzati dai filtri di attenuazione delle linee; **feedback EQ** e filtri nel loop di delay e ping-pong; smorzamento per ordine delle riflessioni; **EQ parametrici** per posizione (ingresso, early, late, delay, uscita) ed **EQ grafici** 10/15/31 bande (ingresso, uscita); modulation EQ di chorus e flanger; vedi [EQ.md](EQ.md) |
 | Controlli intelligenti (v0.3, specifica §13) | `SmartProcessor`: ducking a banda piena (ingresso o bus sidechain), guardia dei transienti, de-esser del feed, tamer dei medio-bassi e damping adattivo sul bus wet; `analyseTail` + `TailAnalyzer`: analisi delle risonanze della coda fuori dal thread audio; vedi [SMART.md](SMART.md) |
 | Convoluzione e ibrido (v0.2, motori della specifica §5.4) | `ConvolutionNode`: convoluzione partizionata non uniforme a latenza zero (true stereo), IR sintetiche incorporate, analisi delle IR, modalità ibrida IR + coda FDN accordata; vedi [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md) |
@@ -74,9 +74,8 @@ decadimento di 1,2 s la coda ripartiva dopo mezzo secondo, fino a 4 dB in più.
 - Nessuna allocazione, lock, I/O o logging nel callback audio: tutte le linee di ritardo sono allocate
   in `prepare()`. I test contano le allocazioni durante `process()` e `setSettings()` (devono essere 0).
 - Stato ricorsivo in doppia precisione; flush-to-zero/denormals-are-zero attivi durante il processing.
-- Ogni parametro sensibile è levigato: mandate e on/off dei nodi (20 ms), guadagni (20 ms), pre-delay
-  (glide 50 ms), cambi di tempo di delay (crossfade 40 ms o glide), geometria delle riflessioni
-  (crossfade 30 ms), freeze (50 ms).
+- Nessun controllo fa scattare il suono (§2.8): livelli, mandate, on/off dei nodi, pre-delay, EQ, rete, riflessioni e modulazioni passano da un
+  valore all'altro con curve a due o tre derivate continue.
 - Latenza: 0 campioni, riportata all'host (`setLatencySamples`), anche con il nodo CONV.
 - Dati del nodo CONV (kernel, accordo della coda ibrida) costruiti da un thread di lavoro del plug-in e
   consegnati con un puntatore atomico; la memoria è liberata solo da quel thread, dopo la conferma di un
@@ -100,9 +99,15 @@ La mappatura parametri → motore si ripete solo quando un parametro o il tempo 
 
 ### 2.4 Motore sonoro e compatibilità
 
-Il parametro *Sound Engine* sceglie fra **Current**, **Classic 0.4** e **Classic 0.3**. Ogni Classic conserva struttura della
+Il parametro *Sound Engine* sceglie fra **Current**, **Classic 0.5**, **Classic 0.4** e **Classic 0.3**. Ogni Classic conserva struttura della
 rete, riflessioni, attacco della coda, EQ e modalità ibrida della sua versione. Le sessioni si caricano con il motore che le ha
-salvate: `stateVersion` 1 → Classic 0.3, 2 → Classic 0.4, 3 → Current; lo stesso vale per lo `schemaVersion` dei preset utente.
+salvate: `stateVersion` 1 → Classic 0.3, 2 → Classic 0.4, 3 → Classic 0.5, 4 → Current; lo stesso vale per lo `schemaVersion` dei preset
+utente e per lo slot inattivo di A/B. Un parametro che manca in uno stato vecchio prende il valore predefinito **di allora**
+(`earlierDefault`: *Wall Diffusion* 0 % e riflessioni → coda 30 % fino alla v0.5).
+
+*Classic 0.5* è **identico al bit** alla v0.5.0 a controlli fermi: 335 preset e 160 regolazioni casuali resi con il programma di allora e
+con quello attuale. Unica differenza voluta, in tutti i motori: *Bass Mono* al 100 %, il cui livello di miscela oscillava fra 1 e 0,999 a ogni campione
+(errore a −66 dB), ora è esatto.
 
 *Classic 0.4* è **identico al bit** alla v0.4.0: uno script rende i 281 preset della v0.4.0 con il programma di allora e con
 quello attuale e confronta i campioni, a ogni passo della v0.5. *Classic 0.3* differisce dalla v0.3 solo nei segni fissi delle
@@ -136,6 +141,26 @@ bypass dell'host (`processBlockBypassed`) sfuma come il pulsante.
 destra va il wet così com'è, agli altri il wet del loro lato attraverso un decorrelatore proprio (6 allpass, ritardi primi da 2 a
 23 ms). L'LFE non riceve riverbero. Nessuna latenza aggiunta. È un motore stereo decorrelato, non un riverbero per diffusore.
 
+### 2.8 Transizioni (v0.6)
+
+Una curva che parte con uno spigolo aggiunge spettro a ciò che scala. Residuo sopra 6 kHz di un tono di 1 kHz che scende di 6 dB (misura del
+banco, fondo −128 dB): salto −36 dB; rampa di 30 ms −94; un passa-basso da 20 ms (il livellamento usato fino alla v0.5) −90; smoothstep −127; le forme
+usate qui, il fondo. Sono poche e comuni a tutto il motore (`Core/Smoothing.h`, `Core/MathUtils.h`):
+
+| Forma | Uso |
+|---|---|
+| `softStep` `t⁴(35 − 84t + 70t² − 20t³)`, tre derivate continue | dissolvenze fra due configurazioni complete (rete, EQ, filtri, riflessioni, tempi di delay) |
+| `SoftSmoother`, quattro passa-basso uguali in serie | livelli, mandate, soglie, frequenze che scivolano |
+| `SoftSwitch`, corsa di durata fissa lungo `softStep` | nodi e funzioni accesi e spenti; `lead()` fa salire l'ingresso prima dell'uscita |
+| `FadingTap`, vecchio e nuovo posto in dissolvenza | pre-delay (prima scivolava, piegando l'intonazione) |
+| `SignalFollower`, un passa-basso | solo segnali di controllo che seguono il suono (guadagno del ducking dei *Classic*) |
+
+Una regolazione che cambia di più non fa muovere coefficienti: si costruisce il risultato finito e si passa dall'uscita vecchia alla nuova. Un cambio
+durante una dissolvenza ne aspetta la fine. Risultato, un salto di ogni parametro con un tono ([VALIDATION.md](VALIDATION.md) §10): 1477 salti su
+1488 sotto −100 dB; tre degli altri sono la protezione d'uscita che lavora a +24 dB, otto stanno fra −93 e −100 dB.
+
+I motori *Classic* hanno le stesse transizioni, tranne dove cambierebbero il suono a controlli fermi (gate, tagli dinamici, reverse).
+
 ### 2.7 Annulla, A/B e morphing (v0.5)
 
 `EditHistory` (lo stesso componente di ZYGOTE COMP) registra i gesti: un passo è un gesto, o un'azione composta racchiusa in
@@ -151,15 +176,15 @@ finché il controllo sullo schermo non si muove.
 ZAEA è la parte che governa come il suono evolve nel tempo e nella frequenza. Stato attuale (v0.1):
 
 - **Decadimento dipendente dalla frequenza** — T60 per tre bande, implementato nei filtri di
-  attenuazione di ogni linea dell'FDN (non come EQ d'uscita): ogni linea perde 60·m/(fs·T60(f)) dB per
+  attenuazione di ogni linea della rete (non come EQ d'uscita): ogni linea perde 60·m/(fs·T60(f)) dB per
   passaggio. Il display "DECAY" mostra la curva T60(f) calcolata dalla risposta effettiva di quei filtri.
 - **Evoluzione spettrale della coda** — conseguenza diretta di T60 diversi per banda: con T60 alti più
   brevi la coda si scurisce mentre decade (la specifica lo chiede espressamente "non con un EQ finale").
 - **Fasi del decadimento** — riflessioni iniziali (sorgenti immagine) → crescita di densità (diffusione
   allpass in ingresso, modelli con linee corte) → coda (FDN). La finestra delle riflessioni e l'attacco
   della coda derivano dal tempo di mixing percettivo di Lindau et al. (JAES 2012).
-- **Densità** — vincolata dalla regola di Schroeder sulla densità modale (Σm ≥ 0,15·T60·fs): il numero
-  di linee sale automaticamente quando il decadimento lo richiede.
+- **Densità** — nella v0.6 da 1,4 a 5,4 modi per hertz secondo modello e dimensione, qualunque sia il decadimento; nei motori *Classic* il numero
+  di linee sale con la regola di Schroeder (Σm ≥ 0,15·T60·fs).
 
 - **Decay EQ (v0.3)** — sopra il decadimento a tre bande, 10 moltiplicatori di T60 d'ottava e 2 bande
   parametriche: per ogni linea un secondo stadio di 10 bell d'ottava (guadagni ai minimi quadrati sulla
@@ -172,6 +197,9 @@ ZAEA è la parte che governa come il suono evolve nel tempo e nella frequenza. S
 - **v0.5** — bande di decadimento in dB/s, correzione tonale di Jot, Adaptive Decay (il damping adattivo agisce sul tempo di
   decadimento), movimento della coda senza Doppler, densità modale di un modo per hertz ([EQ.md](EQ.md) §5.1,
   [FDN_THEORY.md](FDN_THEORY.md) §11, [SMART.md](SMART.md) §5.1).
+
+- **v0.6** — la coda è un anello di strati passa-tutto: tutti i modi suonano ugualmente forti e la perdita è divisa fra linee e memorie dei
+  passa-tutto, così ogni banda svanisce regolare come il rumore ([RING_THEORY.md](RING_THEORY.md)).
 
 ## 4. Interfaccia
 
@@ -196,7 +224,7 @@ scala e spariscono con lui.
 
 ## 5. Stato e preset
 
-Lo stato dell'host è l'albero dei parametri JUCE con l'attributo `stateVersion` (3 dalla v0.5); i
+Lo stato dell'host è l'albero dei parametri JUCE con l'attributo `stateVersion` (4 dalla v0.6); i
 parametri assenti in stati vecchi prendono il valore di default, tranne `engine` (§2.4). Con lo stato si salvano lo slot A/B
 inattivo, la scala della finestra, Wet Lock e il modo dell'analisi continua. I preset sono file JSON versionati (`zygote-reverb-preset`,
 vedi [PRESETS.md](PRESETS.md)); bypass, Cycle Guard e protezione d'uscita sono impostazioni di sessione

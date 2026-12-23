@@ -281,7 +281,11 @@ reverse, bloom) si accordano peggio: la modalità ibrida è pensata per decadime
 Un'IR che finisce prima che la finestra si chiuda la lascia aperta: non c'è nulla che la coda debba continuare (nella v0.4
 un'IR di pochi campioni riceveva una coda).
 
-Con il motore *Classic 0.3* restano la coda, l'accordo in tre bande e la finestra di 30 ms della v0.3; con *Classic 0.4* l'aggancio della v0.4, identico al bit.
+**Coda ad anello (v0.6, motore *Current*).** La coda ibrida è la rete della v0.6 ([RING_THEORY.md](RING_THEORY.md)): 16 linee da 5 a 150 ms,
+diffusore a otto stadi di 1,6 ms che decade con lei. Parte densa e a piena energia dal primo campione, quindi la finestra dell'IR si chiude prima e
+non serve più il lungo diffusore d'ingresso della v0.5. Finestra, livelli d'ottava e doppia correzione dei tempi sono gli stessi.
+
+Con il motore *Classic 0.5* restano la coda e l'aggancio della v0.5. Con il motore *Classic 0.3* restano la coda, l'accordo in tre bande e la finestra di 30 ms della v0.3; con *Classic 0.4* l'aggancio della v0.4, identico al bit.
 
 ## 9. Nodo CONV nel grafo ZUEIM
 

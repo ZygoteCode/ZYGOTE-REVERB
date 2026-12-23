@@ -421,3 +421,30 @@ Che cosa la ricerca ha indicato e che cosa è diventato codice:
   piastra calcola fuori linea una risposta all'impulso con una somma di modi, poi usa la convoluzione partizionata: nessun
   filtro modale nel percorso del segnale. Voce da far verificare a un legale insieme alla molla.
 - **EQ grafico**: TI US 7,676,048 (fino al 18/11/2028), già segnalato nella v0.3.
+
+## Addendum v0.6 — colore della coda, transizioni, confronti
+
+- **Colore ed eccitazione dei modi.** Heldmann & Schlecht (DAFx 2021): a parità di densità modale una rete suona colorata quando i modi sono
+  eccitati in modo molto disuguale. In una FDN il residuo è il prodotto di due proiezioni dell'autovettore: 7,9 dB di dispersione in teoria, 8,0 calcolati sulla
+  struttura della v0.5. Aggiungere modi non lo cambia. In una catena chiusa di passa-tutto il residuo è l'inverso del ritardo di gruppo del giro:
+  1,0 dB. È la ragione della rete nuova ([RING_THEORY.md](RING_THEORY.md) §1–2).
+- **Serbatoi ad anello**: Dattorro (1997, *Effect Design* parte 1) descrive un anello di passa-tutto e ritardi con prese interne; Gerzon (1976) le reti
+  unitarie; Schroeder (1962) il passa-tutto. Qui di nuovo: due corsie mescolate a ogni strato, strati ordinati dal corto al lungo,
+  perdita per banda divisa fra linea e memoria, prese pesate come una quadratura nel tempo, tono delle prese secondo la loro età,
+  configurazioni doppie per ogni cambio.
+- **Segni complementari per le prese.** Golay (1961): due serie di segni le cui autocorrelazioni si annullano a vicenda. In acustica servono a misurare
+  risposte all'impulso. Usarle come segni delle prese di due corsie incorrelate toglie i pettini che prese multiple sulla stessa linea lasciano
+  sempre: dispersione della coda da 5,52 a 5,2 dB, sotto quella del rumore ([RING_THEORY.md](RING_THEORY.md) §4.2). Una ricerca nella letteratura
+  e nei brevetti (23/12/2026, indici pubblici, non esaustiva) non ha trovato la stessa idea in un riverbero.
+- **Perdita dentro i passa-tutto**: la letteratura mette di solito il guadagno solo fra un blocco e l'altro. Misurato: con uno smorzamento normale degli acuti
+  la coda perde così metà del vantaggio (dispersione 5,6–5,9 dB, ripetizione fino a 0,10). Un biquad per memoria lo restituisce.
+- **Curve delle transizioni**: conta l'ordine della prima derivata discontinua; un livellamento esponenziale parte con la pendenza massima
+  ([ARCHITECTURE.md](ARCHITECTURE.md) §2.8).
+- **Che cosa dicono i numeri dei confronti.** La dispersione spettrale su una finestra lunga non distingue una coda continua da raffiche separate: un
+  treno di raffiche di rumore dà 5,4 dB, meno del rumore stesso. Al banco si aggiungono quindi *evenness*, *gap* e la ripetizione a tono tolto
+  ([MEASUREMENTS.md](MEASUREMENTS.md) §6.1).
+
+**Brevetti** (segnalazione, non parere legale): ritardi e passa-tutto in anello con prese interne sono nella letteratura da decenni (Schroeder 1962,
+Gerzon 1976, Dattorro 1997). Voce vicina da far verificare prima di un uso commerciale: US 9,025,776 (decorrelazione di un segnale audio con sequenze
+codificate della classe MLS e la loro reciproca); qui le serie sono coppie di Golay e danno il segno alle prese di una rete ricorsiva, non sono filtri
+applicati a un segnale. EP 0 034 865 (rapporti e segni fra prese di linee di ritardo identiche) è del 1981. Le voci segnalate per la v0.5 restano quelle.

@@ -35,7 +35,7 @@ Riduce il riverbero mentre la sorgente suona e lo lascia fiorire nelle pause.
   seguono la pratica pubblicata (attack 1–5 ms, release 150–300 ms).
 - **Curva**: sopra la soglia (−60…0 dB, predefinita −24 dB) la riduzione cresce linearmente fino al
   range (0–24 dB) nei 12 dB successivi, con ginocchio morbido di 6 dB; il guadagno è levigato (3 ms)
-  per non produrre click.
+  per non produrre click. Range e soglia nuovi scivolano senza spigoli (v0.6).
 - **Chiave**: l'ingresso del plug-in oppure il **bus sidechain** (mono o stereo, disattivato di
   predefinito). Se la chiave sidechain è scelta ma nessun bus è collegato, il ducking usa l'ingresso e
   il pannello SMART e la riga di stato lo dicono. Se il bus è collegato ma non porta segnale per più di
@@ -201,5 +201,6 @@ Nessuna allocazione, lock o I/O nel callback (verificato contando le allocazioni
 attivi). Gli stadi spenti non calcolano nulla; dalla v0.4 logaritmi ed esponenziali dei rivelatori sono
 approssimazioni accurate a 10⁻⁹ dB (`FastMath.h`) e si calcolano solo quando possono cambiare il risultato.
 Portare a zero Duck Range, Transient Guard o De-Ess rilascia la riduzione in 20 ms prima di spegnere lo
-stadio; anche Duck Target sfuma. L'analisi della coda gira solo su un thread di lavoro,
+stadio; anche Duck Target sfuma. Dalla v0.6 (motore *Current*) i tagli dinamici di *Mud* e del damping seguono il loro guadagno campione per
+campione invece che a passi di 16, e un taglio che cambia frequenza o Q passa in dissolvenza dal vecchio posto al nuovo. L'analisi della coda gira solo su un thread di lavoro,
 si rifiuta se è già in corso, e il thread viene atteso alla distruzione del processore.

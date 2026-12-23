@@ -24,6 +24,9 @@ modulazione del ritardo è un gradino di pitch, cioè un click). I generatori ca
 con seme: stesso seme, stesso movimento (preset riproducibili). Variazione di pitch di una lettura
 modulata: `Δf/f = −dτ/dt`.
 
+Dalla v0.6 (`ControlRateLfo`) un LFO cambia senza fermarsi: una frequenza nuova si raggiunge in circa 100 ms, una forma o una fase nuova
+prende il posto della vecchia corsa con una dissolvenza di 50 ms. Forma, frequenza e fase a riposo sono quelle di prima.
+
 ## 3. Delay
 
 Per canale `c`:
@@ -49,8 +52,8 @@ Per canale `c`:
 
 | Modo | Cosa fa la testina di lettura |
 |---|---|
-| Crossfade | una seconda testina entra al nuovo tempo in 40 ms: pulito, nessun cambio di pitch |
-| Glide | scorre in modo esponenziale (150 ms): curva di pitch proporzionale al salto |
+| Crossfade | una seconda testina entra al nuovo tempo in 40 ms, lungo `softStep` dalla v0.6: pulito, nessun cambio di pitch |
+| Glide | scorre in circa 150 ms, criticamente smorzato dalla v0.6 (prima partiva a velocità piena): curva di pitch proporzionale al salto |
 | Tape | ha inerzia e un limite di velocità: `v* = clamp((T − p)/4τ, −1, 0,5)`, `v → v*` con τ = 40 ms. Le due costanti rendono l'avvicinamento criticamente smorzato (nessuna sovraelongazione) e la velocità limitata piega il pitch di un'ottava al massimo |
 | Jump | salta, con una dissolvenza di 3 ms |
 | Hold | le ripetizioni tengono il loro tempo finché il controllo resta fermo 150 ms **e** una ripetizione finisce; poi una dissolvenza di 15 ms |
@@ -64,7 +67,7 @@ continua a girare in avanti, quindi *ogni* ripetizione si sente rovesciata. **Tr
 alternano, un pezzo ciascuna: una registra, una suona, una finisce la dissolvenza. Ogni pezzo è
 registrato con un'introduzione di F = min(L/4, 30 ms) campioni, che è ciò che il pezzo uscente suona
 mentre entra il successivo, con guadagni sin/cos: ogni campione d'ingresso è riprodotto con energia
-sin² + cos² = 1. Norma dell'operatore ≤ √2, usata dall'analisi di stabilità del grafo. Una lunghezza nuova
+sin² + cos² = 1 (nella v0.6 l'angolo segue `softStep`: finestre senza spigoli). Norma dell'operatore ≤ √2, usata dall'analisi di stabilità del grafo. Una lunghezza nuova
 vale dal pezzo successivo: cambiare tempo non produce mai click.
 
 La struttura a memorie separate è una scelta (US 9,899,013 rivendica segmenti avanti e indietro
@@ -124,6 +127,11 @@ pitch; il flanger sotto ~10 ms dove si sentono i notch armonici; un phaser (non 
 allpass con notch non armonici.
 
 ## 7. Cambi di parametro senza click
+
+**v0.6.** Tutti i nodi usano le transizioni di [ARCHITECTURE.md](ARCHITECTURE.md) §2.8. Chorus e flanger: posti di lettura, voci, pan e profondità
+arrivano con curve a derivata continua, la dissolvenza degli LFO è quella del §2; delay e ping-pong: livelli, incroci, prese e interruttori con
+`SoftSwitch` e `softStep`. Il salto peggiore di questi nodi con un tono di 1 kHz è a −95,8 dB (v0.5: −60). Quanto segue descrive le leggi
+comuni.
 
 Dalla v0.4 nessun controllo di questi nodi fa saltare il segnale (misure in [VALIDATION.md](VALIDATION.md) §9):
 

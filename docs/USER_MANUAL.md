@@ -1,6 +1,6 @@
 # ZYGOTE REVERB — User Manual
 
-Version 0.5.0
+Version 0.6.0
 
 ZYGOTE REVERB is a reverb, delay, ping-pong, chorus, flanger, diffuser and convolution processor built as **one** system: eight effects ("nodes") and the connections between them. You can use it as a plain vocal plate in ten seconds, or build a space where the reverb feeds a reversed delay that feeds the reverb again.
 
@@ -118,12 +118,12 @@ Loops are allowed, for example TAIL → DELAY → TAIL. The plug-in checks every
 
 **Pre-Delay** separates the source from its reverb, 0–500 ms; with **Pre-Delay Sync** it takes a note value of the host tempo.
 
-**Diffusion** smooths the start of the tail. **Density** sets the number of delay lines (8, 16 or 32); more lines are added automatically where a long decay needs them.
+**Diffusion** blurs the tail: low, its first echoes stand apart; high, it is dense at once. **Density** sets the number of delay lines. *Standard* is more even than noise at any decay time; *High* doubles the resonances, which is worth it for very long, exposed tails; *Eco* saves CPU. (The classic engines add lines by themselves when a long decay needs them.)
 
 **Three kinds of movement**
 
 - **Modulation** with **Mod Rate** moves the delay lines slowly. Warm and lively, at the price of a slight detuning on long held notes.
-- **Motion** turns the feedback matrix instead of changing any delay: the tail keeps moving, nothing changes pitch. Use it on piano, strings and anything that must stay in tune.
+- **Motion** turns the mixing inside the network instead of changing any delay: the tail keeps moving, nothing changes pitch. Use it on piano, strings and anything that must stay in tune.
 - **Freeze Modulation** stops the modulation while the tail is frozen.
 
 **Tone Correction** makes the tail's energy equal over frequency. Normally a band that rings longer also sounds louder; with this on, a long bass decay stays long without becoming boomy.
@@ -165,7 +165,7 @@ The first reflections tell the ear how large a room is and where the source stan
 
 - **Early Level**, **Room Shape** (proportions), **Distance** (how far the source stands), **Early Width** (spacing of the microphones), **Early Damping** (how much treble the walls take).
 - **Mic Pattern** and **Mic Angle** — omni, wide cardioid, cardioid, supercardioid, hypercardioid or figure-8, turned 0–90° outwards. 45° is an XY pair, 55° the ORTF angle. Directional patterns favour the reflections from the front and make the image more precise; the level stays the same.
-- **Wall Diffusion** — how much of each reflection the walls scatter. At 0 % they are mirrors; higher, every reflection becomes a short, soft burst.
+- **Wall Diffusion** — how much of each reflection the walls scatter. At 100 %, the default since 0.6, every reflection is a short, soft burst and the room has no slap; at 0 % the walls are mirrors and every echo is distinct.
 
 ## 8. DELAY and PING-PONG
 
@@ -358,11 +358,13 @@ The rules are fixed and the reasons are listed. Nothing is learned and nothing l
 
 ## 22. Sessions from earlier versions
 
-Every new version may improve the sound of the reverb itself. So that finished songs do not change, sessions and presets saved by version 0.4 load with **Sound Engine** *Classic 0.4*, older ones with *Classic 0.3*. Switch to *Current* to get the new sound, and listen: levels can differ by a few dB.
+Every new version may improve the sound of the reverb itself. So that finished songs do not change, sessions and presets load with the **Sound Engine** they were made with: *Classic 0.5*, *Classic 0.4* or *Classic 0.3*, each identical to its version. Switch to *Current* to get the new sound.
+
+What *Current* changes in 0.6: a new network for the tail, dense from its first milliseconds and more even than noise; walls that scatter; a hybrid tail built the same way. The level stays within 1 dB of 0.5, except for decays above 4 s in Room, Plate and Ambience, which are up to 4 dB louder (older sessions can differ by a few dB). The decay times are the same. An old session keeps its own *Wall Diffusion* (0 %) and its EARLY → TAIL send (30 %); the new defaults are 100 % and 15 %.
 
 New functions such as Motion, Tone Correction or the microphone patterns work in *Current*.
 
-The lists of *Sound Engine*, *IR Source* and *IR Source B* have grown. What a session or a preset stores stays valid, but **host automation** written on these three selectors by an earlier version points to other entries now: draw it again.
+The lists of *Sound Engine* (in 0.5 and again in 0.6), *IR Source* and *IR Source B* (in 0.5) have grown. What a session or a preset stores stays valid, but **host automation** written on these three selectors by an earlier version points to other entries now: draw it again.
 
 ## 23. Files and folders
 
@@ -386,7 +388,7 @@ A session stores the path of your response file, not the audio in it. Move the f
 | **The tail rings at one pitch** | EQ > TAIL > ANALYSE TAIL, then SHORTEN DECAY. Or add a little Motion. |
 | **Long notes sound out of tune** | Lower Modulation, use Motion instead. Vintage Digital with a modulated clock also moves the pitch slightly. |
 | **The host says the IR is missing** | The file has moved: load it again. |
-| **Clicks when a control is automated in big jumps** | Changes are smoothed over 10–50 ms. A jump of tens of dB in one step can still be audible: draw a short ramp. |
+| **A click when automation jumps** | Since 0.6 no control clicks: every change takes about 30 ms and starts and ends softly. If you hear one, look at the source, or at the output protection when the level is far too high. The Classic engines keep the gate and the dynamic cuts of their version. |
 | **MIDI does nothing** | The host must send MIDI to the plug-in's input; not every host does this for effects. |
 
 Please report problems at [github.com/ZygoteCode/ZYGOTE-REVERB/issues](https://github.com/ZygoteCode/ZYGOTE-REVERB/issues) with the version, the host and the steps.

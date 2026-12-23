@@ -21,7 +21,7 @@ iniziali. Non è un preset e non riproduce alcun algoritmo commerciale: i blocch
   inizia `t_mp50/4` dopo il pre-delay (`t_mp50/2` nel motore Classic: ora la rete esce a piena energia da
   subito e non serve lasciarle spazio). Per volumi oltre quelli testati da Lindau (fino a ~8500 m³) il
   valore è un'estrapolazione, segnalata in RESEARCH.md.
-- **Rete tardiva**: ritardi primi distribuiti geometricamente tra min e max del modello (interpolati in
+- **Rete tardiva** (motori *Classic*; quella della v0.6 è al §1.1): ritardi primi distribuiti geometricamente tra min e max del modello (interpolati in
   scala geometrica con la dimensione); linee 8/16/32 da *Density*, aumentate finché
   `Σ m_i ≥ 0,30 T60 fs` (il doppio della regola di Schroeder; 0,15 nel motore Classic); a 32 linee
   l'intervallo viene allungato solo per il minimo di 0,15 (max 300 ms). Il flag `modalDensityOk` dice se
@@ -31,6 +31,27 @@ iniziali. Non è un preset e non riproduce alcun algoritmo commerciale: i blocch
 - **Diffusione**: coefficiente allpass = massimo del modello × *Diffusion*.
 - **Modulazione**: profondità = massimo del modello × *Modulation*, frequenza *Mod Rate*; seme fisso per
   modello (modulazione riproducibile).
+
+### 1.1 La rete della v0.6
+
+Anello di strati passa-tutto ([RING_THEORY.md](RING_THEORY.md)). Ogni modello fissa quattro cose, interpolate in scala geometrica con la dimensione:
+
+| Modello | Primo strato (dim. 0 → 1) | Durata di un giro, per corsia | Diffusore d'ingresso | Seme |
+|---|---|---|---|---|
+| Room | 4 → 6 ms | 0,90 → 1,40 s | 1,4 → 2,0 ms | 199 |
+| Chamber | 5 → 8 ms | 1,00 → 1,60 s | 1,5 → 2,2 ms | 180 |
+| Hall | 6 → 10 ms | 1,30 → 2,10 s | 1,5 → 2,4 ms | 182 |
+| Cathedral | 9 → 14 ms | 1,70 → 2,70 s | 1,8 → 3,0 ms | 147 |
+| Plate | 3 → 5 ms | 1,10 → 1,50 s | 1,2 → 1,8 ms | 97 |
+| Ambience | 3 → 4,5 ms | 0,70 → 1,00 s | 1,2 → 1,6 ms | 67 |
+
+- La linea media è quella del modello nella v0.5 (tabella del §2); i passa-tutto (media 8–72 ms) riempiono il giro. Linee al più di 300 ms.
+- *Density* è il numero di linee, sempre: 8, 16 o 32 (almeno 16 con le pendenze). Non cresce più da solo, perché 16 bastano ovunque.
+- *Decay* non cambia nessun ritardo: il decadimento sta solo nei filtri.
+- *Diffusion* comanda il coefficiente dei passa-tutto dell'anello (`0,1 + 0,7·Diffusion`) e quello del diffusore (fino a 0,86).
+- *Modulation*: profondità massime della tabella, scalate di `(passaggio / passaggio v0.5)^0,35`.
+- Livello: quello della v0.5, con una correzione misurata per modello (da −0,9 a +0,6 dB).
+- Riflessioni: pareti che diffondono (*Wall Diffusion* 100 %) e metà della vecchia quota verso la coda (15 %).
 
 ## 2. Tabella dei modelli
 
@@ -60,6 +81,7 @@ Motivazioni:
   e tempo di mixing coerenti con la formula, intervallo dei ritardi ≤ 300 ms, regola di Schroeder
   rispettata fino a 2 s con 16 linee di partenza.
 - Ogni modello rende una coda stabile con T30 entro 0,15 s dal T60 richiesto (1,5 s).
+- Dalla v0.6 ogni modello, a tre dimensioni, ha dispersione, ripetizione, densità ed EDT della coda sotto soglie fisse (`RingNetworkTests`).
 - Le misure complete per modello (T20/T30 per banda, EDT, C50/C80, densità d'eco, correlazione L/R)
   sono nel rapporto di validazione ([VALIDATION.md](VALIDATION.md)).
 
@@ -68,7 +90,7 @@ Motivazioni:
 
 ## 4. Oltre i sei modelli
 
-Shimmer e decadimenti a più pendenze sono funzioni della rete ([FDN_THEORY.md](FDN_THEORY.md) §9–10) e
+Shimmer e decadimenti a più pendenze sono funzioni della rete ([RING_THEORY.md](RING_THEORY.md) §3 e §7, [FDN_THEORY.md](FDN_THEORY.md) §9–10) e
 valgono per ogni modello. La molla (*Spring Tank*), le code gated, reverse, nonlinear e bloom sono
 risposte all'impulso generate per il nodo CONV ([CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md) §7). La
 molla è stata realizzata dopo la verifica dei brevetti (US 8,391,504: rivendica modelli con due o più
