@@ -448,3 +448,14 @@ Che cosa la ricerca ha indicato e che cosa è diventato codice:
 Gerzon 1976, Dattorro 1997). Voce vicina da far verificare prima di un uso commerciale: US 9,025,776 (decorrelazione di un segnale audio con sequenze
 codificate della classe MLS e la loro reciproca); qui le serie sono coppie di Golay e danno il segno alle prese di una rete ricorsiva, non sono filtri
 applicati a un segnale. EP 0 034 865 (rapporti e segni fra prese di linee di ritardo identiche) è del 1981. Le voci segnalate per la v0.5 restano quelle.
+
+## Addendum — studi del 26 dicembre 2026 (solo carta)
+
+Cinque ricerche nuove, con ogni affermazione segnata come letta sulla pagina, vista solo in un risultato di ricerca o dedotta. Le note in inglese:
+
+- [che cosa si sente in una coda, e chi l'ha già resa più regolare del rumore](research/research_notes/Coda%20più%20regolare%20del%20rumore/tail_perception_and_prior_art.md);
+- [stimare e copiare un riverbero da una registrazione](research/research_notes/Intelligenza%20artificiale%20nel%20riverbero/blind_matching_estimation.md);
+- [reti piccole sulla mandata, dati con licenza libera, addestramento veloce](research/research_notes/Intelligenza%20artificiale%20nel%20riverbero/send_networks_and_training.md);
+- [la regolazione giusta: pratica, modelli percettivi, scelte A/B](research/research_notes/Intelligenza%20artificiale%20nel%20riverbero/mix_aware_and_preference.md).
+
+La quinta, sui prodotti in commercio, resta fuori dal repository. Che cosa ne segue per il plug-in è in [EVEN_TAIL_STUDY.md](EVEN_TAIL_STUDY.md) e [NEURAL_STUDY.md](NEURAL_STUDY.md).

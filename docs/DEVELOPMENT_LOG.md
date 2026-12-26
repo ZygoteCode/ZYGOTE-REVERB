@@ -288,3 +288,21 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   v0.4.0; 1488 salti di un controllo a suono in corso. Nessun controllo della memoria: decisione del titolare.
 - **Release:** v0.6.0 pubblicata come release normale con VST3, CLAP, LV2, standalone, manuale PDF e SHA256SUMS.
 - **Non fatto:** test d'ascolto, prova nelle DAW, pluginval, misure di CPU.
+
+## 2026-12-26 — Due studi su carta: la coda oltre il rumore, e dove servono le reti
+
+- **Richiesta del titolare:** studiare dove l'intelligenza artificiale alza davvero la qualità, e come superare in modo netto le due misure della coda in cui la v0.6 è pari al rumore. Solo
+  documentazione: nessun codice, nessun training. Sul computer girava un training di un altro progetto, quindi **nessuna prova è stata eseguita**: solo misure già salvate, conti a mano e
+  ricerche.
+- **Coda** ([EVEN_TAIL_STUDY.md](EVEN_TAIL_STUDY.md)). *Livello nel tempo* e *ripetizione* dipendono dal colore della coda e dal caso: due formule ritrovano i valori misurati partendo dal solo decadimento
+  per ottava. Il rumore è già quasi il meglio possibile, tranne in un'area piccola che si può spendere dove l'orecchio sente. Un riverbero lineare e fermo non può avere insieme coda densa e note tenute uguali.
+  Proposte, in ordine: misure nuove, coda calcolata per la convoluzione, prese bianche nella rete, legge d'energia per note e livello.
+- **Una causa probabile, da confermare:** le prese lette nelle memorie dei passa-tutto portano un pettine (`g·q/(2·giro)`), dell'ordine giusto per la ripetizione sopra il fondo misurata nella v0.6 con code piatte.
+- **Reti** ([NEURAL_STUDY.md](NEURAL_STUDY.md)). Hanno senso in due posti: scegliere che cosa entra nel riverbero, e capire quali istanti di una registrazione rivelano la stanza. Per la voce sola le reti esistono già in
+  ZYGOTE REPAIR. L'assistente migliora con la legge d'energia e con poche scelte A/B, senza reti.
+- **Corretto prima di scriverlo:** la prima stesura faceva dipendere il regolatore dalla lettura anticipata delle memorie; rifacendo il conto con la sola parte nota della coda il vantaggio si riduce, e ora è un miglioramento, non
+  la base. Le prove d'ascolto pubblicate hanno poi cambiato l'ordine delle proposte: la grana veloce ha qualche prova, l'ondeggiamento lento nessuna.
+- **Revisione indipendente** dei due testi: 37 osservazioni, quasi tutte giuste. Le più serie: una prova d'ascolto letta male (rumori spezzati su 36 altoparlanti presi per rumori interi), una proposizione vera solo per una media pesata, soglie
+  delle prove in contrasto con le nostre stesse formule. Tutto corretto prima di pubblicare.
+- **Note sui prodotti altrui**: fuori dal repository (`docs/private`); pubblicarle è una scelta del titolare.
+- **Aspettano una decisione:** le prove senza training elencate nei due studi, a computer libero.

@@ -41,6 +41,18 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 - **Successive** — test d'ascolto con protocollo, prova con pluginval e nelle DAW, installer, firma dei binari, macOS (AU),
   riverbero indipendente per diffusore nel surround.
 
+**Candidati per la prossima versione**, da due studi su carta del 26/12/2026. Niente è deciso né scritto in codice; prima vengono le prove senza training elencate in ciascuno, a computer libero e con il sì del titolare.
+
+| Candidato | Studio | Serve una rete? |
+|---|---|---|
+| Misure della coda che non dipendono da colore e caso | [EVEN_TAIL_STUDY.md](EVEN_TAIL_STUDY.md) §9 | no |
+| Coda calcolata: una risposta all'impulso più regolare del rumore, per il nodo di convoluzione | §6 | no |
+| Prese bianche nell'anello | §5 | no |
+| Ogni nota tenuta riceve lo stesso riverbero | §8 | no |
+| Voce senza la sua stanza e senza rumore sulla mandata | [NEURAL_STUDY.md](NEURAL_STUDY.md) §5.2 | sì, già addestrata in ZYGOTE REPAIR |
+| Prendere lo spazio da una registrazione | §4 | prima la formula, poi forse una rete minuscola |
+| Assistente che calcola, con poche scelte A/B | §6 | no |
+
 Ogni rilascio è una release GitHub normale (non pre-release) con changelog in inglese e VST3.
 
 ## Indicazioni della ricerca ancora aperte

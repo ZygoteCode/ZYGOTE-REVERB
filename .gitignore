@@ -26,3 +26,6 @@ __pycache__/
 .vs/
 .vscode/
 *.user
+
+# Private notes (publishing them is the owner's decision)
+/docs/private/
