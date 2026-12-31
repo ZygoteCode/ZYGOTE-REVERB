@@ -280,6 +280,8 @@ Dalla v0.7: `engine` ha una quinta scelta (*Classic 0.6*, con cui si caricano le
 | `vinBits` | Converter Bits | int | 6 .. 16 | 12 | bit | Shape |
 | `vinAlias` | Aliasing | float | 0 .. 100 | 25 | % | Shape |
 | `dlyPitch` | Repeat Pitch | int | -24 .. 24 | 0 | st | Delay |
+| `choMode` | Chorus Mode | choice | Ensemble / Classic | Ensemble |  | Chorus |
+| `choPhase` | Chorus Stereo Phase | float | 0 .. 180 | 90 | deg | Chorus |
 | `snd_er_late` | Send Early Reflections > Late Tail | float | 0 .. 100 | 15 | % | Routing |
 | `snd_er_dly` | Send Early Reflections > Delay | float | 0 .. 100 | 0 | % | Routing |
 | `snd_er_pp` | Send Early Reflections > Ping Pong | float | 0 .. 100 | 0 | % | Routing |
@@ -685,11 +687,11 @@ Dalla v0.7: `engine` ha una quinta scelta (*Classic 0.6*, con cui si caricano le
 | `geqOutS30` | Output GEQ 16 kHz | float | -100 .. 100 | 0 | % | GEQ |
 | `geqOutS31` | Output GEQ 20 kHz | float | -100 .. 100 | 0 | % | GEQ |
 
-639 parameters (235 fixed, 72 routing sends, 264 parametric EQ, 68 graphic EQ).
+641 parameters (237 fixed, 72 routing sends, 264 parametric EQ, 68 graphic EQ).
 
 ## Modulation targets
 
-396 targets, numbered from 0:
+397 targets, numbered from 0:
 
 0 `eqInB1Freq`, 1 `eqInB1Gain`, 2 `eqInB1Q`, 3 `eqInB2Freq`, 4 `eqInB2Gain`, 5 `eqInB2Q`, 6 `eqInB3Freq`, 7 `eqInB3Gain`,
 8 `eqInB3Q`, 9 `eqInB4Freq`, 10 `eqInB4Gain`, 11 `eqInB4Q`, 12 `eqInB5Freq`, 13 `eqInB5Gain`, 14 `eqInB5Q`, 15 `eqInB6Freq`,
@@ -740,4 +742,4 @@ Dalla v0.7: `engine` ha una quinta scelta (*Classic 0.6*, con cui si caricano le
 368 `adQ`, 369 `adSensitivity`, 370 `adAttack`, 371 `adRelease`, 372 `slope2Time`, 373 `slope2Level`, 374 `slope3Time`, 375 `slope3Level`,
 376 `shimAmount`, 377 `shimPitch`, 378 `shimTone`, 379 `erMicAngle`, 380 `erScatter`, 381 `motion`, 382 `decB1Rate`, 383 `decB2Rate`,
 384 `abMorph`, 385 `gateThreshold`, 386 `gateHold`, 387 `gateRelease`, 388 `bassMonoFreq`, 389 `centerWet`, 390 `surroundWet`, 391 `heightWet`,
-392 `vinRate`, 393 `vinBits`, 394 `vinAlias`, 395 `dlyPitch`.
+392 `vinRate`, 393 `vinBits`, 394 `vinAlias`, 395 `dlyPitch`, 396 `choPhase`.

@@ -206,6 +206,7 @@ void SpacePanel::describe()
             rows[6].button.setButtonText (s.isFlanger() ? "FLANGER" : "CHORUS");
             say (6, juce::String (s.rateHz, 2) + " Hz, " + juce::String (s.centreMs, 1) + " +- " + juce::String (s.depthMs, 1) + " ms"
                         + (std::abs (s.feedback) >= 0.03 ? ", feedback " + juce::String (juce::roundToInt (100.0 * s.feedback)) + " %" : juce::String())
+                        + ", " + (s.isFlanger() ? "mix " + juce::String (juce::roundToInt (100.0 * s.mix)) + " %" : decibels (20.0 * std::log10 (std::max (std::abs (s.mix), 1.0e-4))))
                         + ", sides " + juce::String (juce::roundToInt (360.0 * std::abs (s.stereoPhase))) + " deg apart");
         }
         else
@@ -382,12 +383,15 @@ void SpacePanel::paint (juce::Graphics& g)
         auto bottom = r.removeFromBottom (44);
         if (taken->findings.reverberant)
             drawCurves (g, r.withTrimmedBottom (4).toFloat());
-        g.setColour (colours::textPrimary);
+        const bool rough = taken->plan.match < 0.6; // (several spaces at once, or a sound that never lets the room speak)
+        g.setColour (rough ? colours::early : colours::textPrimary);
         g.setFont (displayFont (24.0f));
         g.drawText (juce::String (juce::roundToInt (100.0 * taken->plan.match)) + " %", bottom.removeFromLeft (70), juce::Justification::centredLeft);
         g.setFont (font (11.0f));
         g.setColour (colours::textSecondary);
-        g.drawFittedText (taker.applied.empty() ? "alike when both\nare listened to" : "alike, applied:\nturn what you like", bottom.withTrimmedRight (108), juce::Justification::centredLeft, 2, 1.0f);
+        g.drawFittedText (! taker.applied.empty() ? "alike, applied:\nturn what you like"
+                          : rough                ? "alike, roughly: several\nspaces, or no pauses"
+                                                 : "alike when both\nare listened to", bottom.withTrimmedRight (108), juce::Justification::centredLeft, 2, 1.0f);
     }
 }
 

@@ -38,7 +38,7 @@ Su 192 registrazioni asciutte di tipo noto:
 
 | | regole della 0.5 | della 0.7 |
 |---|---|---|
-| parlato riconosciuto come voce | 48 su 48 | 47 su 48 |
+| parlato riconosciuto come voce | 48 su 48 | 48 su 48 |
 | canto riconosciuto come voce | 3 su 48 | 40 su 48 |
 | note singole di strumenti prese per una voce | 37 su 48 | 1 su 48 |
 

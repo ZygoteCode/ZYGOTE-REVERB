@@ -127,6 +127,8 @@ On its own panel an effect's name is left out of the labels: *Delay Feedback* is
 | **Randomness** | 0 % to 100 % | 25 % | Seeded random modulation mixed into the LFO: less periodic, reproducible movement. |
 | **Chorus Width** | 0 % to 100 % | 100 % | How far the voices are spread between left and right. |
 | **Chorus Feedback** | -70 % to 70 % | 0 % | Feeds the voices back into the chorus; negative values invert it. |
+| **Chorus Mode** | Ensemble, Classic | Ensemble | Ensemble: voices spread across the field, each at a speed of its own. Classic: the chorus of the old boxes, one LFO for all; left and right have the same voices (up to four each), the right side ahead by the Stereo Phase. |
+| **Chorus Stereo Phase** | 0 ° to 180 ° | 90 ° | Classic mode: how far the right side is ahead of the left one. 90 degrees is the usual stereo chorus, 180 the widest. |
 
 ## FLANGER
 
