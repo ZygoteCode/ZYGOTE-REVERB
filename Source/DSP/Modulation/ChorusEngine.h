@@ -24,6 +24,10 @@ struct ChorusSettings
     // Modulation EQ (v0.3): depth below the crossover, as a fraction of the depth above it.
     double lowDepth = 1.0;       // 0 .. 1
     double crossoverHz = 300.0;
+    // v0.7: the chorus of the classic boxes. All voices keep step with one LFO; left and right have the same voices, the
+    // right ones `stereoPhase` (cycles) ahead. `voices` counts those of one side (at most 4).
+    bool classic = false;
+    double stereoPhase = 0.25;
 
     [[nodiscard]] bool operator== (const ChorusSettings&) const = default;
 };
@@ -43,12 +47,14 @@ struct ChorusSettings
     panned sum reaches sum_v cos(.) / sqrt(8) ~ 2 at low frequencies, i.e. a loop gain of 1.4 at
     fb = 0.7 — found by the gain-bound analysis of the routing graph, docs/ROUTING.md.)
     Wet output only.
+    Classic mode (v0.7): y_c = 1/sqrt(V) sum_v x_c(t - D - S pos_v - depth m(t; v / V + c phase)), c = 0 (left), 1 (right), one
+    rate for all: a fixed picture that repeats, as in bucket-brigade choruses. Width mixes the two sides.
     Changes while running never make a read jump (v0.6): delays, depths and gains move through
     SoftSmoothers, and a new shape, rate or phase of the LFOs takes over as ControlRateLfo describes. */
 class ChorusEngine
 {
 public:
-    static constexpr int kMaxVoices = 8;
+    static constexpr int kMaxVoices = 8, kMaxPerSide = 4;
 
     void prepare (double sampleRate);
     void reset() noexcept;
@@ -65,16 +71,24 @@ private:
     };
 
     void settle() noexcept;
+    void takePlaces() noexcept;
 
     double fs = 48000.0;
     ChorusSettings settings, requested;
     bool configured = false, running = false;
-    int voicesRunning = 0, moving = 0; // samples until every fade has ended
+    enum Bank { Ensemble, Classic, kBanks };
+    [[nodiscard]] int voicesIn (int bank) const noexcept;
+    [[nodiscard]] double phaseOf (int bank, int v) const noexcept;
+    std::array<int, kBanks> atWork {};  // voices at work in each bank, those that fade out included
+    int moving = 0;                        // samples until every fade has ended
+    bool phasesWaiting = false;            // the classic voices get their new places when their LFOs are free
     DelayLine<double> lineL, lineR;       // band above the modulation crossover (all of it at low depth 100 %)
     DelayLine<double> lowL, lowR;         // band below the crossover
+    DelayLine<double> fullL, fullR;       // Classic: all of it, without the turn of phase the two bands add up to
+    SoftSmoother pure;                    // Classic: 1 while the modulation EQ has nothing to do
     SvfState splitLoL[2], splitLoR[2], splitHiL[2], splitHiR[2]; // Linkwitz-Riley 4th order (two stages each)
     GlidingSplit crossover;
-    std::array<Voice, kMaxVoices> voices;
+    std::array<Voice, kBanks * kMaxVoices> voices; // one bank per mode: a change of mode fades from one to the other
     SoftSmoother depthSmoothed, feedbackSmoothed, lowDepth, randomness;
     double fbSignal = 0.0;
 };

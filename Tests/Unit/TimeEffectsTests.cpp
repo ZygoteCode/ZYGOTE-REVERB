@@ -3,6 +3,7 @@
 #include "DSP/Core/Random.h"
 #include "DSP/Delay/DelayEngine.h"
 #include "DSP/Delay/PingPongEngine.h"
+#include "DSP/Filters/Biquad.h"
 #include "DSP/Modulation/ChorusEngine.h"
 #include "DSP/Modulation/FlangerEngine.h"
 #include "Support/AllocationCounter.h"
@@ -612,6 +613,85 @@ TEST_CASE ("Flanger with strong feedback stays bounded", "[flanger][stability]")
         peak = std::max (peak, std::abs (l));
     }
     REQUIRE (peak < 25.0); // 0.5 * (1 + 1 / (1 - 0.95)) = 10.5 for an exact comb; margin for interpolation
+}
+
+TEST_CASE ("Classic chorus: one LFO, the right side ahead by the stereo phase", "[chorus]")
+{
+    // A slow ramp goes in: what comes out is the input minus the delay times its slope, so every delay can be read.
+    ChorusSettings s;
+    s.classic = true;
+    s.voices = 1;
+    s.delayMs = 12.0;
+    s.depthMs = 3.0;
+    s.rateHz = 0.8;
+    s.randomness = 0.0;
+    s.stereoPhase = 0.25;
+    ChorusEngine c;
+    c.prepare (kFs);
+    c.setSettings (s);
+    c.reset();
+    const double slope = 1.0e-4;
+    double least = 1.0e9, most = -1.0e9;
+    auto delayAt = [&] (double t, double phase) { return 1.0e-3 * kFs * (s.delayMs + s.depthMs * std::sin (kTwoPi * (s.rateHz * t + phase))); };
+    int n = 0;
+    double l = 0.0, r = 0.0;
+    auto run = [&] (double seconds, double phase, bool check) {
+        for (const int end = n + (int) (seconds * kFs); n < end; ++n)
+        {
+            c.process (slope * n, slope * n, l, r);
+            if (! check || n < 2000)
+                continue;
+            const double t = n / kFs;
+            for (const double off : { n - l / slope - delayAt (t, 0.0), n - r / slope - delayAt (t, phase) })
+            {
+                least = std::min (least, off);
+                most = std::max (most, off);
+            }
+        }
+    };
+    run (3.0, 0.25, true);
+    CHECK (most - least < 0.7); // samples (the LFO is drawn in steps of 32)
+    CHECK_THAT (0.5 * (most + least), WithinAbs (0.0, 1.5)); // (no crossover on the way: with it, 72 samples more)
+    // A new phase, while it runs: the left side goes on, the right one takes its new place.
+    s.stereoPhase = 0.5;
+    c.setSettings (s);
+    run (0.2, 0.5, false);
+    least = 1.0e9;
+    most = -1.0e9;
+    run (2.0, 0.5, true);
+    CHECK (most - least < 0.7);
+}
+
+TEST_CASE ("Chorus: from Ensemble to Classic and back without a click", "[chorus][smoothing]")
+{
+    ChorusSettings a, b;
+    b.classic = true;
+    b.voices = 2;
+    ChorusEngine c;
+    c.prepare (kFs);
+    c.setSettings (a);
+    c.reset();
+    Biquad high[4]; // what is above 6 kHz of a tone at 500 Hz is a click
+    const double q[4] = { 0.5098, 0.6013, 0.9000, 2.5629 };
+    for (int i = 0; i < 4; ++i)
+        high[i].setCoefficients (designBiquad (FilterType::HighPass, 6000.0, q[i], 0.0, kFs));
+    double loudest = 0.0, peak = 0.0;
+    for (int n = 0; n < (int) (6.0 * kFs); ++n)
+    {
+        if (n % 24000 == 23999)
+            c.setSettings ((n / 24000) % 2 == 0 ? b : a);
+        const double x = 0.5 * std::sin (kTwoPi * 500.0 * n / kFs) * std::min (1.0, n / 9600.0);
+        double l = 0.0, r = 0.0;
+        c.process (x, x, l, r);
+        double h = l;
+        for (auto& f : high)
+            h = f.process (h);
+        peak = std::max (peak, std::abs (l));
+        if (n > 9600)
+            loudest = std::max (loudest, std::abs (h));
+    }
+    INFO (amplitudeToDb (loudest / peak) << " dB");
+    CHECK (loudest < dbToAmplitude (-80.0) * peak);
 }
 
 TEST_CASE ("Chorus with eight voices and maximum feedback stays bounded", "[chorus][stability]")

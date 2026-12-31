@@ -59,6 +59,7 @@ namespace
             case mod6Src:     return { "Off", "LFO 1", "LFO 2", "Envelope" };
             case midiMorphCc: return { "Off", "CC1 Mod Wheel", "CC2 Breath", "CC4 Foot", "CC11 Expression", "CC64 Sustain" };
             case ppInput:     return { "Left First", "Right First", "Stereo" };
+            case choMode:     return { "Ensemble", "Classic" };
             case choShape:
             case flaShape:    return lfoShapes();
             case flaMode:     return { "Classic", "Through-Zero" };

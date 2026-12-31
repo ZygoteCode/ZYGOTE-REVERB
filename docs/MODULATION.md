@@ -119,6 +119,16 @@ prima versione riportava la somma panoramicata: con 8 voci a bassa frequenza val
 anello di 1,4 a fb = 0,7 — trovato con l'analisi dei bound e corretto prima del rilascio; test di
 regressione dedicato.)
 
+### 5.1 Il chorus delle scatole classiche (*Classic*, v0.7)
+
+*Chorus Mode* sceglie fra **Ensemble** (quello di sopra, com'era, al bit) e **Classic**:
+
+    y_c = 1/√V Σ_v x_c (t − D − S pos_v − depth · m (rate t + v/V + c · fase)) ,     c = 0 sinistra, 1 destra .
+
+Un solo LFO per tutte le voci, una velocità sola, le stesse voci sui due lati e la destra avanti di *Chorus Phase* (0–180°, di serie 90°): un'immagine che si ripete sempre uguale, come nei chorus a
+bucket brigade. Al più quattro voci per lato. Con *Low Depth* al 100 % legge linee a banda intera, senza la rotazione di fase del crossover: è la forma esatta che [Prendi lo spazio](SPACE.md)
+sa riconoscere su una registrazione. I due modi hanno voci separate: cambiando modo l'uno sfuma nell'altro.
+
 ## 6. Flanger
 
 Filtro a pettine con ritardo modulato (0,1–10 ms):

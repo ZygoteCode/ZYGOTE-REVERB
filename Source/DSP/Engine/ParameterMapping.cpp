@@ -210,6 +210,8 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     ch.randomness = pct (v, choRandom);
     ch.stereoSpread = pct (v, choStereo);
     ch.feedback = pct (v, choFeedback);
+    ch.classic = choice (v, choMode) == 1;
+    ch.stereoPhase = v[choPhase] / 360.0;
     ch.lowDepth = pct (v, modLowDepth);
     ch.crossoverHz = v[modXover];
 

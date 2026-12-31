@@ -299,7 +299,10 @@ struct Spec
     X (vinRate,        "vinRate",        "Converter Clock",  Float, 4000.0f, 40000.0f, 24000.0f, 16000.0f, "Hz", "Shape") \
     X (vinBits,        "vinBits",        "Converter Bits",   Int,      6.0f,  16.0f,   12.0f,   0.0f, "bit", "Shape") \
     X (vinAlias,       "vinAlias",       "Aliasing",         Float,    0.0f, 100.0f,   25.0f,   0.0f, "%",   "Shape") \
-    X (dlyPitch,       "dlyPitch",       "Repeat Pitch",     Int,    -24.0f,  24.0f,    0.0f,   0.0f, "st",  "Delay")
+    X (dlyPitch,       "dlyPitch",       "Repeat Pitch",     Int,    -24.0f,  24.0f,    0.0f,   0.0f, "st",  "Delay") \
+    /* v0.7: the chorus of the classic boxes (one LFO, the right side ahead by a fixed angle) */ \
+    X (choMode,        "choMode",        "Chorus Mode",      Choice,   0.0f,   1.0f,    0.0f,   0.0f, "",    "Chorus") \
+    X (choPhase,       "choPhase",       "Chorus Stereo Phase", Float, 0.0f, 180.0f,   90.0f,   0.0f, "deg", "Chorus")
 // clang-format on
 
 enum Index : int
