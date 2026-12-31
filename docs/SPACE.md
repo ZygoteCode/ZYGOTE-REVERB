@@ -17,7 +17,8 @@ togliere una dall'altra:
 
 e l'utente sceglie che cosa prendere: spazio, coda, tono, larghezza, livello, delay, modulazione.
 
-Tutto lavora a 48 kHz, su un filo in sottofondo, sui 30 secondi del file in cui i suoni muoiono di più: lo spazio si sente lì.
+Tutto lavora a 48 kHz, su un filo in sottofondo, sui 30 secondi del file in cui i suoni muoiono di più: lo spazio si sente lì. Un solo suono a due livelli — un file mono, anche
+spostato di lato, con un canale muto o rovesciato — conta come mono: non ha lati da ascoltare.
 
 ## 2. La spiegazione giusta lascia il suono più semplice
 
@@ -77,6 +78,9 @@ decimo peggiore da 2,6 a 0,9.
 *Un resto c'è sempre.* Un'eco tolta col livello sbagliato di 1 dB lascia una fila di colpi a −30 dB, che muoiono piano quanto l'eco stessa: 9,8 s invece di 2,5 nel caso peggiore. Anche il loro andamento si conosce: due
 termini in più nella (5), uno per l'errore di livello (un colpo) e uno per quello di feedback (la fila), con un tetto.
 
+*L'inverso non deve scappare.* Ciò che toglie una ripetizione ne rimette in circolo `m − G`; sotto il taglio dei bassi dell'anello `G` è zero, e con ripetizioni forti quanto il suono il giro non finirebbe mai. Perciò
+nell'inverso il guadagno del giro si ferma a 0,95 (0,9 per chorus e flanger): di un'eco così forte un poco resta. Nelle manopole va il livello misurato.
+
 Decidono tre testimoni: la distanza della (5) con l'uno e con l'altro collegamento; la coda, perché quello sbagliato la allunga sempre; e, a tempi uguali sui due lati, il confronto fra (3) e (3b). Se le ripetizioni passavano
 per la stanza, il plug-in collega *DELAY → EARLY* e *DELAY → TAIL*.
 
@@ -130,6 +134,9 @@ provano 18 tempi per ottava (da 0,1 a 16 s) e si sceglie la strada che spiega me
 sente, e mai più di un tetto. Sotto i −68 dB dal momento più forte un resto non dice più nulla: è come rumore. E dove i dati tacciono — una stanza corta di cui si sentono solo le prime riflessioni — una stanza da un
 secondo è più probabile di una da 0,1 o da 16: una probabilità a priori larga (un fattore 3,3 in più o in meno) che pesa solo lì.
 
+**Un taglio non è una stanza.** Dove un file è digitalmente muto qualcuno ha tagliato: quegli istanti non dicono nulla e non contano, né per la legge né per la stima del rumore. (Pesavano: 0,2 s di zeri all'inizio bastavano a
+confondere il collegamento fra eco e stanza.) L'orecchio, che un silenzio così non l'ha mai incontrato, al suo posto sente il momento più quieto della registrazione.
+
 ### 5.2 L'orecchio: una rete che dice una cosa sola
 
 Una rete minuscola (circa un milione di pesi, 2 MB, nel plug-in; una frazione di secondo per 10 s di suono) dice **quanta parte di ogni istante e banda è suono diretto**. Non vede mai un tempo di
@@ -173,7 +180,14 @@ riflessioni sono la legge della coda portata indietro fino al suono diretto, pi�
 - **Modello**: un clic passa per i sei modelli a cinque grandezze, prime riflessioni e coda separate. Vincono modello, grandezza, pre-delay ed equilibrio la cui energia arriva come (7) (distanza di Hellinger).
 - **Tono**: la differenza fra i livelli per ottava, sulle EQ di Early e Late.
 - **Larghezza**: *Width*. Con un effetto accanto la porta il riverbero da solo, una banda delle sue EQ sul lato (*Side*): *Width* agisce su tutto il wet e stringerebbe anche l'eco.
-- **Effetti**: nei termini esatti dei nostri motori. Un flanger porta con sé il suono diretto: *Dry* si spegne.
+- **Effetti**: nei termini esatti dei nostri motori. Un flanger porta con sé il suono diretto: *Dry* si spegne. Il *Manual* del flanger arriva a 10 ms: più in là suona il chorus.
+
+**Che cosa si prende.** Una parte scelta **diventa com'è sulla registrazione, anche quando non c'è**: nessun riverbero, nessuna eco, nessun chorus vogliono dire spenti, e con *SPACE* si spengono anche convoluzione e
+diffusore, che sarebbero una seconda stanza sopra la copia. Una parte non scelta resta all'utente **e suona come prima**: se *Wet* si sposta, l'uscita di ciò che resta si sposta al contrario, e *Wet* sale quanto serve.
+Fra le parti prese passa solo ciò che passa sulla registrazione, e uno slot della matrice di modulazione che muoverebbe una manopola della copia si azzera.
+
+**Il suono diretto non deve sparire.** Con *Dry* tutto giù ci sono due casi. O un flanger porta il suono diretto (`soundThroughFlanger`), e se quel flanger si spegne *Dry* torna su; o il plug-in è su una mandata, e allora
+*Dry* resta giù. Se dopo *APPLY* si gira *Wet* a mano, un interruttore che lo sposta ne conserva la distanza.
 
 **Il plug-in si riascolta.** Il suono diretto estratto dalla registrazione passa per il nostro motore con le regolazioni proposte, e le stesse orecchie misurano il risultato. Ciò che sentono di
 diverso si corregge; tre giri. **Quello che le orecchie sbagliano lo sbagliano due volte**, e nella differenza sparisce. Per esempio una coda corta lascia tracce che allungano il decadimento misurato: lo allungano anche

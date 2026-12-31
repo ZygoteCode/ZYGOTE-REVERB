@@ -94,6 +94,7 @@ class SoftSwitch
 public:
     void setTime (double seconds, double sampleRate) noexcept { step = 1.0 / std::max (1.0, seconds * sampleRate); }
     void setTarget (double t) noexcept { wanted = t; }
+    [[nodiscard]] double getTarget() const noexcept { return wanted; }
     void snap (double v) noexcept { wanted = goal = progress = level = v; }
 
     double next() noexcept

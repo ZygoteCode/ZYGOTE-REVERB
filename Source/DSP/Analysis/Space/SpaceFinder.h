@@ -48,7 +48,8 @@ struct Plan
     std::array<double, Room::kOctaves> playedT60 {}, playedDb {}; // what the same ears hear on the plug-in
 };
 
-/** What is to be taken over. */
+/** What is to be taken over. A part that is chosen becomes what it is on the recording, also when there is nothing of the kind on it: no reverb,
+    no echo, no chorus. One that is not chosen stays as its user has it. */
 struct Choice
 {
     bool space = true, tail = true, tone = true, width = true, level = true, echo = true, sweep = true;
@@ -75,8 +76,9 @@ public:
         What the ears get wrong they get wrong twice, so it cancels. The findings gain from it too: ask for them again afterwards. */
     Plan plan (Cancel cancel = nullptr, const Progress& progress = {});
 
-    /** (index in params::specs(), value) for what is chosen. */
-    [[nodiscard]] static std::vector<std::pair<int, float>> values (const Findings& f, const Plan& p, const Choice& c);
+    /** (index in params::specs(), value) for what is chosen. `own`: all values as the user has them, so that what is not chosen can go on
+        sounding as before when Wet and Dry change; without them the rest is taken to be at its defaults and silent. */
+    [[nodiscard]] static std::vector<std::pair<int, float>> values (const Findings& f, const Plan& p, const Choice& c, const std::vector<float>* own = nullptr);
 
     [[nodiscard]] const Findings& findings() const noexcept { return found; }
     /** The recording without its space, as far as it could be freed of it. */

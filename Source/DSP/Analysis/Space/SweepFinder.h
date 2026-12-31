@@ -2,6 +2,8 @@
 
 #include "DSP/Analysis/Space/SpaceSignal.h"
 
+#include <cmath>
+
 namespace zygote::reverb::space
 {
 /** A short delay that moves with one LFO, found on a recording: a flanger or a classic chorus, y = x + mix v,
@@ -19,8 +21,9 @@ struct Sweep
     double clearness = 0.0;      // how far its track stands out of the map, in units of the noise
 
     [[nodiscard]] bool found() const noexcept { return present; }
-    /** Delays below 10 ms with a feedback or notches wide enough to be heard as such: a flanger; else a chorus. */
-    [[nodiscard]] bool isFlanger() const noexcept { return centreMs < 6.0; }
+    /** Whether our plug-in makes it with its flanger, which takes the direct sound along, or with its chorus: short delays, and up to where the
+        flanger reaches what only it can do, a copy upside down or a strong feedback. */
+    [[nodiscard]] bool isFlanger() const noexcept { return centreMs < 6.0 || (centreMs <= 10.0 && (mix < 0.0 || std::abs (feedback) > 0.69)); }
 };
 
 /** Finds a chorus or a flanger (docs/SPACE.md section 4).

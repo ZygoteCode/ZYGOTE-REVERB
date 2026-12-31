@@ -19,7 +19,8 @@ namespace
     constexpr double kGovernorCeiling = 0.17;     // mean square of the output the Infinite mode grows to
     constexpr double kLeastGovernor = 0.85;
     constexpr double kFirstGrains = 0.01;         // share of the samples that sound at the very start with full grain
-    constexpr int kSpareTicks = 2;                // of a hop at its end: the movement reads ahead
+    constexpr double kLiftEndS = 0.040;           // it fades out over this time
+    constexpr double kDesignWork = 175.0;         // of one bin, in complex multiplications: a decay time, three exponentials
     constexpr int kPiece = weave::Motion::kStep;
     constexpr double kPeakBetweenBins = 1.12, kHeadPartitions = 2.4; // gain bound
 
@@ -156,7 +157,7 @@ void WeaveNetwork::Head::near (const Complex* x, Complex* y, int first, int n, s
         y[i] += ready[(std::size_t) (first + i)];
 }
 
-void WeaveNetwork::Head::tick (const Complex* input, int mask, std::int64_t now, Complex* ring, int ringMask, const std::array<double, 2>& lift) noexcept
+void WeaveNetwork::Head::tick (const Complex* input, int mask, std::int64_t now, Complex* ring, int ringMask, const UnitLift& lift) noexcept
 {
     if (fadeEnd > 0 && now >= fadeEnd)
     {
@@ -199,7 +200,8 @@ void WeaveNetwork::Head::tick (const Complex* input, int mask, std::int64_t now,
     {
         listen (secondFft, secondMemory, secondAt, secondValid, secondCount, unit);
         render (secondFft, secondMemory, secondAt, secondValid, secondCount, true, now + unit, unit, [&] (int i, Complex v) {
-            const double g = lift[0] + (lift[1] - lift[0]) * (i + 0.5) / unit;
+            const auto k = (std::size_t) (i / kLiftStep);
+            const double g = lift[k] + (lift[k + 1] - lift[k]) * (i % kLiftStep + 0.5) / kLiftStep;
             ring[(std::size_t) ((now + unit + i) & ringMask)] += v * (float) g;
         });
     }
@@ -232,6 +234,7 @@ void WeaveNetwork::configure (double sampleRate, bool withSignal)
     fs = sampleRate;
     tables = weave::Tables::forRate (sampleRate);
     layout = tables->layout;
+    boundDirty = true;
     kernels = &vectorKernels();
     const auto size = (std::size_t) layout.size;
     inputMask = ringMask = 2 * layout.size - 1;
@@ -283,12 +286,13 @@ void WeaveNetwork::reset (bool clearMemory) noexcept
     lastSound = -(1 << 30);
     nearLine.fill ({});
     held = false;
-    liftFrom = -1;
+    lifts.fill ({});
+    liftNow.fill (1.0);
+    liftAhead.fill (1.0);
     governor = 1.0;
     outputPower = 0.0;
     weightsDirty = shapeDirty = true;
     running = false;
-    mute.snap (freezeOn && (freezeMode == FreezeMode::Freeze || freezeMode == FreezeMode::KillInput) ? 1.0 : 0.0);
     level.snapToTarget();
     picture.snapToTarget();
     turnPicture();
@@ -333,7 +337,7 @@ void WeaveNetwork::setDecay (const DecaySpec& spec) noexcept
     if (spec == decay)
         return;
     decay = spec;
-    weightsDirty = shapeDirty = true;
+    weightsDirty = shapeDirty = boundDirty = true;
 }
 
 void WeaveNetwork::setModulation (double depthSamples, double rateHz) noexcept { movement.setDelays (depthSamples, rateHz, ! running); }
@@ -362,7 +366,7 @@ void WeaveNetwork::updateShape() noexcept
     Head::Shape s;
     s.grain = clamp01 (structure.weaveGrain);
     // Held: what has entered before the hold still decays in here until it has moved on (its output is lifted meanwhile).
-    const bool level0 = held && now >= liftFrom + layout.head;
+    const bool level0 = held && now >= heldFrom;
     if (! level0)
         for (int b = 0; b < weave::Tables::kHeadBands; ++b)
             s.loss[(std::size_t) b] = 3.0 * kLn10 / (fs * timeAt (tables->headCentre[(std::size_t) b]));
@@ -389,11 +393,7 @@ void WeaveNetwork::process (const double* inL, const double* inR, double* outL, 
         return;
     }
     if (! running)
-    {
-        settle();
-        movement.reset (layoutSeed);
-        running = true;
-    }
+        start();
     while (n > 0)
     {
         const int m = std::min (n, kTick - tickPosition);
@@ -431,10 +431,10 @@ void WeaveNetwork::process (const double* inL, const double* inR, double* outL, 
         // The beginning of the tail, then its later parts from their rings.
         alignas (32) std::array<Complex, kTick> y {};
         head.near (fresh, y.data(), tickPosition, m, now);
-        const double lift0 = liftAt (at), lift1 = liftAt (at + m);
         for (int i = 0; i < m; ++i)
         {
-            const double g = lift0 + (lift1 - lift0) * (i + 0.5) / m;
+            const auto k = (std::size_t) ((tickPosition + i) / kNearLiftStep);
+            const double g = liftNow[k] + (liftNow[k + 1] - liftNow[k]) * ((tickPosition + i) % kNearLiftStep + 0.5) / kNearLiftStep;
             l[i] = g * y[(std::size_t) i].real();
             r[i] = g * y[(std::size_t) i].imag();
         }
@@ -462,16 +462,40 @@ void WeaveNetwork::process (const double* inL, const double* inR, double* outL, 
     }
 }
 
+void WeaveNetwork::start() noexcept
+{
+    // The first sound after a reset. A hold that is on already begins with it: nothing is stored that could be held, a frozen
+    // input stays shut (else the first tenth of a second would come in and never leave), an open one enters at its full level.
+    held = wantsHold();
+    heldFrom = 0;
+    mute.snap (freezeOn && (freezeMode == FreezeMode::Freeze || freezeMode == FreezeMode::KillInput) ? 1.0 : 0.0);
+    if (held)
+    {
+        shapeDirty = true;
+        recentLoss.fill (0.0);
+    }
+    settle();
+    movement.reset (layoutSeed);
+    running = true;
+}
+
 double WeaveNetwork::liftAt (std::int64_t at) const noexcept
 {
-    // While a hold begins, what the beginning of the tail still loses is given back; then this fades out.
-    if (liftFrom < 0 || at <= liftFrom)
-        return 1.0;
-    const auto t = at - liftFrom, most = (std::int64_t) layout.head, over = (std::int64_t) std::lround (0.040 * fs);
-    if (t >= most + over)
-        return 1.0;
-    const double full = std::exp (liftPerSample * liftCourse ((double) std::min (t, most)));
-    return t <= most ? full : full + softStep ((double) (t - most) / (double) over) * (1.0 - full);
+    // While a hold begins, what the beginning of the tail still loses is given back; when all of that has gone out, or the hold ends,
+    // this fades out.
+    double g = 1.0;
+    const auto most = (std::int64_t) layout.head, over = (std::int64_t) std::lround (kLiftEndS * fs);
+    for (const auto& l : lifts)
+    {
+        if (l.from < 0 || at <= l.from || l.perSample == 0.0)
+            continue;
+        const auto t = at - l.from;
+        const double full = std::exp (l.perSample * liftCourse ((double) std::min (t, most)));
+        const double left = (1.0 - softStep (std::clamp ((double) (t - most) / (double) over, 0.0, 1.0)))
+                            * (l.until < 0 ? 1.0 : 1.0 - softStep (std::clamp ((double) (at - l.until) / (double) over, 0.0, 1.0)));
+        g *= 1.0 + left * (full - 1.0);
+    }
+    return g;
 }
 
 double WeaveNetwork::liftCourse (double t) const noexcept
@@ -488,16 +512,21 @@ void WeaveNetwork::endTick() noexcept
     std::copy_n (nearLine.data() + kTick, kTick, nearLine.data());
     now += kTick;
     tickPosition = 0;
-    mute.setTarget ((held && freezeMode == FreezeMode::Freeze) || (freezeOn && freezeMode == FreezeMode::KillInput) ? 1.0 : 0.0);
-    if (shapeDirty || (held && now - liftFrom >= layout.head && now - liftFrom < layout.head + kTick))
+    // (A freeze shuts the input as long as it holds, and one that is shut already stays so until the hold begins.)
+    const bool shut = freezeMode == FreezeMode::Freeze ? held || (freezeOn && mute.getTarget() > 0.5) : freezeOn && freezeMode == FreezeMode::KillInput;
+    mute.setTarget (shut ? 1.0 : 0.0);
+    if (shapeDirty || (held && now >= heldFrom && now < heldFrom + kTick))
         updateShape();
-    head.tick (input.data(), inputMask, now, lateRing.data(), ringMask, { liftAt (now + layout.unit), liftAt (now + 2 * layout.unit) });
+    if (now % layout.unit == 0)
+        fillLift (liftAhead, now + layout.unit, kLiftStep, layout.unit / kLiftStep + 1);
+    head.tick (input.data(), inputMask, now, lateRing.data(), ringMask, liftAhead);
 
     const int inHop = (int) (now % layout.hop);
     if (inHop == 0)
         startHop();
-    if (step != Step::Idle)
-        runHop ((layout.hop - inHop) / kTick - kSpareTicks);
+    if (step != Step::Idle) // (ready a little before the end of the hop: the movement reads ahead, the farther the higher the rate)
+        runHop ((layout.hop - inHop) / kTick - 1 - layout.unit / 256);
+    fillLift (liftNow, now, kNearLiftStep, (int) liftNow.size());
 
     // What has been read is cleared, a little later: a movement that starts looks back.
     const std::int64_t done = now - layout.unit / 2 - kTick;
@@ -549,19 +578,20 @@ void WeaveNetwork::enterHold() noexcept
     held = shapeDirty = weightsDirty = true;
     if (freezeMode == FreezeMode::Infinite || freezeMode == FreezeMode::NearInfinite)
     {
-        liftFrom = now - layout.head; // (new sound keeps coming in: no lift, the level beginning at once)
-        liftPerSample = 0.0;
+        heldFrom = now; // (new sound keeps coming in: no lift, the level beginning at once)
         return;
     }
     // Outputs that are already on their way were made with the decay of their time: give it back from here on, never
     // more than they have lost (nothing right after a hold, little when the decay was just made shorter).
-    liftFrom = now;
-    liftPerSample = std::min (lossToGiveBack(), *std::min_element (recentLoss.begin(), recentLoss.end()));
+    heldFrom = now + layout.head;
+    const double liftPerSample = std::min (lossToGiveBack(), *std::min_element (recentLoss.begin(), recentLoss.end()));
+    lift = (lift + 1) % (int) lifts.size();
+    lifts[(std::size_t) lift] = { now, -1, liftPerSample };
     // (They reach 85 ms and a little further; the new ones take over long before.)
     const int ahead = 2 * layout.size - 2 * layout.unit;
     for (int from = 0; from < ahead; from += kPiece)
     {
-        auto gain = [this] (double t) { return std::exp (std::min (9.0, liftPerSample * (t <= layout.head ? liftCourse (t) : liftCourse (layout.head) + t - layout.head))); };
+        auto gain = [this, liftPerSample] (double t) { return std::exp (std::min (9.0, liftPerSample * (t <= layout.head ? liftCourse (t) : liftCourse (layout.head) + t - layout.head))); };
         const double g0 = gain (from), g1 = gain (from + kPiece);
         for (int k = 0; k < kPiece; ++k)
         {
@@ -585,7 +615,8 @@ void WeaveNetwork::startHop() noexcept
     else if (! hold && held)
     {
         held = false;
-        liftFrom = -1;
+        if (auto& l = lifts[(std::size_t) lift]; l.from >= 0 && l.until < 0)
+            l.until = now + 2 * layout.unit; // (that far the partitions have been played with it)
         weightsDirty = shapeDirty = true;
     }
     if (held && phase != Phase::FirstHeld)
@@ -620,7 +651,7 @@ void WeaveNetwork::startHop() noexcept
     int living = 0;
     for (int p = 1; p < kPartitions; ++p)
         living += alive[(std::size_t) blockAt (p)] ? 1 : 0;
-    workLeft = (weightsDirty ? 5.0 * n + 0.7 * n * (living + 1) : 0.0) + fft + 0.5 * n + 1.5 * n * (living + 1) + fft
+    workLeft = (weightsDirty ? (phase == Phase::Held ? 0.3 : 0.5 * kDesignWork) * n + 0.7 * n * (living + 1) : 0.0) + fft + 0.5 * n + 1.5 * n * (living + 1) + fft
                + (alive[(std::size_t) blockAt (kPartitions)] ? fft + n : 0.0);
 }
 
@@ -632,7 +663,7 @@ void WeaveNetwork::designBins (int begin, int end) noexcept
     for (int k = begin; k < end; ++k)
     {
         // (A hold gives back what the blocks have lost: that is in the weights they had, whatever the decay is now.)
-        const double x = phase == Phase::FirstHeld ? -std::log ((double) loss[2 * (std::size_t) k]) : std::clamp (perHop / timeAt (k * fs / n), 1.0e-5, 40.0);
+        const double x = phase == Phase::FirstHeld ? -std::log ((double) loss[2 * (std::size_t) k]) : std::clamp (perHop / designed.time (k * fs / n, true), 1.0e-5, 40.0);
         double a, b, even = 1.0, slope = 0.0;
         if (phase == Phase::FirstHeld) // every block at the level it has just now, for good
         {
@@ -682,15 +713,20 @@ void WeaveNetwork::runHop (int ticksLeft) noexcept
                 else
                 {
                     if (stepAt == 0 && phase == Phase::Decay)
+                    {
+                        // One decay for all bins of this hop. What is set from now on is a matter for the next one.
                         slowest = 40.0;
-                    const int end = std::min (n / 2 + 1, stepAt + 128);
+                        designed = decay;
+                        weightsDirty = false;
+                    }
+                    const int end = std::min (n / 2 + 1, stepAt + 64);
                     designBins (stepAt, end);
-                    spend (10.0 * (end - stepAt));
+                    spend (kDesignWork * (end - stepAt));
                     stepAt = end;
                 }
                 if (stepAt < n / 2 + 1)
                     break;
-                weightsDirty = phase != Phase::Decay; // (a hold is over one day: the weights of the decay again)
+                weightsDirty = weightsDirty || phase != Phase::Decay; // (a hold is over one day: the weights of the decay again)
                 if (phase == Phase::Decay)
                     ++version;
                 step = Step::Forward;
@@ -836,6 +872,19 @@ double WeaveNetwork::maxLoopGain() const noexcept
 
 double WeaveNetwork::gainBound() const noexcept
 {
+    // (Asked for with every block of the host: worked out once per hop at most, that is how often the decay can change what is stored.)
+    const std::int64_t hop = running ? now / layout.hop : -1;
+    if (boundDirty && (! running || hop != boundHop))
+    {
+        bound = computeBound();
+        boundHop = hop;
+        boundDirty = false;
+    }
+    return bound * level.getTarget();
+}
+
+double WeaveNetwork::computeBound() const noexcept
+{
     // Per part of the spectrum: the partitions can at most add up in phase.
     constexpr int kBands = weave::Tables::kPeakBands;
     double worst = 0.0;
@@ -858,7 +907,7 @@ double WeaveNetwork::gainBound() const noexcept
         }
         worst = std::max (worst, (together + kHeadPartitions * largest) / (1.0 - std::min (g, 0.9999)));
     }
-    return kPeakBetweenBins * worst * level.getTarget();
+    return kPeakBetweenBins * worst;
 }
 
 bool WeaveNetwork::isSilent() const noexcept

@@ -42,16 +42,19 @@ public:
     }
 
     /** v0.5 assistant: appends to `out` every sample written since `from` (at most kSize; a reader
-        that falls behind loses the oldest) and moves `from` to the newest. Start with -1: nothing is appended. */
+        that falls behind loses the oldest) and moves `from` to the newest. Start with -1: nothing is appended.
+        Returns how many were lost. */
     template <typename Vector>
-    void appendSince (int signal, std::int64_t& from, Vector& out) const
+    std::int64_t appendSince (int signal, std::int64_t& from, Vector& out) const
     {
         const auto& ring = rings[(std::size_t) signal];
         const auto w = written[(std::size_t) signal].load (std::memory_order_acquire);
         if (from >= 0)
             for (auto i = std::max (from, w - kSize); i < w; ++i)
                 out.push_back (ring[(std::size_t) (i & kMask)].load (std::memory_order_relaxed));
+        const auto lost = from >= 0 ? std::max<std::int64_t> (0, w - kSize - from) : 0;
         from = w;
+        return lost;
     }
 
     /** Copies the newest `n` samples (oldest first). */

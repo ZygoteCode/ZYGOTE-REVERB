@@ -12,15 +12,17 @@ namespace
 {
     constexpr const char* kAxisIds[] = { "much", "longer", "near", "bright" };
     constexpr double kEnough = 0.93; // settled: another question would not change what is heard
+    constexpr int kAtOnce = 4;       // controls that move between two looks: no hand does that
 } // namespace
 
-AssistantSession::AssistantSession (juce::AudioProcessorValueTreeState& s, const SpectrumTap& t, EditHistory& h, std::function<double()> fs, std::function<double()> bpm)
-    : state (s), tap (t), history (h), sampleRate (std::move (fs)), tempo (std::move (bpm))
+AssistantSession::AssistantSession (juce::AudioProcessorValueTreeState& s, const SpectrumTap& t, EditHistory& h, Audition& trial, std::function<double()> fs, std::function<double()> bpm)
+    : state (s), tap (t), history (h), audition (trial), sampleRate (std::move (fs)), tempo (std::move (bpm)), reader (s)
 {
 }
 
 AssistantSession::~AssistantSession()
 {
+    audition.stop();
     stopping = true;
     wait();
 }
@@ -43,33 +45,39 @@ double AssistantSession::getListened() const noexcept
 
 std::vector<float> AssistantSession::valuesNow() const
 {
-    std::vector<float> v;
-    for (const auto& s : params::specs())
-    {
-        const auto* p = state.getRawParameterValue (juce::String (s.id));
-        v.push_back (p != nullptr ? p->load() : s.def);
-    }
-    return v;
+    std::array<float, kMaxParameters> all {};
+    reader.read (all);
+    return { all.begin(), all.begin() + reader.size() };
 }
 
-void AssistantSession::set (const std::vector<std::pair<int, float>>& values)
+bool AssistantSession::settingReplaced()
 {
-    for (const auto& [index, value] : values)
-        if (auto* p = state.getParameter (juce::String (params::specs()[(std::size_t) index].id)))
-            if (const float v = p->convertTo0to1 (value); std::abs (v - p->getValue()) > 1.0e-6f)
-                p->setValueNotifyingHost (v);
+    if (a.values.empty())
+        return false; // (nothing to compare yet: the first look after it counts from the start of the work)
+    auto now = valuesNow();
+    int moved = 0;
+    for (const auto& [index, value] : a.values)
+        moved += now[(std::size_t) index] != valuesSeen[(std::size_t) index] ? 1 : 0;
+    valuesSeen = std::move (now);
+    return moved >= kAtOnce;
+}
+
+void AssistantSession::setAudible (bool inSight)
+{
+    if (audible == inSight)
+        return;
+    audible = inSight;
+    if (! audible)
+        audition.stop();
+    else
+        hear (heard);
 }
 
 // --------------------------------------------------------------------------------------------- listening
 
 void AssistantSession::listen()
 {
-    if (stage == Stage::Comparing || stage == Stage::Found)
-        back();
-    stopping = true;
-    wait();
-    stopping = false;
-    ready = false;
+    back();
     recording.clear();
     readPosition = -1;
     tap.appendSince (SpectrumTap::Input, readPosition, recording); // (sets the start)
@@ -93,10 +101,15 @@ void AssistantSession::update()
     if (stage == Stage::Listening)
     {
         if (readPosition >= 0)
-            tap.appendSince (SpectrumTap::Input, readPosition, recording);
+        {
+            if (sampleRate && sampleRate() != recordingRate)
+                return listen(); // (what was heard so far runs at another speed)
+            if ((double) tap.appendSince (SpectrumTap::Input, readPosition, recording) > recordingRate)
+                recording.clear(); // (nobody collected it for a while, the window was closed: from here on)
+        }
         if ((double) recording.size() < kListenSeconds * recordingRate)
             return;
-        valuesBefore = valuesNow();
+        valuesBefore = valuesSeen = valuesNow();
         stage = Stage::Working;
         ++serial;
         begin ([this, mono = recording, fs = recordingRate, bpm = tempo ? tempo() : 120.0, now = valuesBefore] { return advisor.listen (mono, fs, bpm, now, &stopping); });
@@ -104,6 +117,13 @@ void AssistantSession::update()
     }
     if (ready.exchange (false))
         fetch (work);
+    if (stage != Stage::Idle && settingReplaced())
+    {
+        back();
+        problem = "The setting has been replaced in the meantime. Press LISTEN to start again.";
+    }
+    else if (heard != Slot::Before && ! valuesSeen.empty() && valuesSeen[params::outputGain] != outputHeard)
+        hear (heard); // (the user has moved Output: still at the same loudness)
 }
 
 void AssistantSession::begin (std::function<bool()> hearFirst)
@@ -180,8 +200,8 @@ void AssistantSession::fetch (Work& w)
     b = w.b;
     if (! a.valid || ! b.valid)
     {
-        problem = "Something went wrong while the settings were worked out. Please try again.";
         back();
+        problem = "Something went wrong while the settings were worked out. Please try again.";
         return;
     }
     stage = axis == -3 ? Stage::Found : Stage::Comparing;
@@ -195,20 +215,18 @@ void AssistantSession::hear (Slot slot)
     if (stage != Stage::Comparing && stage != Stage::Found)
         return;
     heard = slot;
-    const EditHistory::ScopedIgnore quietly (&history);
-    const auto& p = getProposal (slot);
-    std::vector<std::pair<int, float>> values;
-    for (const auto& [index, value] : a.values) // (every proposal sets the same controls)
-        values.emplace_back (index, valuesBefore[(std::size_t) index]);
-    if (slot != Slot::Before)
-        for (const auto& [index, value] : p.values)
-            for (auto& [i, v] : values)
-                if (i == index)
-                    v = value;
-    // At equal loudness: the louder of two is taken for the better.
-    values.emplace_back (params::outputGain, valuesBefore[params::outputGain] - (slot == Slot::Before ? 0.0f : (float) (p.togetherLu - before.togetherLu)));
-    set (values);
     ++serial;
+    if (slot == Slot::Before || ! audible)
+        return audition.stop(); // (the controls are the setting from before)
+    const auto& p = getProposal (slot);
+    auto values = p.values;
+    // At equal loudness: the louder of two is taken for the better.
+    auto own = valuesBefore;
+    own[params::outputGain] = outputHeard = valuesNow()[params::outputGain];
+    values.emplace_back (params::outputGain, outputHeard - (float) (p.togetherLu - before.togetherLu));
+    for (auto& [index, value] : values)
+        value = std::clamp (value, params::specs()[(std::size_t) index].min, params::specs()[(std::size_t) index].max);
+    audition.play (values, own);
 }
 
 void AssistantSession::answer (int which)
@@ -259,35 +277,38 @@ void AssistantSession::keep()
 {
     if (stage != Stage::Comparing && stage != Stage::Found)
         return;
-    const auto values = heard == Slot::Before ? std::vector<std::pair<int, float>> {} : getProposal (heard).values;
-    if (heard != Slot::Before && finder.answers() >= 2) // (one answer is no taste)
-        saveTaste();
+    if (heard != Slot::Before)
+    {
+        if (finder.answers() >= 2) // (one answer is no taste)
+            saveTaste();
+        const auto now = valuesNow();
+        const EditHistory::ScopedAction step (&history);
+        for (const auto& [index, value] : getProposal (heard).values)
+            if (now[(std::size_t) index] == valuesBefore[(std::size_t) index]) // (what the user has moved since is the user's, and was heard so)
+                if (auto* p = state.getParameter (juce::String (params::specs()[(std::size_t) index].id)))
+                    if (const float v = p->convertTo0to1 (value); std::abs (v - p->getValue()) > 1.0e-6f)
+                    {
+                        p->beginChangeGesture(); // (a host that writes automation records it)
+                        p->setValueNotifyingHost (v);
+                        p->endChangeGesture();
+                    }
+    }
     back();
-    if (values.empty())
-        return;
-    const EditHistory::ScopedAction step (&history);
-    set (values);
 }
 
 void AssistantSession::back()
 {
+    audition.stop();
     stopping = true;
     wait();
     stopping = false;
     ready = false;
-    if (! valuesBefore.empty() && ! a.values.empty())
-    {
-        const EditHistory::ScopedIgnore quietly (&history);
-        std::vector<std::pair<int, float>> values { { params::outputGain, valuesBefore[params::outputGain] } };
-        for (const auto& [index, value] : a.values)
-            values.emplace_back (index, valuesBefore[(std::size_t) index]);
-        set (values);
-    }
     a = b = {};
     heard = Slot::Before;
     stage = Stage::Idle;
     question = 0;
     axis = -1;
+    problem = {};
     ++serial;
 }
 
@@ -319,14 +340,15 @@ void AssistantSession::saveTaste()
     const juce::Identifier id (juce::String (profile.kind).replaceCharacter (' ', '_'));
     const auto old = all.getProperty (id, {});
     const auto now = finder.best();
-    const double weight = std::min (known, 4); // (tastes change: the last five count)
+    const int sessions = old.isObject() ? juce::jlimit (0, 1000, (int) old.getProperty ("sessions", 0)) : 0; // (another window may have learnt meanwhile)
+    const double weight = std::min (sessions, 4); // (tastes change: the last five count)
     auto* kind = new juce::DynamicObject();
     for (std::size_t i = 0; i < Taste::kAxes; ++i)
     {
-        const double was = old.isObject() ? (double) old.getProperty (kAxisIds[i], 0.0) : 0.0;
+        const double was = old.isObject() ? juce::jlimit (-Taste::kMost, Taste::kMost, (double) old.getProperty (kAxisIds[i], 0.0)) : 0.0;
         kind->setProperty (kAxisIds[i], std::round (1000.0 * (weight * was + now.at[i]) / (weight + 1.0)) / 1000.0);
     }
-    kind->setProperty ("sessions", known + 1);
+    kind->setProperty ("sessions", sessions + 1);
     all.getDynamicObject()->setProperty (id, juce::var (kind));
     const auto file = tasteFile();
     if (file.getParentDirectory().createDirectory().wasOk())
@@ -338,5 +360,11 @@ void AssistantSession::forgetTaste()
     tasteFile().deleteFile();
     known = 0;
     ++serial;
+    if (stage != Stage::Comparing && stage != Stage::Found)
+        return;
+    // What it had taught is in the questions already: they start over, for the same recording.
+    audition.stop();
+    stage = Stage::Working;
+    begin ([] { return true; });
 }
 } // namespace zygote::reverb::plugin

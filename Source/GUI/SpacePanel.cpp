@@ -13,13 +13,13 @@ namespace
 
     const char* const kPartNames[] = { "SPACE", "TAIL", "TONE", "WIDTH", "LEVEL", "DELAY", "MODULATION" };
     const char* const kPartHelp[] = {
-        "The room: its model, its size, the pre-delay and the first reflections.",
+        "The room: its model, its size, the pre-delay and the first reflections. Convolution and Diffuser are switched off, and the first reflections and the tail too if there is no reverb on the recording.",
         "How long it rings, octave by octave.",
-        "The colour of the reverb: how strong each octave of it is against the direct sound.",
+        "The colour of the reverb: how strong each octave of it is against the direct sound. The other cuts and EQs on its way are switched off.",
         "How wide the reverb is. A recording in mono says nothing about it.",
-        "How loud the reverb, the delay and the chorus are against the direct sound (the Wet level).",
-        "Delay or ping-pong: times, feedback, filters and width.",
-        "Chorus or flanger: rate, depth, delay time, feedback and phase. A flanger takes the direct sound with it: Dry is turned off.",
+        "How loud the reverb, the delay and the chorus are against the direct sound: the Wet level, with Dry at 0 dB. A Dry that is all the way down, as on a send, stays there. What you keep of your own stays as loud as it was.",
+        "Delay or ping-pong: times, feedback, filters and width. If there is none on the recording, yours are switched off.",
+        "Chorus or flanger: rate, depth, delay time, feedback and phase. A flanger takes the direct sound with it: Dry is turned off. If there is none on the recording, yours are switched off.",
     };
     constexpr double kCentre[] = { 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0 };
 
@@ -42,7 +42,7 @@ namespace
     }
 } // namespace
 
-SpacePanel::SpacePanel (juce::AudioProcessorValueTreeState& s, reverb::plugin::SpaceTaker& t, std::function<double()> bpm) : state (s), taker (t), tempo (std::move (bpm))
+SpacePanel::SpacePanel (juce::AudioProcessorValueTreeState& s, reverb::plugin::SpaceTaker& t, std::function<double()> bpm) : state (s), taker (t), reader (s), tempo (std::move (bpm))
 {
     const juce::Colour c[] = { colours::early, colours::late, colours::eqCurve, colours::late, colours::input, colours::delay, colours::chorus };
     for (int i = 0; i < kParts; ++i)
@@ -53,8 +53,9 @@ SpacePanel::SpacePanel (juce::AudioProcessorValueTreeState& s, reverb::plugin::S
         row.button.setTooltip (kPartHelp[i]);
         row.button.setToggleState (chosen (i), juce::dontSendNotification);
         row.button.onClick = [this, i] {
+            const bool now = inForce;
             chosen (i) = rows[(std::size_t) i].button.getToggleState();
-            if (! taker.applied.empty())
+            if (now)
                 apply();
             repaint();
         };
@@ -74,8 +75,8 @@ SpacePanel::SpacePanel (juce::AudioProcessorValueTreeState& s, reverb::plugin::S
     neuralButton.setToggleState (taker.neuralWanted, juce::dontSendNotification);
     neuralButton.onClick = [this] {
         taker.neuralWanted = neuralButton.getToggleState();
-        if (lastFile != juce::File())
-            loadFile (lastFile); // again, the other way
+        if (taker.lastFile != juce::File())
+            loadFile (taker.lastFile); // again, the other way
     };
     for (auto* b : std::initializer_list<juce::Component*> { &browseButton, &stopButton, &applyButton, &neuralButton })
         addAndMakeVisible (b);
@@ -97,7 +98,7 @@ bool& SpacePanel::chosen (int part) const
 
 bool SpacePanel::canLoad (const juce::String& path)
 {
-    return juce::File::createFileWithoutCheckingPath (path).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3;wma;m4a");
+    return juce::File::createFileWithoutCheckingPath (path).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3;wma");
 }
 
 void SpacePanel::setDropping (bool now)
@@ -115,14 +116,14 @@ void SpacePanel::filesDropped (const juce::StringArray& files, int, int)
 
 void SpacePanel::loadFile (const juce::File& file)
 {
-    lastFile = file;
+    taker.lastFile = file;
     taker.start (file, taker.neuralWanted);
     refresh();
 }
 
 void SpacePanel::chooseFile()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Choose a recording with the space you want", lastFile.getParentDirectory(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.wma;*.m4a");
+    chooser = std::make_unique<juce::FileChooser> ("Choose a recording with the space you want", taker.lastFile.getParentDirectory(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.wma");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe = juce::Component::SafePointer<SpacePanel> (this)] (const juce::FileChooser& c) {
         if (safe != nullptr && c.getResult() != juce::File())
             safe->loadFile (c.getResult());
@@ -131,22 +132,17 @@ void SpacePanel::chooseFile()
 
 void SpacePanel::refresh()
 {
-    const bool now = taker.isBusy();
+    const bool now = taker.isBusy(), force = taker.isApplied (valuesNow()); // (an undo, a preset or another slot may have taken it away)
     if (now)
         repaint (dropArea);
-    if (taker.getSerial() == seen && now == busy)
+    if (taker.getSerial() == seen && now == busy && force == inForce)
         return;
     seen = taker.getSerial();
     busy = now;
-    if (const auto latest = taker.getResult(); latest != taken)
-    {
-        if (taken != nullptr) // (not when the editor opens again)
-        {
-            taker.applied.clear();
-            taker.before.clear();
-        }
-        taken = latest;
-    }
+    inForce = force;
+    taken = taker.getResult();
+    for (int i = 0; i < kParts; ++i) // (an undo step takes the switches back too)
+        rows[(std::size_t) i].button.setToggleState (chosen (i), juce::dontSendNotification);
     describe();
     stopButton.setVisible (busy);
     browseButton.setVisible (! busy);
@@ -161,16 +157,18 @@ void SpacePanel::describe()
     {
         auto& row = rows[(std::size_t) i];
         row.there = false;
-        row.detail = {};
+        row.detail = row.unticked = {};
         row.button.setButtonText (kPartNames[i]);
     }
     if (valid)
     {
         const auto& f = taken->findings;
         const auto& p = taken->plan;
-        auto say = [this] (int part, const juce::String& text, bool there = true) {
-            rows[(std::size_t) part].detail = text;
-            rows[(std::size_t) part].there = there;
+        auto say = [this] (int part, const juce::String& text, bool there = true, const juce::String& unticked = {}) {
+            auto& row = rows[(std::size_t) part];
+            row.detail = text;
+            row.unticked = unticked;
+            row.there = there;
         };
         const auto models = params::specs()[(std::size_t) params::algorithm].choices;
         if (f.reverberant)
@@ -183,11 +181,14 @@ void SpacePanel::describe()
             say (3, f.stereo ? juce::String (juce::roundToInt (p.width)) + " %" : juce::String ("a recording in mono: left as it is"), f.stereo);
             say (4, "the reverb " + juce::String (std::abs (f.room.wetDb), 1) + " dB " + (f.room.wetDb < 0.0 ? "below" : "above") + " the direct sound");
         }
-        else
-            for (int i = 0; i < 4; ++i)
-                say (i, "no reverb was heard", false);
-        if (! f.reverberant)
+        else // (what is chosen becomes as it is on the recording: without)
+        {
+            say (0, "no reverb was heard: switched off", true, "no reverb was heard: yours stays");
+            say (1, "no reverb was heard", false);
+            say (2, "nothing but the effect: cuts and EQs switched off", true, "your cuts and EQs stay");
+            say (3, f.stereo ? "100 %: the effect as it is" : "a recording in mono: left as it is", f.stereo);
             say (4, "the wet level of what was found");
+        }
         if (const auto& e = p.echo; e.found())
         {
             const bool ping = e.kind == space::Echo::Kind::PingPong;
@@ -200,7 +201,7 @@ void SpacePanel::describe()
                         + (e.highCutHz < 18000.0 ? ", up to " + hertz (e.highCutHz) : juce::String()) + (e.throughRoom && f.reverberant ? ", through the room" : ""));
         }
         else
-            say (5, "none heard", false);
+            say (5, "none heard: switched off", true, "none heard: yours stays");
         if (const auto& s = p.sweep; s.found())
         {
             rows[6].button.setButtonText (s.isFlanger() ? "FLANGER" : "CHORUS");
@@ -210,7 +211,7 @@ void SpacePanel::describe()
                         + ", sides " + juce::String (juce::roundToInt (360.0 * std::abs (s.stereoPhase))) + " deg apart");
         }
         else
-            say (6, "none heard", false);
+            say (6, "none heard: switched off", true, "none heard: yours stays");
     }
     for (int i = 0; i < kParts; ++i)
     {
@@ -222,33 +223,26 @@ void SpacePanel::describe()
 
 std::vector<float> SpacePanel::valuesNow() const
 {
-    std::vector<float> v;
-    for (const auto& s : params::specs())
-    {
-        const auto* p = state.getRawParameterValue (juce::String (s.id));
-        v.push_back (p != nullptr ? p->load() : s.def);
-    }
-    return v;
+    std::array<float, reverb::plugin::kMaxParameters> all {};
+    reader.read (all);
+    return { all.begin(), all.begin() + reader.size() };
 }
 
 void SpacePanel::apply()
 {
     if (taken == nullptr || ! taken->plan.valid)
         return;
-    const auto now = valuesNow();
-    if (taker.applied.empty())
-        taker.before = now;
-    const auto next = space::SpaceFinder::values (taken->findings, taken->plan, taker.choice);
-    const auto changes = reverb::plugin::SpaceTaker::changes (taker.applied, next, taker.before, now);
-    const OneUndoStep step (state);
-    for (const auto& [index, value] : changes)
-        if (auto* p = state.getParameter (juce::String (params::specs()[(std::size_t) index].id)))
-        {
-            p->beginChangeGesture();
-            p->setValueNotifyingHost (p->convertTo0to1 (value));
-            p->endChangeGesture();
-        }
-    taker.applied = next;
+    {
+        const OneUndoStep step (state); // (it also remembers what of the recording was in force)
+        for (const auto& [index, value] : taker.apply (valuesNow()))
+            if (auto* p = state.getParameter (juce::String (params::specs()[(std::size_t) index].id)))
+            {
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 (value));
+                p->endChangeGesture();
+            }
+    }
+    inForce = true;
     repaint();
 }
 
@@ -372,8 +366,9 @@ void SpacePanel::paint (juce::Graphics& g)
         g.setColour (row.colour.withAlpha (row.there ? 0.9f : 0.25f));
         g.fillRoundedRectangle (row.area.toFloat().removeFromLeft (3.0f).reduced (0.0f, 4.0f), 1.5f);
         g.setFont (font (12.0f));
-        g.setColour (row.there && row.button.getToggleState() ? colours::textPrimary : colours::textMuted);
-        g.drawFittedText (row.detail, row.area.withTrimmedLeft (148), juce::Justification::centredLeft, 1, 0.8f);
+        const bool ticked = row.button.getToggleState();
+        g.setColour (row.there && ticked ? colours::textPrimary : colours::textMuted);
+        g.drawFittedText (ticked || row.unticked.isEmpty() ? row.detail : row.unticked, row.area.withTrimmedLeft (148), juce::Justification::centredLeft, 1, 0.8f);
     }
 
     // The copy.
@@ -389,7 +384,7 @@ void SpacePanel::paint (juce::Graphics& g)
         g.drawText (juce::String (juce::roundToInt (100.0 * taken->plan.match)) + " %", bottom.removeFromLeft (70), juce::Justification::centredLeft);
         g.setFont (font (11.0f));
         g.setColour (colours::textSecondary);
-        g.drawFittedText (! taker.applied.empty() ? "alike, applied:\nturn what you like"
+        g.drawFittedText (inForce ? "alike, applied:\nturn what you like"
                           : rough                ? "alike, roughly: several\nspaces, or no pauses"
                                                  : "alike when both\nare listened to", bottom.withTrimmedRight (108), juce::Justification::centredLeft, 2, 1.0f);
     }

@@ -103,14 +103,18 @@ Il blocco che esce dopo 72 passi torna suono e rientra all'inizio, col piano ste
 `a_k = 1`, spettri piatti, ingresso muto (o no, secondo il modo): i blocchi si ripetono senza perdite. Il primo passo restituisce a ciascun
 blocco ciò che gli era stato tolto in anticipo (i pesi d'ingresso contengono già il decadimento fino all'età della testa); si legge dai pesi che
 il blocco ha avuto davvero, non dalla curva del momento, che può essere appena cambiata. Il suono già in viaggio si rialza con una sola
-curva di guadagno, mai più di quanto abbia perso. *Infinite* tiene un regolatore sulla potenza d'uscita; *Near-Infinite* perde 60 dB in 90 s.
+curva di guadagno, mai più di quanto abbia perso; quando il freeze finisce, anche a metà, la curva torna a uno in 40 ms (due freeze brevi di fila si sovrappongono, e i guadagni
+si moltiplicano). *Infinite* tiene un regolatore sulla potenza d'uscita; *Near-Infinite* perde 60 dB in 90 s. Un freeze già acceso quando il suono comincia non ha nulla da tenere: l'ingresso resta chiuso.
+
+Il decadimento si legge **una volta per passo**, all'inizio del disegno dei pesi: ciò che si imposta mentre il disegno è in corso aspetta il passo dopo. Mescolare due curve nello stesso passo lasciava
+metà delle frequenze col decadimento vecchio.
 
 ## 4. Livello, modelli, passaggi
 
 - Livello: la densità d'energia per secondo dell'anello, `1/(16·t_giro·fs)`: passare da un motore all'altro non cambia il volume (entro 0,3 dB).
 - I sei modelli si distinguono per riflessioni, curva, livello, diffusione e per una rotazione del piano stereo.
 - *Shimmer* e *Decay Slopes* hanno bisogno di un anello vero: con quelli accesi suona la rete della v0.6. Nel passaggio la coda vecchia
-  finisce da sola mentre la nuova comincia.
+  finisce da sola mentre la nuova comincia. Con un decay EQ i filtri dell'anello costano: si calcolano prima, un po' alla volta, mentre la coda vecchia suona ancora da sola (11 ms).
 
 ## 5. Movimento
 
@@ -122,7 +126,8 @@ canali dopo la coda**: 3, 5 o 7 stadi (*Density*), ciascuno una rotazione di 45�
 Ogni stadio è unitario a ogni frequenza e a ogni istante: il livello complessivo di una nota resta fermo, ciò che si muove è la sua posizione fra le
 orecchie, diversa per ogni frequenza — come la polarizzazione della luce in una fibra. I ritardi vanno in versi opposti, quindi l'intonazione non
 ondeggia in blocco. *Motion* gira il piano prima e dopo la catena. La profondità è tarata perché una nota tenuta si allarghi quanto prima
-(Hall, 30 %: 0,25 Hz a 1 kHz). La catena prende 4,4 ms, che le vengono dati in anticipo: la coda non si sposta.
+(Hall, 30 %: 0,25 Hz a 1 kHz). La catena prende 4,4 ms, che le vengono dati in anticipo: la coda non si sposta. Gli stadi si dividono quell'anticipo: più sono, meno può muoversi ciascuno, e la profondità segue
+il numero di stadi **al lavoro**, non quello appena chiesto.
 
 ## 6. Costo
 

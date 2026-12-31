@@ -9,6 +9,7 @@
 #include "Support/AllocationCounter.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <vector>
@@ -660,6 +661,118 @@ TEST_CASE ("Classic chorus: one LFO, the right side ahead by the stereo phase", 
     most = -1.0e9;
     run (2.0, 0.5, true);
     CHECK (most - least < 0.7);
+}
+
+TEST_CASE ("Classic chorus: voices that come back keep step at once", "[chorus]")
+{
+    // On a ramp every voice gives its delay; evenly spread sines cancel, so four voices in step leave no movement at all.
+    ChorusSettings s;
+    s.classic = true;
+    s.voices = 4;
+    s.spreadMs = 0.0;
+    s.depthMs = 2.0;
+    s.randomness = 0.0;
+    s.rateHz = 10.0;
+    s.stereoPhase = 0.0;
+    ChorusEngine c;
+    c.prepare (48000.0);
+    c.setSettings (s);
+    c.reset();
+    double t = 0.0, l = 0.0, r = 0.0;
+    auto ripple = [&] (double seconds) {
+        double least = 1.0e9, most = -1.0e9;
+        for (int i = 0; i < (int) (seconds * 48000.0); ++i, t += 1.0e-6)
+        {
+            c.process (t, t, l, r);
+            const double d = 2.0 * t - l; // sqrt (V) times the ramp, less what the delays take
+            least = std::min (least, d);
+            most = std::max (most, d);
+        }
+        return (most - least) / (1.0e-6 * 2.0 * 2.0e-3 * 48000.0 * 2.0); // of the movement of one voice
+    };
+    (void) ripple (1.0);
+    REQUIRE (ripple (0.5) < 0.02);
+    s.voices = 1;
+    c.setSettings (s);
+    (void) ripple (0.5);
+    s.rateHz = 0.5;
+    c.setSettings (s);
+    (void) ripple (1.0);
+    s.voices = 4;
+    c.setSettings (s);
+    (void) ripple (1.0);
+    CHECK (ripple (3.0) < 0.02);
+}
+
+TEST_CASE ("Classic chorus: a voice that joins while the rate still glides keeps step too", "[chorus]")
+{
+    ChorusSettings s;
+    s.classic = true;
+    s.voices = 1;
+    s.spreadMs = 0.0;
+    s.depthMs = 2.0;
+    s.randomness = 0.0;
+    s.rateHz = 9.0;
+    s.stereoPhase = 0.0;
+    ChorusEngine c;
+    c.prepare (48000.0);
+    c.setSettings (s);
+    c.reset();
+    double t = 0.0, l = 0.0, r = 0.0;
+    auto ripple = [&] (double seconds) {
+        double least = 1.0e9, most = -1.0e9;
+        for (int i = 0; i < (int) (seconds * 48000.0); ++i, t += 1.0e-6)
+        {
+            c.process (t, t, l, r);
+            const double d = std::sqrt ((double) s.voices) * t - l;
+            least = std::min (least, d);
+            most = std::max (most, d);
+        }
+        return (most - least) / (1.0e-6 * std::sqrt ((double) s.voices) * 2.0e-3 * 48000.0 * 2.0);
+    };
+    REQUIRE (ripple (0.5) > 0.9); // (one voice moves)
+    s.voices = 4; // both at once, as a preset does it
+    s.rateHz = 0.6;
+    c.setSettings (s);
+    (void) ripple (1.0);
+    CHECK (ripple (3.0) < 0.02);
+    s.voices = 1; // gone and back before they have faded, another rate in between
+    c.setSettings (s);
+    (void) ripple (0.004);
+    s.rateHz = 5.0;
+    c.setSettings (s);
+    (void) ripple (0.004);
+    s.voices = 4;
+    c.setSettings (s);
+    (void) ripple (1.0);
+    CHECK (ripple (1.0) < 0.02);
+}
+
+TEST_CASE ("Chorus: a render after a reset is the first render, randomness included", "[chorus]")
+{
+    ChorusSettings s;
+    s.classic = GENERATE (false, true);
+    s.randomness = 0.6;
+    s.rateHz = 2.0;
+    ChorusEngine c;
+    c.prepare (48000.0);
+    c.setSettings (s);
+    c.reset();
+    auto render = [&c] {
+        std::vector<double> y;
+        Random rng (4u);
+        double l = 0.0, r = 0.0;
+        for (int i = 0; i < 96000; ++i)
+        {
+            c.process (0.3 * rng.nextBipolar(), 0.3 * rng.nextBipolar(), l, r);
+            y.push_back (l);
+            y.push_back (r);
+        }
+        return y;
+    };
+    const auto first = render();
+    c.reset();
+    CHECK (render() == first);
 }
 
 TEST_CASE ("Chorus: from Ensemble to Classic and back without a click", "[chorus][smoothing]")

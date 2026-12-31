@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 
 namespace zygote::reverb::space
@@ -35,11 +36,13 @@ namespace
         int now = 0, past = 0; // the channels in which it is steadiest
     };
 
-    /** Steadiness of every lag from 0 to kMost, the best of the pairs of channels. */
-    std::vector<std::vector<float>> steadyLags (const Recording& white, double& perfect, Cancel cancel)
+    /** Steadiness of every lag from 0 to kMost, for each pair of channels: LL, RR, LR, RL. */
+    std::vector<std::vector<double>> steadyLags (const Recording& white, double& perfect, Cancel cancel)
     {
         const int n = white.length(), count = n / kSegment, pairs = white.stereo ? 4 : 1;
-        std::vector<std::vector<float>> total ((std::size_t) pairs, std::vector<float> (kMost + 1, 0.0f));
+        // (Fixed point: whatever piece is ready first, the sum is the same to the last bit.)
+        constexpr double kUnit = 4294967296.0;
+        std::vector<std::vector<std::int64_t>> total ((std::size_t) pairs, std::vector<std::int64_t> (kMost + 1, 0));
         std::vector<double> power ((std::size_t) std::max (count, 0), 0.0);
         double mean = 0.0;
         for (int s = 0; s < count; ++s)
@@ -76,7 +79,7 @@ namespace
                     buffer[(std::size_t) i] = x[(std::size_t) (s * kSegment - kMost + i)];
                 fft->forward (buffer.data(), past[c].data());
             }
-            std::vector<std::vector<float>> r ((std::size_t) pairs);
+            std::vector<std::vector<std::int64_t>> r ((std::size_t) pairs);
             for (int p = 0; p < pairs; ++p)
             {
                 const auto &a = now[p & 1], &b = past[(p >> 1) ^ (p & 1)]; // LL, RR, LR, RL
@@ -90,11 +93,15 @@ namespace
                 for (std::size_t i = 0; i < size.size(); ++i)
                     size[i] = std::abs (buffer[i]);
                 std::nth_element (size.begin(), size.begin() + (std::ptrdiff_t) (size.size() / 2), size.end());
-                const float unit = 1.0f / (1.4826f * size[size.size() / 2] + 1.0e-20f);
+                const double unit = 1.0 / (1.4826 * size[size.size() / 2] + 1.0e-20);
                 auto& row = r[(std::size_t) p];
                 row.resize (kMost + 1);
                 for (int lag = 0; lag <= kMost; ++lag)
-                    row[(std::size_t) lag] = std::clamp (buffer[(std::size_t) (kMost - lag)] * unit, (float) -kLimit, (float) kLimit);
+                {
+                    // (Limited. Of neighbours that all stand at the limit the highest is the lag: a millionth of what lies above it tells.)
+                    const double z = std::clamp (buffer[(std::size_t) (kMost - lag)] * unit, -1.0e6, 1.0e6);
+                    row[(std::size_t) lag] = (std::int64_t) (kUnit * (std::clamp (z, -kLimit, kLimit) + 1.0e-6 * z));
+                }
             }
             const std::lock_guard<std::mutex> lock (adding);
             ++alive;
@@ -103,21 +110,28 @@ namespace
                     total[(std::size_t) p][(std::size_t) lag] += r[(std::size_t) p][(std::size_t) lag];
         });
         perfect = kLimit * std::max (alive, 1);
-        return total; // LL, RR, LR, RL
+        std::vector<std::vector<double>> sums;
+        for (const auto& t : total)
+        {
+            sums.emplace_back (t.size());
+            for (std::size_t i = 0; i < t.size(); ++i)
+                sums.back()[i] = (double) t[i] / kUnit;
+        }
+        return sums;
     }
 
-    std::vector<Candidate> highest (const std::vector<std::vector<float>>& pairs, double perfect, int count)
+    std::vector<Candidate> highest (const std::vector<std::vector<double>>& pairs, double perfect, int count)
     {
         constexpr int kApart = 120;
-        std::vector<float> z = pairs[0];
+        std::vector<double> z = pairs[0];
         for (std::size_t p = 1; p < pairs.size(); ++p)
             for (std::size_t i = 0; i < z.size(); ++i)
                 z[i] = std::max (z[i], pairs[p][i]);
         std::vector<Candidate> peaks;
         for (int i = kLeast; i <= kMost - 1; ++i)
         {
-            const float v = z[(std::size_t) i];
-            if (v <= 0.0f || v < z[(std::size_t) (i - 1)] || v < z[(std::size_t) (i + 1)])
+            const double v = z[(std::size_t) i];
+            if (v <= 0.0 || v < z[(std::size_t) (i - 1)] || v < z[(std::size_t) (i + 1)])
                 continue;
             bool top = true;
             for (int j = std::max (0, i - kApart); j <= std::min (kMost, i + kApart) && top; ++j)
@@ -268,6 +282,17 @@ namespace
             p.right[stage] = std::sin (angle);
         }
         return p;
+    }
+
+    /** The level the inverse of an echo goes by. What takes a repeat away comes back a repeat later; from a certain level on that would never
+        end, first of all below the low cut, where no feedback stands against it. Of repeats as loud as the sound itself a little stays. */
+    double levelToUndo (const Echo& e, bool bouncing) noexcept
+    {
+        constexpr double kMostGain = 0.95;
+        if (! bouncing)
+            return std::min (e.level, kMostGain);
+        const auto p = pansFor (e.width, e.rightFirst);
+        return std::min (e.level, 2.0 * kMostGain / (p.left[0] + p.right[0]));
     }
 
     /** What undoes a ping-pong, for one channel: to be applied to the copies of the middle signal. */
@@ -685,7 +710,7 @@ std::vector<double> energyThroughInverse (const std::vector<double>& energy, con
     // The series of undoDelay and undoPingPong. The copies of a diffuse sound of different age are strangers to one another: their energies
     // add, but only after everything that comes at the same age has been added as it is. A middle has half the energy of its sides.
     const Complex g = e.feedback * loopFilter (hz, e.highCutHz, e.lowCutHz);
-    const double m = e.level;
+    const double m = levelToUndo (e, e.kind == Echo::Kind::PingPong);
     std::vector<double> weight;
     if (e.kind == Echo::Kind::PingPong)
     {
@@ -714,6 +739,7 @@ Recording withoutEcho (const Recording& x, const Echo& e)
     Recording y = x;
     const bool bouncing = e.kind == Echo::Kind::PingPong && x.stereo, central = e.central && x.stereo;
     const auto pans = pansFor (e.width, e.rightFirst);
+    const double level = levelToUndo (e, bouncing);
     std::vector<float> line[2];
     OnePoleTpt high[2], low[2];
     double at[2];
@@ -742,7 +768,7 @@ Recording withoutEcho (const Recording& x, const Echo& e)
         const auto i = (std::size_t) n;
         if (central)
         {
-            const double r0 = read (0, n), l = x.channel[0][i] - e.level * r0, r = x.channel[1][i] - e.level * r0;
+            const double r0 = read (0, n), l = x.channel[0][i] - level * r0, r = x.channel[1][i] - level * r0;
             y.channel[0][i] = (float) l;
             y.channel[1][i] = (float) r;
             line[0][i] = (float) (0.5 * (l + r) + e.feedback * filtered (0, r0));
@@ -750,7 +776,7 @@ Recording withoutEcho (const Recording& x, const Echo& e)
         else if (bouncing)
         {
             const double r0 = read (0, n), r1 = read (1, n);
-            const double l = x.channel[0][i] - e.level * (pans.left[0] * r0 + pans.left[1] * r1), r = x.channel[1][i] - e.level * (pans.right[0] * r0 + pans.right[1] * r1);
+            const double l = x.channel[0][i] - level * (pans.left[0] * r0 + pans.left[1] * r1), r = x.channel[1][i] - level * (pans.right[0] * r0 + pans.right[1] * r1);
             y.channel[0][i] = (float) l;
             y.channel[1][i] = (float) r;
             line[0][i] = (float) (0.5 * (l + r) + e.feedback * filtered (1, r1));
@@ -759,7 +785,7 @@ Recording withoutEcho (const Recording& x, const Echo& e)
         else
             for (int c = 0; c < x.numChannels(); ++c)
             {
-                const double r = read (c, n), dry = x.channel[c][i] - e.level * r;
+                const double r = read (c, n), dry = x.channel[c][i] - level * r;
                 y.channel[c][i] = (float) dry;
                 line[c][i] = (float) (dry + e.feedback * filtered (c, r));
             }

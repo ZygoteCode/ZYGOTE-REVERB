@@ -21,7 +21,7 @@ struct Proposal
     int algorithm = 2;
     double decayS = 0.0, preDelayMs = 0.0, size = 50.0, highDecay = 0.5;
     double amountLu = 0.0;   // loudness of the reverb against the source, measured on the engine
-    double togetherLu = 0.0; // loudness of both against the source alone, for a comparison at equal loudness
+    double togetherLu = 0.0; // loudness of all that is heard against the source as it comes in, for a comparison at equal loudness
     double covered = 0.0;    // 0 .. 1: how much of the source's detail the reverb covers
     std::vector<std::string> reasons;
 };
@@ -38,7 +38,7 @@ class Advisor
 {
 public:
     /** Hears a source without reverb, at least one second of it. `present`: the values of all parameters now. */
-    bool listen (const std::vector<float>& mono, double sampleRate, double tempoBpm, const std::vector<float>& present, space::Cancel cancel = nullptr);
+    bool listen (const std::vector<float>& played, double sampleRate, double tempoBpm, const std::vector<float>& present, space::Cancel cancel = nullptr);
 
     [[nodiscard]] const SourceProfile& profile() const noexcept { return source; }
     /** Overrules the ears: "drums", "vocal", "sustained", "plucked" or "full mix". */

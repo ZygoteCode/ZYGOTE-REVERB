@@ -4,6 +4,8 @@
 #include "DSP/Engine/AlgorithmModels.h"
 #include "DSP/Engine/ParameterSpecs.h"
 
+#include <optional>
+
 namespace zygote::reverb::params
 {
 /** Maps one snapshot of plain parameter values (index order of specs()) to engine settings.
@@ -22,6 +24,10 @@ int engineGeneration (const float* values) noexcept;
 /** The decay EQ (v0.3) of a snapshot, on top of a three-band decay that is already in `decay`: octave
     multipliers and the two parametric bands, as multipliers or (v0.5) as dB/s. */
 void applyDecayEq (const float* values, DecaySpec& decay) noexcept;
+
+/** Dry is all the way down and a flanger carries the direct sound, as in the factory flangers: how loud, in dB. Nothing if the direct sound
+    has its own way (Dry), or none: a plug-in on a send. */
+std::optional<double> soundThroughFlanger (const float* values) noexcept;
 
 /** Default values in specs() order. */
 std::vector<float> defaultValues();

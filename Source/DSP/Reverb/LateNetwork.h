@@ -13,7 +13,8 @@ namespace zygote::reverb
 
     A change while the owner processes: between the ring and the woven tail the new sound goes to the new network and the
     old one rings out by itself, however long that takes. With the matrix network, as before, the two crossfade over
-    60 ms. The network that was left is cleared in slices. */
+    60 ms. The network that was left is cleared in slices. A ring network with a decay EQ takes some ms of work: with
+    `inSlices` it is worked out a little at a time, and the change begins when it is ready. */
 class LateNetwork
 {
 public:
@@ -32,13 +33,16 @@ public:
     template <typename F>
     void forEachBuffer (F&& f) noexcept
     {
-        each ([&] (auto& n) { n.forEachBuffer (f); });
+        // (Always in the same order: whoever clears in slices goes by the place in this list.)
+        for (const Kind k : { Kind::Matrix, Kind::Ring, Kind::Weave })
+            if (sounds (k))
+                with (k, [&] (auto& n) { n.forEachBuffer (f); });
     }
 
     /** Chooses the network. True: it is another one from here on and needs every setting. False with
         waiting(): the change has to wait (another one is still under way, or the clearing after it); ask again later and
         leave the settings alone until then. */
-    bool use (Kind kind) noexcept;
+    bool use (Kind kind, bool inSlices = false) noexcept;
     bool use (bool ringNetwork) noexcept { return use (ringNetwork ? Kind::Ring : Kind::Matrix); }
     [[nodiscard]] bool waiting() const noexcept { return wanted != on; }
     [[nodiscard]] bool ready() const noexcept { return change == Change::None; }
@@ -89,7 +93,8 @@ public:
     /** Upper bound of the gain of the network; at least 1 - `least` is assumed of what a loop loses. */
     [[nodiscard]] double gainBound (double least) const noexcept
     {
-        return on == Kind::Ring ? ring.gainBound() : (on == Kind::Weave ? weave.gainBound() : matrix.outputNorm() / std::max (1.0 - matrix.maxLoopGain(), least));
+        const Kind k = change == Change::Preparing ? old : on; // (that is heard)
+        return k == Kind::Ring ? ring.gainBound() : (k == Kind::Weave ? weave.gainBound() : matrix.outputNorm() / std::max (1.0 - matrix.maxLoopGain(), least));
     }
     [[nodiscard]] double lineLoopGainDb (int line, double freqHz) const noexcept
     {
@@ -105,6 +110,7 @@ private:
     enum class Change
     {
         None,
+        Preparing, // the ring network chosen is being worked out, `old` is still the only one that is heard
         Crossfade, // from the network `old` to the one in use
         RingOut,   // `old` gets no new sound and is heard until it is silent
         Clearing   // the memory of `old`
@@ -124,16 +130,15 @@ private:
     void sounding (F&& f) noexcept
     {
         with (on, f);
-        if (change == Change::RingOut)
+        if (change == Change::RingOut || change == Change::Preparing)
             with (old, f);
     }
-    template <typename F>
-    void each (F&& f) noexcept // that holds sound
+    [[nodiscard]] bool sounds (Kind k) const noexcept // or holds what has to be cleared
     {
-        with (on, f);
-        if (change != Change::None)
-            with (old, f);
+        return (k == on && change != Change::Preparing) || (k == old && change != Change::None);
     }
+    void begin (bool inSlices) noexcept;
+    void startSound() noexcept;
     void crossfade (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept;
     void ringOut (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept;
     void clear (int n) noexcept;

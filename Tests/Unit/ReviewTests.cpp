@@ -298,6 +298,42 @@ TEST_CASE ("After a reset the engine is silent and repeats itself", "[review][en
     CHECK (energy (silence.l) + energy (silence.r) == 0.0);
 }
 
+TEST_CASE ("After a reset the random movements begin again too", "[review][engine][chorus][flanger][delay]")
+{
+    // Every oscillator with a random shape has gone through several cycles before the reset.
+    const float shape = GENERATE (3.0f, 4.0f), mode = GENERATE (0.0f, 1.0f);
+    auto v = onlyNodes ({ Node::LateTail, Node::Delay, Node::PingPong, Node::Chorus, Node::Flanger });
+    for (int id : { choRandom, dlyWow, dlyFlutter, ppMod })
+        set (v, id, 100.0f);
+    set (v, choMode, mode);
+    set (v, choShape, shape);
+    set (v, choRate, 5.0f);
+    set (v, flaShape, shape);
+    set (v, flaRate, 5.0f);
+    set (v, motion, 40.0f);
+    set (v, dlySync, 0.0f);
+    set (v, dlyTimeL, 90.0f);
+    set (v, dlyTimeR, 120.0f);
+    const auto s = mapToEngine (v.data(), 120.0, kFs);
+    auto e = std::make_unique<ZusteEngine>();
+    e->setSettings (s);
+    e->prepare (kFs, 480);
+    auto first = noise (72000, 9u);
+    const auto in = first;
+    run (*e, s, first, 480);
+    for (int again = 0; again < 2; ++again)
+    {
+        e->reset();
+        auto second = in;
+        run (*e, s, second, 480);
+        double off = 0.0;
+        for (std::size_t i = 0; i < first.l.size(); ++i)
+            off = std::max ({ off, (double) std::abs (first.l[i] - second.l[i]), (double) std::abs (first.r[i] - second.r[i]) });
+        INFO ("chorus mode " << mode << ", shape " << shape);
+        CHECK (off == 0.0);
+    }
+}
+
 TEST_CASE ("The sound does not depend on the block size, Adaptive Decay included", "[review][engine][realtime]")
 {
     auto v = everything();

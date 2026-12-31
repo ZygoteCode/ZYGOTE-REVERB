@@ -67,6 +67,18 @@ int engineGeneration (const float* v) noexcept
     }
 }
 
+std::optional<double> soundThroughFlanger (const float* v) noexcept
+{
+    constexpr int kFlanger = (int) Node::Flanger, kDiffuser = (int) Node::Diffusion;
+    if (v[dry] > -59.9f || v[wet] <= -59.9f || ! on (v, onFlanger))
+        return std::nullopt;
+    const double out = pct (v, sendIndex (kFlanger, kWetOutput)) + (on (v, onDiffusion) ? pct (v, sendIndex (kFlanger, kDiffuser)) * pct (v, sendIndex (kDiffuser, kWetOutput)) : 0.0);
+    const double through = pct (v, sendIndex (kInputSource, kFlanger)) * out;
+    if (through < 1.0e-3)
+        return std::nullopt;
+    return (double) v[wet] + 20.0 * std::log10 (through);
+}
+
 std::vector<float> defaultValues()
 {
     std::vector<float> d;

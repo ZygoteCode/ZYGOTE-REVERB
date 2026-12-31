@@ -136,17 +136,48 @@ namespace
         static const Network n;
         return n;
     }
+
+    /** Digital silence, where a recording was cut or a gate shut it off, is nothing the ear has ever met: in its place it hears the quietest that
+        the recording has, band by band, as if the pause had been left alone. */
+    Energies withoutCuts (const Energies& e)
+    {
+        constexpr int kBands = Energies::kBands;
+        std::vector<double> all ((std::size_t) e.frames, 0.0);
+        for (int t = 0; t < e.frames; ++t)
+            for (int b = 0; b < kBands; ++b)
+                all[(std::size_t) t] += (double) e.middle[(std::size_t) (t * kBands + b)] + e.side[(std::size_t) (t * kBands + b)];
+        const double least = 1.0e-14 * *std::max_element (all.begin(), all.end());
+        const auto sounding = (std::size_t) std::count_if (all.begin(), all.end(), [least] (double v) { return v > least; });
+        if (sounding == all.size() || sounding < 10)
+            return e;
+        Energies filled = e;
+        for (auto* part : { &filled.middle, &filled.side })
+            for (int b = 0; b < kBands; ++b)
+            {
+                std::vector<float> levels;
+                for (int t = 0; t < e.frames; ++t)
+                    if (all[(std::size_t) t] > least)
+                        levels.push_back ((*part)[(std::size_t) (t * kBands + b)]);
+                const auto k = (std::ptrdiff_t) (levels.size() / 20);
+                std::nth_element (levels.begin(), levels.begin() + k, levels.end());
+                for (int t = 0; t < e.frames; ++t)
+                    if (all[(std::size_t) t] <= least)
+                        (*part)[(std::size_t) (t * kBands + b)] = levels[(std::size_t) k];
+            }
+        return filled;
+    }
 } // namespace
 
 bool Ear::available() noexcept { return kEarBlocks > 0; }
 
-std::vector<float> Ear::directShare (const Energies& e, const std::vector<float>* expected, Cancel cancel)
+std::vector<float> Ear::directShare (const Energies& energies, const std::vector<float>* expected, Cancel cancel)
 {
     constexpr int kBands = Energies::kBands;
-    const auto cells = (std::size_t) (e.frames * kBands);
+    const auto cells = (std::size_t) (energies.frames * kBands);
     std::vector<float> share (cells, 1.0f);
-    if (! available() || e.frames == 0)
+    if (! available() || energies.frames == 0)
         return share;
+    const auto e = withoutCuts (energies);
     const auto& net = network();
     // It takes kEarPace moments at a time; the last ones are held to fill the last step.
     const int width = net.width, pace = kEarPace, frames = (e.frames + pace - 1) / pace, inputs = 3 * kBands;

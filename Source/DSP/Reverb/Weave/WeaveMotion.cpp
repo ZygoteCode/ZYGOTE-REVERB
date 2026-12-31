@@ -57,11 +57,12 @@ void Motion::reset (std::uint64_t seed) noexcept
 {
     // The same course after every reset: a render repeats itself to the last bit.
     Random r (seed ^ 0x57454156u);
+    stagesNow = stages;
+    aim();
     depth.snapToTarget();
     turn.snapToTarget();
     delayRate.snapToTarget();
     turnRate.snapToTarget();
-    stagesNow = stages;
     write = 0;
     for (std::size_t k = 0; k < stage.size(); ++k)
     {
@@ -84,12 +85,21 @@ void Motion::reset (std::uint64_t seed) noexcept
 
 void Motion::setStages (int n) noexcept { stages = std::clamp (n, 1, kMaxStages) | 1; }
 
+void Motion::aim() noexcept
+{
+    // As many stages, as many random steps: the width of a tone grows with the root of their number. Their delays share the lead: the
+    // more there are, the less each may move, or it would read what has not been written yet.
+    const double most = (double) leadSamples / stagesNow - kTaps / 2 - 1.0;
+    depth.setTarget (std::clamp (kDepth * asked * std::sqrt (5.0 / stagesNow), 0.0, most));
+}
+
 void Motion::setDelays (double depthSamples, double rateHz, bool now) noexcept
 {
-    // As many stages, as many random steps: the width of a tone grows with the root of their number.
-    const double most = (double) leadSamples / stages - kTaps / 2 - 1.0;
+    asked = depthSamples;
+    if (now)
+        stagesNow = stages;
+    aim();
     delayRate.setTarget (rateHz);
-    depth.setTarget (std::clamp (kDepth * depthSamples * std::sqrt (5.0 / stages), 0.0, most));
     if (now)
     {
         depth.snapToTarget();
@@ -111,8 +121,11 @@ void Motion::setTurn (double depth01, double rateHz, bool now) noexcept
 bool Motion::step() noexcept
 {
     const bool was = chainOn;
-    if (! was)
-        stagesNow = stages; // (their number changes only at rest, or while no delay is heard)
+    if (! was && stagesNow != stages) // (their number changes only at rest, or while no delay is heard)
+    {
+        stagesNow = stages;
+        aim();
+    }
     const double d = depth.next(), t = kMostTurn * turn.next(), rate = delayRate.next(), pace = turnRate.next();
     chainOn = d > 0.0 || depth.isSmoothing();
     turnOn = t > 0.0 || turn.isSmoothing();

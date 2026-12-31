@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <tuple>
 
 namespace zygote::reverb
 {
@@ -103,9 +104,13 @@ const std::vector<Advisor::Model>& Advisor::models()
     return all;
 }
 
-bool Advisor::listen (const std::vector<float>& mono, double sampleRate, double bpm, const std::vector<float>& present, space::Cancel cancel)
+bool Advisor::listen (const std::vector<float>& played, double sampleRate, double bpm, const std::vector<float>& present, space::Cancel cancel)
 {
     const ScopedFlushDenormals quick;
+    auto mono = played;
+    for (float& v : mono) // (what is no number is no sound)
+        if (! std::isfinite (v))
+            v = 0.0f;
     source = analyseSource (mono, sampleRate);
     tempo = std::clamp (bpm, 40.0, 240.0);
     now = present;
@@ -387,16 +392,22 @@ double Advisor::decayFor (int algorithm, space::Cancel cancel)
 void Advisor::play (Proposal& p, std::vector<float> values, const double* targetLu, space::Cancel cancel) const
 {
     const double dry = values[ps::dry];
+    const auto carried = ps::soundThroughFlanger (values.data());
     values[ps::dry] = -60.0f;
     values[ps::bypass] = 0.0f;
     values[ps::freeze] = 0.0f;
-    auto wet = rehearse (heard, values, tempo, cancel);
-    for (std::size_t i = 0; i < wet.channel[0].size(); ++i) // (-60 dB is not nothing)
-        for (auto& c : wet.channel)
-            c[i] -= 0.001f * heard.channel[0][i] * (float) std::pow (10.0, 0.05 * (values[ps::inputGain] + values[ps::outputGain]));
+    auto wet = rehearse (heard, values, tempo, cancel); // (Dry all the way down is nothing at all)
     const double reference = heardLu + values[ps::inputGain] + values[ps::outputGain];
-    double amount = loudnessOf (wet) - reference, change = 0.0;
-    if (targetLu != nullptr && amount > -100.0)
+    if (carried) // the wet sound is all there is; the reverb is what the flanger leaves
+    {
+        p.togetherLu = loudnessOf (wet) - reference;
+        values[ps::onFlanger] = 0.0f;
+        p.amountLu = loudnessOf (rehearse (heard, values, tempo, cancel)) - reference - *carried;
+        return;
+    }
+    const double wetLu = loudnessOf (wet);
+    double amount = wetLu - reference, change = 0.0;
+    if (targetLu != nullptr && wetLu > -100.0) // (of silence no level makes a reverb)
     {
         const double level = std::clamp (values[ps::wet] + *targetLu - amount, -60.0, 6.0);
         change = std::round (10.0 * level) / 10.0 - values[ps::wet];
@@ -412,7 +423,7 @@ void Advisor::play (Proposal& p, std::vector<float> values, const double* target
         for (auto& c : wet.channel)
             for (std::size_t i = 0; i < c.size(); ++i)
                 c[i] = g * c[i] + d * heard.channel[0][i];
-        p.togetherLu = loudnessOf (wet) - reference - dry;
+        p.togetherLu = loudnessOf (wet) - reference;
     }
 }
 
@@ -459,6 +470,16 @@ Proposal Advisor::propose (const Taste& taste, int algorithm, space::Cancel canc
     };
     replace (ps::onEarly, 1);
     replace (ps::onLate, 1);
+    replace (ps::onConv, 0); // (a second room under the one that is worked out)
+    const bool freed = ps::soundThroughFlanger (now.data()).has_value();
+    if (freed) // the wet way is for the reverb now: the direct sound takes its own
+    {
+        replace (ps::onFlanger, 0);
+        replace (ps::dry, 0);
+    }
+    constexpr int kEarly = (int) Node::EarlyReflections, kLate = (int) Node::LateTail;
+    for (const auto& [from, to, percent] : { std::tuple { kInputSource, kEarly, 100.0 }, { kInputSource, kLate, 100.0 }, { kEarly, kLate, 100.0 * ps::defaultSend (kEarly, kLate) }, { kEarly, kWetOutput, 100.0 }, { kLate, kWetOutput, 100.0 } })
+        replace (ps::sendIndex (from, to), percent); // (some presets feed other nodes, or none)
     replace (ps::algorithm, algorithm);
     replace (ps::size, s.model->size);
     replace (ps::decay, std::round (100.0 * s.decay) / 100.0);
@@ -491,6 +512,10 @@ Proposal Advisor::propose (const Taste& taste, int algorithm, space::Cancel canc
         if (std::abs (s.preDelayMs - 60000.0 / tempo * part) < 0.05)
             note = std::string (", ") + name + " at " + number (tempo, 0) + " BPM";
     p.reasons.push_back ("Pre-delay " + number (s.preDelayMs, 0) + " ms" + note + "; low cut " + number (s.lowCut, 0) + " Hz.");
+    if (now[ps::onConv] > 0.5f)
+        p.reasons.push_back ("The convolution is switched off: it would be a second reverb.");
+    if (freed)
+        p.reasons.push_back ("The flanger that carried the direct sound is switched off, and Dry is up.");
     p.reasons.push_back ("Reverb " + number (-p.amountLu, 1) + " LU below the source, measured by playing it; it covers " + number (100.0 * e.covered, 0) + " % of the source's detail.");
     p.valid = true;
     return p;

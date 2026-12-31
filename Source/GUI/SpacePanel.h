@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GUI/Controls.h"
+#include "Plugin/ParameterLayout.h"
 #include "Plugin/SpaceTaker.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -39,7 +40,7 @@ private:
     struct Row
     {
         juce::ToggleButton button;
-        juce::String detail;
+        juce::String detail, unticked; // what it says, and what it says switched off (empty: the same)
         juce::Colour colour;
         juce::Rectangle<int> area;
         bool there = false;
@@ -55,14 +56,14 @@ private:
 
     juce::AudioProcessorValueTreeState& state;
     reverb::plugin::SpaceTaker& taker;
+    reverb::plugin::ParameterReader reader;
     std::function<double()> tempo;
     juce::TextButton browseButton { "BROWSE..." }, stopButton { "STOP" }, applyButton { "APPLY" };
     juce::ToggleButton neuralButton { "NEURAL" };
     std::array<Row, (std::size_t) kParts> rows;
     std::shared_ptr<const reverb::plugin::TakenSpace> taken;
-    juce::File lastFile;
     std::uint64_t seen = ~std::uint64_t {};
-    bool dropping = false, busy = false;
+    bool dropping = false, busy = false, inForce = false;
     juce::Rectangle<int> dropArea, listArea, resultArea;
     std::unique_ptr<juce::FileChooser> chooser;
 

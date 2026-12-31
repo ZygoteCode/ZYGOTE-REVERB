@@ -295,8 +295,8 @@ namespace
             {
                 auto unpack = [&best, seconds] (const std::vector<double>& p) {
                     Track t = best;
-                    t.centre = 1.0e-3 * p[0];
-                    t.depth = 1.0e-3 * std::clamp (p[1], 0.1, 1000.0 * t.centre);
+                    t.centre = 1.0e-3 * std::max (p[0], 0.1);
+                    t.depth = 1.0e-3 * std::clamp (p[1], 0.1, std::max (p[0], 0.1));
                     t.rate = std::clamp (p[2], 0.03, 12.0);
                     t.phase = p[3] - 0.5 * (p[2] - best.rate) * seconds;
                     if (t.pair)
@@ -774,9 +774,10 @@ double trueMix (const Sweep& heard, const Recording& rest, const Recording& dire
     const ScopedFlushDenormals quick;
     if (! heard.found() || heard.mix == 0.0)
         return heard.mix;
-    // The same movement elsewhere: a quarter of a cycle later, around another delay.
+    // The same movement elsewhere: a quarter of a cycle later, around another delay (within the reach of the measure).
     Sweep known = heard;
-    known.centreMs *= 1.27;
+    known.centreMs *= 1.27 * known.centreMs < 44.0 ? 1.27 : 1.0 / 1.27;
+    known.depthMs = std::min (known.depthMs, 0.9 * known.centreMs);
     known.phase += 0.25;
     Recording y = rest;
     for (int c = 0; c < y.numChannels(); ++c)
@@ -799,8 +800,11 @@ Recording withoutSweep (const Recording& x, const Sweep& s)
     if (! s.found())
         return x;
     const ScopedFlushDenormals quick;
+    // (What takes the copy away comes back by mix less feedback: at 1 that would never end. Of a copy as loud as the sound a tenth stays.)
+    Sweep safe = s;
+    safe.mix = std::clamp (s.mix, s.feedback - 0.9, s.feedback + 0.9);
     Recording y = x;
-    undoAll (x.channel, y.channel, x.numChannels(), s, kRate);
+    undoAll (x.channel, y.channel, x.numChannels(), safe, kRate);
     return y;
 }
 } // namespace zygote::reverb::space

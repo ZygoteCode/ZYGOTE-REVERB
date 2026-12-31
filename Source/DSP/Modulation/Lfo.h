@@ -37,15 +37,20 @@ public:
         rng.setSeed (seed);
         previousTarget = rng.nextBipolar();
         nextTarget = rng.nextBipolar();
+        atStart = { rng, previousTarget, nextTarget };
     }
 
     /** Sets the phase in cycles [0, 1). */
     void setPhase (double cycles) noexcept { phase = cycles - std::floor (cycles); }
     [[nodiscard]] double getPhase() const noexcept { return phase; }
 
+    /** The same course again from the start: a render after a reset repeats itself. */
     void reset (double phaseCycles = 0.0) noexcept
     {
         setPhase (phaseCycles);
+        rng = atStart.rng;
+        previousTarget = atStart.previous;
+        nextTarget = atStart.next;
         slewed = 0.0;
         held = 0.0;
     }
@@ -96,6 +101,11 @@ private:
     double phase = 0.0, increment = 0.0;
     Random rng;
     double previousTarget = 0.0, nextTarget = 0.0, held = 0.0, slewed = 0.0;
+    struct
+    {
+        Random rng;
+        double previous = 0.0, next = 0.0;
+    } atStart; // what the random shapes begin with
 };
 
 } // namespace zygote::reverb
@@ -135,6 +145,14 @@ public:
         rate = hz;
         if (! running)
             settleRate();
+    }
+    /** For an oscillator that was at rest and joins others: it takes the rate that `other` has at this moment and glides with it, or
+        begins with its own (nullptr). */
+    void joinRate (const ControlRateLfo* other) noexcept
+    {
+        rateNow = other != nullptr ? other->rateNow : rate;
+        rateStage = other != nullptr ? other->rateStage : rate;
+        now.lfo.setRate (rateNow);
     }
     void setSeed (std::uint64_t seed) noexcept { now.lfo.setSeed (seed); }
     void setPhase (double cycles) noexcept

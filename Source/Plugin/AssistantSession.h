@@ -2,7 +2,9 @@
 
 #include "DSP/Analysis/Advisor.h"
 #include "DSP/Analysis/SpectrumTap.h"
+#include "Plugin/Audition.h"
 #include "Plugin/EditHistory.h"
+#include "Plugin/ParameterLayout.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -19,8 +21,9 @@ namespace zygote::reverb::plugin
     compare them two at a time and learns from the answers. Everything here runs on the message thread, but for the working out. It
     belongs to the processor: the editor may close and open again in the middle of it.
 
-    What is heard during the comparison are the plug-in's own controls, set without undo steps; KEEP makes one step of the whole, BACK
-    puts everything as it was. */
+    What is compared is heard in place of the controls' own values (Audition), and only while the page is in sight. The controls stay where
+    they are: whatever happens in the middle of a comparison - a session saved, a render, an undo - knows nothing of it. KEEP moves them, as
+    one undo step; BACK has nothing to put back. */
 class AssistantSession
 {
 public:
@@ -39,18 +42,21 @@ public:
         B
     };
 
-    AssistantSession (juce::AudioProcessorValueTreeState& state, const SpectrumTap& tap, EditHistory& history, std::function<double()> sampleRate, std::function<double()> tempo);
+    AssistantSession (juce::AudioProcessorValueTreeState& state, const SpectrumTap& tap, EditHistory& history, Audition& audition, std::function<double()> sampleRate,
+                      std::function<double()> tempo);
     ~AssistantSession();
 
-    /** Called some thirty times a second while the panel shows: collects the input, fetches what has been worked out. */
+    /** Called some thirty times a second while there is a panel: collects the input, fetches what has been worked out. */
     void update();
+    /** The page is in sight, or not: out of sight the plug-in sounds as its controls say, and the session waits. */
+    void setAudible (bool inSight);
 
     void listen();                    // starts over
-    void hear (Slot slot);            // applies one of the settings under comparison
+    void hear (Slot slot);            // one of the settings under comparison
     void answer (int which);          // TasteFinder's answers, 0 .. 4: the next pair is worked out
     void finish();                    // enough questions: the setting for the taste as far as it is known
-    void keep();                      // the setting heard now stays, as one undo step
-    void back();                      // everything as before
+    void keep();                      // the controls take the setting heard now, as one undo step
+    void back();                      // the session is over, or given up in the middle of listening or working
     void forgetTaste();               // what earlier sessions taught
     /** The ears were wrong: this is "drums", "vocal", "sustained", "plucked" or "full mix". The questions start over. */
     void setKind (const std::string& kind);
@@ -95,19 +101,24 @@ private:
     void ask();                                   // works out the next pair
     void proposeFound(); // works out the setting of the taste
     [[nodiscard]] std::vector<float> valuesNow() const;
-    void set (const std::vector<std::pair<int, float>>& values);
+    /** Whether several of the controls under comparison have moved at once: another preset or slot, an undo, a session loaded. */
+    [[nodiscard]] bool settingReplaced();
     void loadTaste();
     void saveTaste();
 
     juce::AudioProcessorValueTreeState& state;
     const SpectrumTap& tap;
     EditHistory& history;
+    Audition& audition;
     std::function<double()> sampleRate, tempo;
+    ParameterReader reader;
+    bool audible = false;
 
     Stage stage = Stage::Idle;
     Slot heard = Slot::Before;
     juce::String problem;
-    std::vector<float> recording, valuesBefore;
+    std::vector<float> recording, valuesBefore, valuesSeen;
+    float outputHeard = 0.0f; // where Output stood when the setting heard now was put on: its correction goes from there
     std::int64_t readPosition = -1;
     double recordingRate = 48000.0;
     SourceProfile profile;

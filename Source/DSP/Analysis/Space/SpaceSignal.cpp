@@ -65,7 +65,6 @@ Recording Recording::from (const std::vector<std::vector<float>>& channels, doub
         return r;
     const std::size_t length = std::min (channels[0].size(), (std::size_t) (mostSeconds * fs)), start = startOf (channels, length, fs);
     const int count = std::min<int> (2, (int) channels.size());
-    double both = 0.0, apart = 0.0;
     forEach (count, 2, [&] (int c) {
         const auto& x = channels[(std::size_t) c];
         std::vector<float> part (x.begin() + (std::ptrdiff_t) std::min (start, x.size()), x.begin() + (std::ptrdiff_t) std::min (start + length, x.size()));
@@ -78,13 +77,18 @@ Recording Recording::from (const std::vector<std::vector<float>>& channels, doub
     if (count == 2)
     {
         r.channel[1].resize (r.channel[0].size(), 0.0f);
+        double left = 0.0, right = 0.0, cross = 0.0;
         for (std::size_t i = 0; i < r.channel[0].size(); ++i)
         {
             const double a = r.channel[0][i], b = r.channel[1][i];
-            both += a * a + b * b;
-            apart += (a - b) * (a - b);
+            left += a * a;
+            right += b * b;
+            cross += a * b;
         }
-        r.stereo = apart > 1.0e-6 * both;
+        // One sound at two levels has no sides: a mono recording, panned or not, or with one channel silent or upside down. The louder one tells all.
+        r.stereo = left * right - cross * cross > 1.0e-6 * (left + right) * (left + right);
+        if (! r.stereo && right > left)
+            std::swap (r.channel[0], r.channel[1]);
     }
     if (! r.stereo)
         r.channel[1].clear();

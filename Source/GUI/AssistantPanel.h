@@ -17,6 +17,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void visibilityChanged() override { session.setAudible (isVisible()); }
     void mouseDown (const juce::MouseEvent& e) override;
     /** Pulls the state of the session now (tools and tests). */
     void refresh();

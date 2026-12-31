@@ -25,14 +25,20 @@ namespace
 AssistantPanel::AssistantPanel (reverb::plugin::AssistantSession& s) : session (s)
 {
     listenButton.setTooltip ("Play the source, without other reverb, and press this: ten seconds of the input are listened to. Then thousands of settings are weighed on it.");
-    listenButton.onClick = [this] { session.listen(); refresh(); };
-    forgetButton.setTooltip ("Forgets what earlier sessions taught about your taste.");
+    listenButton.onClick = [this] {
+        if (const auto stage = session.getStage(); stage == Stage::Listening || stage == Stage::Working)
+            session.back(); // (STOP)
+        else
+            session.listen();
+        refresh();
+    };
+    forgetButton.setTooltip ("Forgets what earlier sessions taught about your taste, for every kind of source. The questions start over.");
     forgetButton.onClick = [this] { session.forgetTaste(); refresh(); };
     finishButton.setTooltip ("Enough questions: hear the setting for your taste as far as it is known.");
     finishButton.onClick = [this] { session.finish(); refresh(); };
-    keepButton.setTooltip ("Keeps the setting you hear now, as one undo step.");
+    keepButton.setTooltip ("The controls take the setting you hear now, as one undo step. What you have moved yourself in the meantime stays yours.");
     keepButton.onClick = [this] { session.keep(); refresh(); };
-    backButton.setTooltip ("Everything as it was before LISTEN.");
+    backButton.setTooltip ("Ends the comparison. The controls have never moved: you hear your own setting again.");
     backButton.onClick = [this] { session.back(); refresh(); };
     beforeButton.setTooltip ("The setting from before, at the same loudness.");
     beforeButton.onClick = [this] { session.hear (Slot::Before); refresh(); };
@@ -64,6 +70,7 @@ AssistantPanel::AssistantPanel (reverb::plugin::AssistantSession& s) : session (
 AssistantPanel::~AssistantPanel()
 {
     stopTimer();
+    session.setAudible (false); // (the window closes: the plug-in sounds as its controls say)
 }
 
 void AssistantPanel::refresh()
@@ -76,8 +83,7 @@ void AssistantPanel::refresh()
         return;
     seen = session.getSerial();
     const bool comparing = stage == Stage::Comparing, found = stage == Stage::Found;
-    listenButton.setButtonText (stage == Stage::Idle ? "LISTEN" : "LISTEN AGAIN");
-    listenButton.setEnabled (stage != Stage::Working);
+    listenButton.setButtonText (stage == Stage::Idle ? "LISTEN" : stage == Stage::Listening || stage == Stage::Working ? "STOP" : "LISTEN AGAIN");
     for (auto& b : answers)
         b.setVisible (comparing);
     finishButton.setVisible (comparing && session.getQuestion() > 1);
@@ -213,7 +219,7 @@ void AssistantPanel::paint (juce::Graphics& g)
     title (sourceArea.withY (sourceArea.getY() - 32), "ASSISTANT", "Hears your source, weighs thousands of settings, then asks you.");
     title (compareArea.withY (compareArea.getY() - 32), found ? "FOR YOUR TASTE" : comparing || working ? "WHICH SUITS THE SOURCE BETTER?" : "COMPARE",
            comparing ? (session.getAxis() < 0 ? juce::String ("First the kind of space. ") : juce::String ("This pair: ") + kAxisWords[juce::jlimit (0, 3, session.getAxis())] + ". ") + "Both at the same loudness; let the source play."
-                     : found ? juce::String ("Before and after, at the same loudness.") : juce::String ("Two settings at a time, set on the plug-in itself. Stop whenever you like."));
+                     : found ? juce::String ("Before and after, at the same loudness.") : juce::String ("Two settings at a time. Your controls stay as they are until KEEP."));
     title (tasteArea.withY (tasteArea.getY() - 32), "YOUR TASTE",
            session.getSessionsKnown() > 0 ? "Learnt from " + juce::String (session.getSessionsKnown()) + (session.getSessionsKnown() == 1 ? " session" : " sessions") + " with this kind of source."
                                           : juce::String ("Against the first proposal. Kept on this computer only."));

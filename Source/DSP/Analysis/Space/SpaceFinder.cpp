@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
+#include <tuple>
 
 namespace zygote::reverb::space
 {
@@ -230,6 +232,8 @@ void SpaceFinder::prepareShapes (const Plan& p, Cancel cancel)
         q.earlyDb = 0.0;
         q.reverbDb = 0.0;
         q.toneDb.fill (0.0);
+        q.echo = {}; // (the room alone)
+        q.sweep = {};
         auto v = ps::defaultValues();
         for (const auto& [index, value] : values (only, q, {}))
             v[(std::size_t) index] = value;
@@ -339,25 +343,37 @@ void SpaceFinder::chooseStructure (Plan& p, const Moments& wanted, bool keep) co
     p.earlyDb = best[first].earlyDb;
 }
 
-std::vector<std::pair<int, float>> SpaceFinder::values (const Findings& f, const Plan& p, const Choice& c)
+std::vector<std::pair<int, float>> SpaceFinder::values (const Findings& f, const Plan& p, const Choice& c, const std::vector<float>* own)
 {
     std::vector<std::pair<int, float>> v;
-    auto set = [&v] (int index, double value) {
+    auto entry = [&v] (int index) { return std::find_if (v.begin(), v.end(), [index] (const auto& e) { return e.first == index; }); };
+    auto set = [&] (int index, double value) { // (the last word counts)
         const auto& s = ps::specs()[(std::size_t) index];
-        v.emplace_back (index, (float) std::clamp (value, (double) s.min, (double) s.max));
+        const auto within = (float) std::clamp (value, (double) s.min, (double) s.max);
+        if (const auto at = entry (index); at != v.end())
+            at->second = within;
+        else
+            v.emplace_back (index, within);
     };
     auto send = [&set] (int source, int destination, double percent) { set (ps::sendIndex (source, destination), percent); };
-    // The repeats into the room as well, as strong as they are heard, or past it.
-    auto repeatsToRoom = [&] (int node) {
-        const double percent = f.reverberant && p.echo.throughRoom ? 100.0 * std::min (1.0, p.echo.level) : 0.0;
-        send (node, (int) Node::EarlyReflections, percent);
-        send (node, (int) Node::LateTail, percent);
-    };
-    const bool room = f.reverberant && (c.space || c.tail || c.tone || c.width || c.level), echo = c.echo && p.echo.found(), sweep = c.sweep && p.sweep.found();
-    const bool flanger = sweep && (p.sweep.isFlanger() || p.sweep.mix < 0.0 || std::abs (p.sweep.feedback) > 0.69), chorus = sweep && ! flanger;
-    constexpr int kEr = (int) Node::EarlyReflections, kLate = (int) Node::LateTail, kDelay = (int) Node::Delay, kPing = (int) Node::PingPong, kChorus = (int) Node::Chorus, kFlanger = (int) Node::Flanger;
+    auto of = [own] (int index) { return own != nullptr ? (double) (*own)[(std::size_t) index] : (double) ps::specs()[(std::size_t) index].def; };
 
-    if (f.reverberant && c.space)
+    // Whose the nodes are. A part that is chosen becomes what it is on the recording: if there is nothing of the kind on it, it is switched
+    // off. A part that is not chosen stays as its user has it, and sounds as before.
+    constexpr int kEr = (int) Node::EarlyReflections, kLate = (int) Node::LateTail, kDelay = (int) Node::Delay, kPing = (int) Node::PingPong, kChorus = (int) Node::Chorus, kFlanger = (int) Node::Flanger;
+    constexpr int kSwitch[kNumNodes] { ps::onEarly, ps::onLate, ps::onDelay, ps::onPingPong, ps::onChorus, ps::onFlanger, ps::onDiffusion, ps::onConv };
+    const bool taken[kNumNodes] { c.space, c.space, c.echo, c.echo, c.sweep, c.sweep, c.space, c.space }; // (a second room, or a diffuser before the output, would lie on top of the copy)
+    for (int node = 0; node < kNumNodes; ++node)
+        if (taken[node])
+            set (kSwitch[node], 0);
+    auto plays = [&] (int node) {
+        const auto at = entry (kSwitch[node]);
+        return at != v.end() ? at->second > 0.5f : own != nullptr && of (kSwitch[node]) > 0.5;
+    };
+    const bool reverb = f.reverberant, room = reverb && (c.space || c.tail || c.tone || c.width || c.level), echo = c.echo && p.echo.found(), sweep = c.sweep && p.sweep.found();
+    const bool flanger = sweep && p.sweep.isFlanger(), chorus = sweep && ! flanger;
+
+    if (reverb && c.space)
     {
         set (ps::engine, 0);
         set (ps::onEarly, 1);
@@ -374,7 +390,7 @@ std::vector<std::pair<int, float>> SpaceFinder::values (const Findings& f, const
         send (kEr, kWetOutput, 100);
         send (kLate, kWetOutput, 100);
     }
-    if (f.reverberant && c.tail)
+    if (reverb && c.tail)
     {
         set (ps::decay, p.decay);
         set (ps::lowDecay, p.lowDecay);
@@ -386,7 +402,7 @@ std::vector<std::pair<int, float>> SpaceFinder::values (const Findings& f, const
         for (const int i : { ps::decB1On, ps::decB2On, ps::slopes, ps::freeze, ps::shimAmount, ps::gateOn, ps::toneCorrection, ps::adDepth })
             set (i, 0);
     }
-    if (f.reverberant && c.tone)
+    if (c.tone)
     {
         set (ps::wetLowCut, 20);
         set (ps::wetHighCut, 20000);
@@ -396,6 +412,9 @@ std::vector<std::pair<int, float>> SpaceFinder::values (const Findings& f, const
         set (ps::eqOnIndex ((int) ps::EqSlot::Output), 0);
         set (ps::geqIndex ((int) ps::GeqSlot::Input, ps::GeqField::Bands), 0);
         set (ps::geqIndex ((int) ps::GeqSlot::Output, ps::GeqField::Bands), 0);
+    }
+    if (reverb && c.tone)
+    {
         const bool narrows = p.ownWidth && c.width && f.stereo;
         const bool any = narrows || std::any_of (p.toneDb.begin(), p.toneDb.end(), [] (double g) { return g != 0.0; });
         for (const auto slot : { ps::EqSlot::Early, ps::EqSlot::Late })
@@ -423,77 +442,101 @@ std::vector<std::pair<int, float>> SpaceFinder::values (const Findings& f, const
             }
         }
     }
-    if (f.reverberant && c.width && f.stereo)
-        set (ps::width, p.ownWidth && c.tone ? 100.0 : p.width);
+    if (c.width && f.stereo)
+    {
+        set (ps::width, reverb && ! (p.ownWidth && c.tone) ? p.width : 100.0);
+        set (ps::bassMono, 0);
+    }
 
     // Levels. Wet carries the loudest part, the others are set against it: the tail with Tail Level, the effects with their way out. A
     // flanger is the whole sound, direct part included: it goes through at 0 dB, and Dry is off.
     const double echoDb = echo ? 20.0 * std::log10 (std::max (p.echo.level, 1.0e-4)) : -200.0, chorusDb = chorus ? 20.0 * std::log10 (std::max (std::abs (p.sweep.mix), 1.0e-4)) : -200.0;
     const double reverbDb = room ? p.reverbDb : -200.0;
-    double wet = std::max ({ reverbDb, echoDb, chorusDb });
-    if (flanger)
-        wet = std::max (wet, 0.0);
+    const bool ownLevel = ! (reverb && (c.level || c.space)); // of the first reflections and the tail
+    // How the direct sound of the user goes: by Dry, or through a flanger with Dry all the way down. If that flanger goes, Dry has to come back.
+    // With both down the plug-in is on a send, where the direct sound must not come through it.
+    const auto carried = own != nullptr ? ps::soundThroughFlanger (own->data()) : std::nullopt;
+    const bool onSend = own != nullptr && of (ps::dry) <= -59.9 && ! carried, freed = carried && c.sweep && ! flanger;
+    // What stays its user's stays as loud against the direct sound as it was, wherever Wet and Dry go; also what came out through a diffuser that
+    // is taken away.
+    constexpr int kDiffuser = (int) Node::Diffusion;
+    const double before = of (ps::wet) - (carried ? *carried : onSend ? 0.0 : of (ps::dry));
+    auto wayOut = [&] (int node) {
+        const double through = taken[kDiffuser] && of (ps::onDiffusion) > 0.5 && node != kDiffuser ? 0.01 * of (ps::sendIndex (node, kDiffuser)) * of (ps::sendIndex (kDiffuser, kWetOutput)) : 0.0;
+        return std::min (100.0, of (ps::sendIndex (node, kWetOutput)) + through);
+    };
+    auto stays = [&] (int node) { return own != nullptr && ! taken[node] && plays (node) && wayOut (node) > 0.0 && (ownLevel || (node != kEr && node != kLate)); };
+    const bool sets = (room || echo || sweep || freed) && (c.level || flanger || freed); // Wet and Dry
+    double wet = std::max ({ reverbDb, echoDb, chorusDb, flanger ? 0.0 : -200.0 });
+    for (int node = 0; node < kNumNodes; ++node)
+        if (sets && stays (node))
+            wet = std::max (wet, before);
+    const bool any = wet > -100.0;
     wet = std::clamp (wet, -60.0, 6.0);
-    if (room || echo || sweep)
+    if (sets)
     {
-        if (c.level || flanger)
-        {
+        if (any)
             set (ps::wet, std::round (10.0 * wet) / 10.0);
-            set (ps::dry, flanger ? -60.0 : 0.0);
-            for (const int i : { ps::duckRange, ps::tgAmount })
+        if (! onSend)
+            set (ps::dry, flanger || (carried && ! freed) ? -60.0 : 0.0);
+        for (const int i : { ps::duckRange, ps::tgAmount, ps::gateOn })
+            set (i, 0);
+    }
+    for (int node = 0; node < kNumNodes; ++node)
+        if (stays (node))
+            if (const double now = wayOut (node), then = now * (sets ? gain (before - wet) : 1.0); then != of (ps::sendIndex (node, kWetOutput)))
+                send (node, kWetOutput, then);
+    if (! ownLevel)
+        for (const auto& [control, node, level] : { std::tuple { ps::lateLevel, kLate, reverbDb - wet }, { ps::earlyLevel, kEr, reverbDb - wet + p.earlyDb } })
+        {
+            const double within = std::clamp (level, -24.0, 12.0);
+            set (control, within);
+            if (level < within) // (what lies below the end of the control goes to the way out)
+                send (node, kWetOutput, (c.space ? 100.0 : of (ps::sendIndex (node, kWetOutput))) * gain (level - within));
+        }
+
+    auto round = [] (double x) { return std::round (x * 1000.0) / 1000.0; };
+    if (echo)
+    {
+        const int node = p.echo.kind == Echo::Kind::Delay ? kDelay : kPing;
+        set (kSwitch[node], 1);
+        if (node == kDelay)
+        {
+            set (ps::dlyMode, 0);
+            set (ps::dlySync, 0);
+            set (ps::dlyTimeL, round (p.echo.timeMs[0]));
+            set (ps::dlyTimeR, round (p.echo.timeMs[1]));
+            set (ps::dlyFeedback, 100.0 * p.echo.feedback);
+            set (ps::dlyLowCut, p.echo.lowCutHz);
+            set (ps::dlyHighCut, p.echo.highCutHz);
+            for (const int i : { ps::dlyCross, ps::dlyDrive, ps::dlyDiffusion, ps::dlyWow, ps::dlyFlutter, ps::dlyDuck, ps::dlyFreeze, ps::dlyReverse, ps::dlyPitch })
                 set (i, 0);
         }
-        if (room && (c.level || c.space))
+        else
         {
-            const double tail = std::clamp (reverbDb - wet, -24.0, 12.0);
-            set (ps::lateLevel, tail);
-            set (ps::earlyLevel, std::clamp (tail + p.earlyDb, -24.0, 12.0));
+            set (ps::ppInput, p.echo.rightFirst ? 1 : 0);
+            set (ps::ppStages, 2);
+            set (ps::ppSync, 0);
+            set (ps::ppTime, round (p.echo.timeMs[0]));
+            set (ps::ppFeedback, 100.0 * p.echo.feedback);
+            set (ps::ppWidth, 100.0 * p.echo.width);
+            set (ps::ppLowCut, p.echo.lowCutHz);
+            set (ps::ppHighCut, p.echo.highCutHz);
+            for (const int i : { ps::ppAsym, ps::ppMono, ps::ppDiffusion, ps::ppMod, ps::ppFreeze })
+                set (i, 0);
         }
-    }
-    auto round = [] (double x) { return std::round (x * 1000.0) / 1000.0; };
-    if (echo && p.echo.kind == Echo::Kind::Delay)
-    {
-        set (ps::onDelay, 1);
-        set (ps::onPingPong, 0);
-        set (ps::dlyMode, 0);
-        set (ps::dlySync, 0);
-        set (ps::dlyTimeL, round (p.echo.timeMs[0]));
-        set (ps::dlyTimeR, round (p.echo.timeMs[1]));
-        set (ps::dlyFeedback, 100.0 * p.echo.feedback);
-        set (ps::dlyLowCut, p.echo.lowCutHz);
-        set (ps::dlyHighCut, p.echo.highCutHz);
-        for (const int i : { ps::dlyCross, ps::dlyDrive, ps::dlyDiffusion, ps::dlyWow, ps::dlyFlutter, ps::dlyDuck, ps::dlyFreeze, ps::dlyReverse, ps::dlyPitch })
-            set (i, 0);
         set (ps::eqOnIndex ((int) ps::EqSlot::Delay), 0);
         set (ps::eqOnIndex ((int) ps::EqSlot::Feedback), 0);
-        repeatsToRoom (kDelay);
-        send (kInputSource, kDelay, 100);
-        send (kDelay, kWetOutput, 100.0 * std::min (1.0, gain (echoDb - wet)));
-    }
-    if (echo && p.echo.kind == Echo::Kind::PingPong)
-    {
-        set (ps::onPingPong, 1);
-        set (ps::onDelay, 0);
-        set (ps::ppInput, p.echo.rightFirst ? 1 : 0);
-        set (ps::ppStages, 2);
-        set (ps::ppSync, 0);
-        set (ps::ppTime, round (p.echo.timeMs[0]));
-        set (ps::ppFeedback, 100.0 * p.echo.feedback);
-        set (ps::ppWidth, 100.0 * p.echo.width);
-        set (ps::ppLowCut, p.echo.lowCutHz);
-        set (ps::ppHighCut, p.echo.highCutHz);
-        for (const int i : { ps::ppAsym, ps::ppMono, ps::ppDiffusion, ps::ppMod, ps::ppFreeze })
-            set (i, 0);
-        set (ps::eqOnIndex ((int) ps::EqSlot::Delay), 0);
-        set (ps::eqOnIndex ((int) ps::EqSlot::Feedback), 0);
-        repeatsToRoom (kPing);
-        send (kInputSource, kPing, 100);
-        send (kPing, kWetOutput, 100.0 * std::min (1.0, gain (echoDb - wet)));
+        // The repeats go into the room as well, as strong as they are heard, or past it.
+        const double percent = reverb && p.echo.throughRoom ? 100.0 * std::min (1.0, p.echo.level) : 0.0;
+        send (node, kEr, percent);
+        send (node, kLate, percent);
+        send (kInputSource, node, 100);
+        send (node, kWetOutput, 100.0 * std::min (1.0, gain (echoDb - wet)));
     }
     if (chorus)
     {
         set (ps::onChorus, 1);
-        set (ps::onFlanger, 0);
         set (ps::choMode, 1);
         set (ps::choVoices, 1);
         set (ps::choDelay, round (p.sweep.centreMs));
@@ -512,7 +555,6 @@ std::vector<std::pair<int, float>> SpaceFinder::values (const Findings& f, const
     if (flanger)
     {
         set (ps::onFlanger, 1);
-        set (ps::onChorus, 0);
         set (ps::flaMode, 0);
         set (ps::flaManual, round (p.sweep.centreMs));
         set (ps::flaDepth, 100.0 * p.sweep.depthMs / std::max (p.sweep.centreMs, 0.05));
@@ -524,6 +566,22 @@ std::vector<std::pair<int, float>> SpaceFinder::values (const Findings& f, const
         set (ps::modLowDepth, 100);
         send (kInputSource, kFlanger, 100);
         send (kFlanger, kWetOutput, 100.0 * gain (-wet));
+    }
+
+    // Between the parts nothing passes that does not on the recording: no reverb into the chorus, no chorus into the room. (What its user keeps
+    // may go on feeding the room.)
+    for (int to = 0; to < kNumNodes; ++to)
+        for (int from = 0; from < kNumNodes; ++from)
+            if (const int index = from != to ? ps::sendIndex (from, to) : -1; index >= 0 && taken[to] && plays (to) && plays (from) && entry (index) == v.end())
+                if (taken[from] || (to != kEr && to != kLate))
+                    set (index, 0);
+    // And no slot of the modulation matrix moves what the copy has set.
+    for (int slot = 0; slot < ps::kModSlots && own != nullptr; ++slot)
+    {
+        const auto& targets = ps::modulationTargets();
+        const auto target = (std::size_t) std::max (0.0, std::round (of (ps::modTargetIndex (slot))));
+        if (of (ps::modSourceIndex (slot)) > 0.5 && of (ps::modAmountIndex (slot)) != 0.0 && target < targets.size() && entry (targets[target]) != v.end())
+            set (ps::modAmountIndex (slot), 0);
     }
     return v;
 }

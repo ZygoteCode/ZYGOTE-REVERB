@@ -127,7 +127,10 @@ regressione dedicato.)
 
 Un solo LFO per tutte le voci, una velocità sola, le stesse voci sui due lati e la destra avanti di *Chorus Phase* (0–180°, di serie 90°): un'immagine che si ripete sempre uguale, come nei chorus a
 bucket brigade. Al più quattro voci per lato. Con *Low Depth* al 100 % legge linee a banda intera, senza la rotazione di fase del crossover: è la forma esatta che [Prendi lo spazio](SPACE.md)
-sa riconoscere su una registrazione. I due modi hanno voci separate: cambiando modo l'uno sfuma nell'altro.
+sa riconoscere su una registrazione. I due modi hanno voci separate: cambiando modo l'uno sfuma nell'altro. Una voce che si aggiunge prende la velocità che le altre hanno in quel momento, anche a metà di un
+cambio: tutte restano in passo.
+
+Dopo un reset ogni LFO a caso ricomincia dalla stessa serie: due rendering dello stesso brano sono identici.
 
 ## 6. Flanger
 

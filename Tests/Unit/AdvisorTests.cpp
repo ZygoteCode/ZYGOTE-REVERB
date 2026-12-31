@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 using namespace zygote::reverb;
@@ -203,6 +204,83 @@ TEST_CASE ("Taste moves the settings the way it says", "[advisor]")
     CHECK (std::adjacent_find (all.begin(), all.end()) == all.end());
     CHECK (indices (with (Taste::Near, 1.5)) == all);
     CHECK (indices (advisor.propose ({}, advisor.characters()[1])) == all);
+}
+
+TEST_CASE ("The assistant's reverb is heard whatever preset it starts from", "[advisor]")
+{
+    // A preset that feeds the reverb nothing, with a convolution (its impulse response is unknown here) in its place.
+    using namespace params;
+    auto from = defaultValues();
+    for (const int to : { (int) Node::EarlyReflections, (int) Node::LateTail })
+        from[(std::size_t) sendIndex (kInputSource, to)] = 0.0f;
+    from[onEarly] = from[onLate] = 0.0f;
+    from[onConv] = 1.0f;
+    from[(std::size_t) sendIndex (kInputSource, (int) Node::Convolution)] = 100.0f;
+    from[(std::size_t) sendIndex ((int) Node::LateTail, kWetOutput)] = 40.0f;
+    auto x = drums (6.0, kFs);
+    for (float& v : x)
+        v *= 0.2f; // (soft: a silent reverb is far below it, and still no reverb)
+    Advisor a;
+    REQUIRE (a.listen (x, kFs, 120.0, from));
+    const auto p = a.propose ({}, 0);
+    REQUIRE (p.valid);
+    auto values = from;
+    for (const auto& [index, value] : p.values)
+        values[(std::size_t) index] = value;
+    CHECK (values[onConv] == 0.0f);
+    CHECK (values[wet] > -30.0f);
+    CHECK (values[wet] < 0.0f);
+    CHECK_THAT (p.amountLu, WithinAbs (a.judge (values).amountLu, 0.2));
+    CHECK (p.amountLu > -30.0);
+    // What cannot be heard at all is not turned up either.
+    auto mute = from;
+    mute[onConv] = 0.0f;
+    CHECK (a.judge (mute).amountLu < -60.0);
+}
+
+TEST_CASE ("The assistant frees the sound that a flanger carries", "[advisor]")
+{
+    using namespace params;
+    auto from = defaultValues();
+    from[dry] = -60.0f;
+    from[wet] = 0.0f;
+    from[onEarly] = from[onLate] = 0.0f;
+    from[onFlanger] = 1.0f;
+    from[(std::size_t) sendIndex (kInputSource, (int) Node::Flanger)] = from[(std::size_t) sendIndex ((int) Node::Flanger, kWetOutput)] = 100.0f;
+    Advisor a;
+    REQUIRE (a.listen (drums (6.0, kFs), kFs, 120.0, from));
+    const auto p = a.propose ({}, 0);
+    REQUIRE (p.valid);
+    CHECK (valueOf (p, onFlanger) == 0.0f);
+    CHECK (valueOf (p, dry) == 0.0f);
+    CHECK (p.amountLu < -5.0);
+    CHECK (p.amountLu > -30.0);
+    // What the setting does is measured on all of it: with little reverb about as loud as the source.
+    CHECK_THAT (p.togetherLu, WithinAbs (0.3, 1.0));
+    const auto was = a.judge (from);
+    CHECK (was.amountLu < -60.0);
+    CHECK (std::abs (was.togetherLu) < 6.0);
+    CHECK (was.togetherLu != 0.0);
+}
+
+TEST_CASE ("A sample that is no number does not reach the assistant's thoughts", "[advisor][robustness]")
+{
+    auto x = drums (6.0, kFs);
+    const auto clean = x;
+    x[5000] = std::numeric_limits<float>::quiet_NaN();
+    x[70000] = std::numeric_limits<float>::infinity();
+    Advisor a, b;
+    REQUIRE (a.listen (x, kFs, 120.0, params::defaultValues()));
+    REQUIRE (b.listen (clean, kFs, 120.0, params::defaultValues()));
+    const auto p = a.propose ({}, 0), q = b.propose ({}, 0);
+    REQUIRE (p.valid);
+    for (const auto& [index, value] : p.values)
+    {
+        INFO (params::specs()[(std::size_t) index].name);
+        CHECK (std::isfinite (value));
+    }
+    CHECK_THAT (p.decayS, WithinRel (q.decayS, 0.05));
+    CHECK_THAT (p.amountLu, WithinAbs (q.amountLu, 0.5));
 }
 
 TEST_CASE ("The assistant says no to silence", "[advisor]")

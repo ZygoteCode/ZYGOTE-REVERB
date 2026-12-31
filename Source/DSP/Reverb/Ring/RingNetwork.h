@@ -100,6 +100,16 @@ public:
     void setShimmer (const ShimmerSettings& s) noexcept;
     /** After a row of settings: builds what they have changed, once, if the network is not running. */
     void settle() noexcept;
+    /** For a network at rest while another one plays: from here on its settings are not built at once but by prepareSome(), a few lines
+        at a time (with a decay EQ they cost a lot). prepareSome() says when it is ready to sound. */
+    void prepareInSlices() noexcept
+    {
+        if (running)
+            return;
+        inSlices = stale = true;
+        building = pending = false;
+    }
+    [[nodiscard]] bool prepareSome (int samples) noexcept;
     /** Pattern of the taps, signs and all-passes, and the course of the modulation from the next reset() on. */
     void setSeed (std::uint64_t seed) noexcept;
 
@@ -130,7 +140,7 @@ public:
     [[nodiscard]] double lineLoopGainDb (int line, double freqHz) const noexcept;
     [[nodiscard]] double reverberationTime (double freqHz, int slope = 0) const noexcept;
     /** True while a change of settings is still on its way. */
-    [[nodiscard]] bool isDesigning() const noexcept { return pending || stage != Stage::Idle; }
+    [[nodiscard]] bool isDesigning() const noexcept { return pending || stage != Stage::Idle || inSlices; }
 
 private:
     static constexpr int kMaxTaps = 128;
@@ -185,6 +195,7 @@ private:
     [[nodiscard]] const Voice& target() const noexcept { return voices[(std::size_t) (stage == Stage::Idle ? active : 1 - active)]; }
     void changed() noexcept;
     void buildNow() noexcept;
+    [[nodiscard]] int linesDue (const Voice& v, int samples) noexcept;
     void layOut (Voice& v) const noexcept;
     void placeTaps (Voice& v, int first, int count, int budget, double energy, Random& rng) const noexcept;
     void shadeTaps (Voice& v) const noexcept;
@@ -221,6 +232,7 @@ private:
     int active = 0;
     Stage stage = Stage::Idle;
     bool pending = false, stale = true, running = false;
+    bool inSlices = false, building = false; // at rest: prepareSome() does the work; it has begun
     int designCursor = 0;
     double designShare = 0.0; // lines due
     double fade = 1.0, fadeStep = 0.0;

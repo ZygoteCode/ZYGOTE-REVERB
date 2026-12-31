@@ -44,7 +44,7 @@ ZygoteReverbProcessor::ZygoteReverbProcessor()
         [] (const juce::String& id) { return isExcludedFromPresets (id) && id != "bypass"; });
     history->getContext = [this] { return describeContext(); };
     history->setContext = [this] (const juce::String& context) { restoreContext (context); };
-    assistant = std::make_unique<AssistantSession> (state, *spectrum, *history, [this] { return getCurrentSampleRate(); }, [this] { return getLastTempo(); });
+    assistant = std::make_unique<AssistantSession> (state, *spectrum, *history, audition, [this] { return getCurrentSampleRate(); }, [this] { return getLastTempo(); });
     // A/B Morph: which parameters move continuously, which switch half way, which stay.
     const auto& table = params::specs();
     for (std::size_t i = 0; i < table.size() && i < (std::size_t) kMaxParameters; ++i)
@@ -70,6 +70,8 @@ juce::String ZygoteReverbProcessor::describeContext() const
     const juce::var v (o);
     o->setProperty ("preset", presets::PresetManager::nameIn (state));
     o->setProperty ("ir", convolution != nullptr ? convolution->getUserIrFile() : juce::String());
+    if (const auto taken = spaceTaker.describe(); taken.isNotEmpty())
+        o->setProperty ("space", taken); // v0.7: what of a recording's space is in force
     return juce::JSON::toString (v, true);
 }
 
@@ -79,6 +81,7 @@ void ZygoteReverbProcessor::restoreContext (const juce::String& context)
     if (! v.isObject())
         return;
     presets::PresetManager::setNameIn (state, v.getProperty ("preset", {}).toString());
+    spaceTaker.restore (v.getProperty ("space", {}).toString());
     if (const auto file = v.getProperty ("ir", {}).toString(); file != convolution->getUserIrFile())
         convolution->setUserIrFile (file);
 }
@@ -150,7 +153,7 @@ void ZygoteReverbProcessor::applyCurrentSettings() noexcept
     silentInput = silentOutput = 0.0;
     hostPpq = -1.0;
     modSources.prepare (currentSampleRate.load (std::memory_order_relaxed));
-    reader.read (snapshot);
+    readForAudio();
     settledValues = snapshot;
     lastMorphControl = snapshot[(std::size_t) params::abMorph];
     for (auto& s : sourceShown)
@@ -161,6 +164,13 @@ void ZygoteReverbProcessor::applyCurrentSettings() noexcept
     engine->setSettings (getMainBusNumOutputChannels() > 2 ? surroundSettings() : mappedSettings);
     for (auto* s : { &multiDry, &wetLevel[0], &wetLevel[1], &wetLevel[2] })
         s->setCurrentAndTargetValue (s->getTargetValue());
+}
+
+void ZygoteReverbProcessor::readForAudio() noexcept
+{
+    reader.read (snapshot);
+    if (! isNonRealtime()) // (a render is made with what the controls say, whatever is being compared)
+        audition.apply (snapshot.data());
 }
 
 void ZygoteReverbProcessor::reset()
@@ -296,7 +306,7 @@ float ZygoteReverbProcessor::getMorph() const noexcept
 
 void ZygoteReverbProcessor::readHeard (std::array<float, kMaxParameters>& out) const
 {
-    reader.read (out);
+    readOnTrial (out);
     const float m = getMorph();
     if (m <= 0.0f)
         return;
@@ -667,7 +677,7 @@ void ZygoteReverbProcessor::process (juce::AudioBuffer<float>& buffer, juce::Mid
     raisePeaks (meters.inputPeak, buffer, channels);
 
     // The controls, also while bypassed or resting: a note that ends then must not hold the freeze.
-    reader.read (snapshot);
+    readForAudio();
     handleMidi (midi); // v0.5: MIDI freeze and morph override the values read
 
     const double bypassTarget = bypassedByHost || (bypassParameter != nullptr && bypassParameter->get()) ? 1.0 : 0.0;

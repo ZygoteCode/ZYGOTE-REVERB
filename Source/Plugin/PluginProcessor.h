@@ -7,6 +7,7 @@
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
 #include "Plugin/AssistantSession.h"
+#include "Plugin/Audition.h"
 #include "Plugin/ConvolutionManager.h"
 #include "Plugin/ParameterLayout.h"
 #include "Plugin/SpaceTaker.h"
@@ -90,8 +91,15 @@ public:
 
     /** Message thread: current plain parameter values in specs() order. */
     void readParameters (std::array<float, kMaxParameters>& out) const noexcept { reader.read (out); }
-    /** Not for the audio thread: the setting that is heard, i.e. the parameters with the A/B Morph (its
-        control or MIDI) applied; without the modulation matrix. */
+    /** The same with a setting on trial in their place (v0.7, Audition). */
+    void readOnTrial (std::array<float, kMaxParameters>& out) const noexcept
+    {
+        reader.read (out);
+        audition.apply (out.data());
+    }
+    [[nodiscard]] const Audition& getAudition() const noexcept { return audition; }
+    /** Not for the audio thread: the setting that is heard, i.e. the parameters (or a setting on trial) with the A/B Morph
+        (its control or MIDI) applied; without the modulation matrix. */
     void readHeard (std::array<float, kMaxParameters>& out) const;
     /** The A/B Morph in force, 0 .. 1: the MIDI controller once it has moved, else the control. */
     float getMorph() const noexcept;
@@ -140,6 +148,8 @@ private:
     void publishMeters (bool surround) noexcept;
     void handleMidi (const juce::MidiBuffer& midi) noexcept;
     void applyCurrentSettings() noexcept;
+    /** The controls, or a setting on trial in their place, into `snapshot`. */
+    void readForAudio() noexcept;
     // The undo context: the preset's name and the impulse-response file.
     [[nodiscard]] juce::String describeContext() const;
     void restoreContext (const juce::String& context);
@@ -191,7 +201,8 @@ private:
     // v0.5 undo / A/B and the A/B Morph: the inactive slot as plain values (specs order), handed to
     // the audio thread under a spin lock it only ever tries (a busy lock keeps the last copy).
     std::unique_ptr<EditHistory> history;
-    std::unique_ptr<AssistantSession> assistant; // after the history it writes to
+    Audition audition;                           // v0.7: what the assistant has compared, in place of the controls
+    std::unique_ptr<AssistantSession> assistant; // after the history and the audition it writes to
     std::vector<juce::RangedAudioParameter*> ranged;  // specs order
     std::vector<unsigned char> morphKind;            // 0 not morphed, 1 continuous, 2 switched at half way
     mutable juce::SpinLock morphLock;

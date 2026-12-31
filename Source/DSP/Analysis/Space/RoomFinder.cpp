@@ -90,6 +90,8 @@ namespace
                 const double *y = q.y[b], *s = q.s[b];
                 for (int n = 0; n < frames; ++n, p += kParts)
                 {
+                    if (y[n] < 1.0e-7 * q.noise[b])
+                        continue; // digital silence: here the recording was cut, and that says nothing of the room
                     double part[kRoom + 3], m = s[n] + q.noise[b], repeated = 0.0;
                     for (int g = 0; g < kRoom; ++g)
                     {
@@ -169,11 +171,16 @@ namespace
         std::vector<double> noise;
         for (const auto& v : y)
         {
-            std::vector<double> sorted (v);
+            const double loudest = *std::max_element (v.begin(), v.end());
+            std::vector<double> sorted;
+            for (const double e : v)
+                if (e > 1.0e-14 * loudest) // (digital silence is a cut, not the noise of the recording)
+                    sorted.push_back (e);
             const auto k = (std::ptrdiff_t) (0.02 * (double) sorted.size());
-            std::nth_element (sorted.begin(), sorted.begin() + k, sorted.end());
+            if (! sorted.empty())
+                std::nth_element (sorted.begin(), sorted.begin() + k, sorted.end());
             // (at least 68 dB below the loudest moment: to a likelihood a rest nobody can hear is as good as any tail)
-            noise.push_back (0.3 * sorted[(std::size_t) k] + 1.5e-7 * *std::max_element (v.begin(), v.end()) + 1.0e-30);
+            noise.push_back ((sorted.empty() ? 0.0 : 0.3 * sorted[(std::size_t) k]) + 1.5e-7 * loudest + 1.0e-30);
         }
         return noise;
     }
@@ -367,6 +374,11 @@ namespace
             {
                 const double v = y[(std::size_t) band][(std::size_t) n] + 1.0e-30, l = std::log (v + 1.0e-3 * noise[(std::size_t) band]);
                 room = a * room + r * source;
+                if (v < 1.0e-7 * noise[(std::size_t) band]) // digital silence: a cut
+                {
+                    source = 0.0;
+                    continue;
+                }
                 const double m = room + noise[(std::size_t) band], u = l - std::log (m);
                 const double silent = quickExp ((float) (c0 + freedom * (u - (double) quickExp ((float) u))));
                 const double step = std::abs (l - last), wander = 0.95 * 0.884 * (double) quickExp ((float) (-1.768 * step)) + 0.05 / 12.7;
@@ -633,7 +645,7 @@ Room findRoom (const Recording& x, bool neural, std::vector<float>* directShare,
         wet += room.level (o) * direct[(std::size_t) o];
         dry += direct[(std::size_t) o];
     }
-    room.width = x.stereo ? std::sqrt (side / (middle + 1.0e-20)) : 0.0;
+    room.width = ! x.stereo ? 0.0 : middle + side > 0.0 ? std::sqrt (side / (middle + 1.0e-20)) : 1.0; // (never heard alone: as wide as rooms are)
     room.wetDb = 10.0 * std::log10 (wet / (dry + 1.0e-20) + 1.0e-12);
     if (directShare != nullptr)
         *directShare = std::move (share);

@@ -258,7 +258,7 @@ void ZusteEngine::applyLate (const LateSettings& s, bool force, bool looking) no
     // Another sound engine, another network: it gets every setting. So does the one that stays when a switch that had
     // to wait is taken back: what arrived meanwhile has reached neither.
     const bool missed = lateWaiting;
-    if (fdn.use (kind) || missed)
+    if (fdn.use (kind, true) || missed)
         force = true;
     lateWaiting = fdn.waiting(); // the network wanted is still being cleared: process() comes back here
     if (lateWaiting)

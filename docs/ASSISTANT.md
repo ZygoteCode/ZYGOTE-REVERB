@@ -108,12 +108,13 @@ Prima domanda: quale dei due spazi. Poi il gusto, fino a dieci domande o finché
 
 In simulazione (300 ascoltatori con gusti a caso e orecchie più o meno sicure) nove risposte al massimo lasciano meno del 40 % della distanza quadratica iniziale dal gusto vero (test).
 
-**Regole del confronto.** Stesso volume (il più forte di due sembra il migliore: *Output* compensa, e a fine confronto torna dov'era); nessun passo di annulla mentre si ascolta, uno solo con *KEEP*; il lato in cui sta «di più»
-si alterna. Il gusto si ricorda per tipo di sorgente in `Documenti/ZYGOTE REVERB/Taste.json` (pesano le ultime cinque sessioni) e *FORGET* lo cancella.
+**Regole del confronto.** Stesso volume (il più forte di due sembra il migliore: *Output* compensa). **Nessuna manopola si muove**: le regolazioni in prova passano fra le manopole e il motore (`Audition`), e solo *KEEP* le
+sposta, in un passo di annulla. Così una sessione salvata a metà confronto, un rendering, un'automazione, un secondo *A/B* sanno solo ciò che l'utente ha scelto; una manopola che l'utente tocca torna sua, anche dopo
+*KEEP*; se l'impostazione sotto viene sostituita (un preset, un altro slot) il confronto finisce e lo dice. Si sente solo a pagina aperta, mai in un rendering. Il lato in cui sta «di più» si alterna. Il gusto si ricorda per tipo di sorgente in `Documenti/ZYGOTE REVERB/Taste.json` (pesano le ultime cinque sessioni) e *FORGET* lo cancella.
 
 ## 6. Limiti
 
-- Il modello (1) vale per code diffuse: shimmer, freeze, gate e i ritardi non vi rientrano, e l'assistente non li tocca.
+- Il modello (1) vale per code diffuse: shimmer, freeze, gate e i ritardi non vi rientrano, e l'assistente non li tocca. Spegne invece, e lo scrive, la convoluzione, che sarebbe un secondo riverbero sotto quello calcolato, e un flanger che con *Dry* giù porta il suono diretto: quella strada serve al riverbero, e *Dry* torna su.
 - Sente la traccia, non il brano: in un mix fitto può servire più riverbero di quanto dica una voce sola. *HOW MUCH* serve a questo.
 - Le unità del gusto e la zona di partenza vengono dalla letteratura e dalla pratica, non da prove d'ascolto nostre: quelle restano da fare.
 

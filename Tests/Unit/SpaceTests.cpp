@@ -527,7 +527,7 @@ TEST_CASE ("Only what is chosen is set", "[space][plan]")
     CHECK (only (&Choice::tail).count (params::wet) == 0);
     CHECK (only (&Choice::space).count (params::algorithm) == 1);
     CHECK (only (&Choice::space).count (params::decay) == 0);
-    CHECK (only (&Choice::width) == std::set<int> { params::width });
+    CHECK (only (&Choice::width) == std::set<int> { params::width, params::bassMono });
     CHECK (only (&Choice::echo).count (params::ppTime) == 1);
     CHECK (only (&Choice::echo).count (params::algorithm) == 0);
     CHECK (only (&Choice::sweep).count (params::choRate) == 1);
@@ -556,6 +556,333 @@ TEST_CASE ("Only what is chosen is set", "[space][plan]")
         if (index == params::onChorus)
             CHECK (value == 0.0f);
     }
+}
+
+namespace
+{
+    /** `values` with what is chosen of the findings put in force. */
+    std::vector<float> with (std::vector<float> values, const space::Findings& f, const space::Plan& p, const space::Choice& c)
+    {
+        const auto own = values;
+        for (const auto& [index, value] : space::SpaceFinder::values (f, p, c, &own))
+            values[(std::size_t) index] = value;
+        return values;
+    }
+    float dbOf (float percent) { return 20.0f * std::log10 (0.01f * percent); }
+} // namespace
+
+TEST_CASE ("What is chosen becomes what it is on the recording, also when there is nothing of it", "[space][plan]")
+{
+    using namespace params;
+    const int lateOut = sendIndex ((int) Node::LateTail, kWetOutput), earlyOut = sendIndex ((int) Node::EarlyReflections, kWetOutput);
+    space::Plan p;
+    p.valid = true;
+    p.t60.fill (1.0);
+    space::Findings f;
+    f.valid = f.stereo = true;
+
+    SECTION ("an echo without a room: no reverb plays")
+    {
+        p.echo.kind = space::Echo::Kind::Delay;
+        p.echo.timeMs[0] = p.echo.timeMs[1] = 350.0;
+        p.echo.level = 0.4;
+        p.echo.feedback = 0.3;
+        auto own = defaultValues();
+        own[wetLowCut] = 300.0f;
+        own[width] = 150.0f;
+        own[bassMono] = own[gateOn] = own[onConv] = 1.0f;
+        own[eqOnIndex ((int) EqSlot::Output)] = 1.0f;
+        const auto v = with (own, f, p, {});
+        for (const int i : std::vector<int> { onEarly, onLate, onConv, onDiffusion, onChorus, onFlanger, onPingPong, bassMono, gateOn, eqOnIndex ((int) EqSlot::Output) })
+        {
+            INFO (specs()[(std::size_t) i].name);
+            CHECK (v[(std::size_t) i] == 0.0f);
+        }
+        CHECK (v[onDelay] == 1.0f);
+        CHECK (v[wetLowCut] == 20.0f);
+        CHECK (v[width] == 100.0f);
+        CHECK_THAT (v[wet], WithinAbs (-8.0, 0.06));
+        // Played: the sound, and its repeats at their level. Nothing in between.
+        std::vector<float> click (1, 1.0f);
+        space::Recording x;
+        x.channel[0].assign (48000, 0.0f);
+        x.channel[0][0] = 1.0f;
+        const auto y = rehearse (x, v);
+        double between = 0.0;
+        for (std::size_t i = 200; i < 16000; ++i)
+            between = std::max (between, (double) std::abs (y.channel[0][i]));
+        CHECK (between < 1.0e-6);
+        // The user keeps the reverb: it stays, as loud as it was.
+        const auto mine = with (own, f, p, { false, false, false, false, true, true, true });
+        CHECK (mine[onLate] == 1.0f);
+        CHECK (mine[wet] == own[wet]); // (-6 dB: louder than the echo, so it leads)
+        CHECK (mine[lateOut] == own[(std::size_t) lateOut]);
+        CHECK_THAT (mine[wet] + dbOf (mine[(std::size_t) sendIndex ((int) Node::Delay, kWetOutput)]), WithinAbs (-7.96, 0.06));
+    }
+    SECTION ("a room without effects: those of a preset go, unless they are kept")
+    {
+        f.reverberant = true;
+        p.reverbDb = -14.0;
+        auto own = defaultValues();
+        own[onChorus] = own[onDelay] = 1.0f;
+        own[(std::size_t) sendIndex ((int) Node::LateTail, (int) Node::Chorus)] = 80.0f;
+        own[(std::size_t) sendIndex ((int) Node::Chorus, kWetOutput)] = 70.0f;
+        own[(std::size_t) sendIndex ((int) Node::Delay, kWetOutput)] = 50.0f;
+        own[wet] = -10.0f;
+        const auto v = with (own, f, p, {});
+        CHECK (v[onChorus] == 0.0f);
+        CHECK (v[onDelay] == 0.0f);
+        CHECK (v[wet] == -14.0f);
+        space::Choice keep;
+        keep.echo = false;
+        const auto mine = with (own, f, p, keep);
+        CHECK (mine[onChorus] == 0.0f);
+        CHECK (mine[onDelay] == 1.0f);
+        const auto delayOut = (std::size_t) sendIndex ((int) Node::Delay, kWetOutput);
+        CHECK_THAT (mine[wet] + dbOf (mine[delayOut]), WithinAbs (own[wet] + dbOf (own[delayOut]), 0.01)); // the user's delay is as loud as before
+        CHECK_THAT (mine[wet] + mine[lateLevel], WithinAbs (-14.0, 0.01));                                 // and so is the reverb of the recording
+        // On a slot of the modulation matrix: one turns a control of the copy, one does not.
+        const auto& targets = modulationTargets();
+        auto slotFor = [&] (int index) { return (float) (std::find (targets.begin(), targets.end(), index) - targets.begin()); };
+        own[mod1Src] = own[mod2Src] = 1.0f;
+        own[mod1Amt] = own[mod2Amt] = 40.0f;
+        own[mod1Dst] = slotFor (size);
+        own[mod2Dst] = slotFor (outputGain);
+        const auto still = with (own, f, p, {});
+        CHECK (still[mod1Amt] == 0.0f);
+        CHECK (still[mod2Amt] == 40.0f);
+    }
+    SECTION ("a chorus is fed by the sound alone")
+    {
+        f.reverberant = true;
+        p.reverbDb = -14.0;
+        p.sweep.present = true;
+        p.sweep.centreMs = 15.0;
+        p.sweep.depthMs = 3.0;
+        p.sweep.rateHz = 0.6;
+        p.sweep.mix = -0.5; // (upside down, and too slow for the flanger: its Manual ends at 10 ms)
+        auto own = defaultValues();
+        own[(std::size_t) sendIndex ((int) Node::LateTail, (int) Node::Chorus)] = 80.0f;
+        own[(std::size_t) sendIndex ((int) Node::Chorus, (int) Node::LateTail)] = 30.0f;
+        const auto v = with (own, f, p, {});
+        CHECK (v[onChorus] == 1.0f);
+        CHECK (v[onFlanger] == 0.0f);
+        CHECK (v[choDelay] == 15.0f);
+        CHECK (v[(std::size_t) sendIndex ((int) Node::LateTail, (int) Node::Chorus)] == 0.0f);
+        CHECK (v[(std::size_t) sendIndex ((int) Node::Chorus, (int) Node::LateTail)] == 0.0f);
+        CHECK_THAT (v[wet] + dbOf (v[(std::size_t) sendIndex ((int) Node::Chorus, kWetOutput)]), WithinAbs (-6.02, 0.06));
+    }
+    SECTION ("a flanger that carries the sound goes, the sound stays")
+    {
+        f.reverberant = true;
+        p.reverbDb = -14.0;
+        auto own = defaultValues();
+        own[dry] = -60.0f;
+        own[wet] = 0.0f;
+        own[onEarly] = own[onLate] = 0.0f;
+        own[onFlanger] = 1.0f;
+        const auto in = (std::size_t) sendIndex (kInputSource, (int) Node::Flanger), out = (std::size_t) sendIndex ((int) Node::Flanger, kWetOutput);
+        own[in] = 100.0f;
+        own[out] = GENERATE (100.0f, 50.0f);
+        REQUIRE (soundThroughFlanger (own.data()).has_value());
+        for (const bool level : { true, false })
+        {
+            space::Choice c;
+            c.level = level;
+            const auto v = with (own, f, p, c);
+            CHECK (v[onFlanger] == 0.0f);
+            CHECK (v[dry] == 0.0f);
+            CHECK (v[onLate] == 1.0f);
+            CHECK_THAT (v[wet] + v[lateLevel], WithinAbs (-14.0, 0.01));
+        }
+        // Nothing but the modulation, and there was none: the sound alone.
+        CHECK (with (own, f, p, { false, false, false, false, false, false, true })[dry] == 0.0f);
+        // The flanger is kept: it goes on carrying the sound, now at 0 dB, and the reverb is as loud as on the recording.
+        space::Choice keep;
+        keep.sweep = false;
+        const auto mine = with (own, f, p, keep);
+        CHECK (mine[onFlanger] == 1.0f);
+        CHECK (mine[dry] == -60.0f);
+        CHECK_THAT (mine[wet] + dbOf (mine[out]), WithinAbs (0.0, 0.06));
+        CHECK_THAT (mine[wet] + mine[lateLevel], WithinAbs (-14.0, 0.06));
+        // A recording with a chorus: the direct sound has to come from Dry.
+        p.sweep.present = true;
+        p.sweep.centreMs = 12.0;
+        p.sweep.depthMs = 2.0;
+        p.sweep.rateHz = 0.5;
+        p.sweep.mix = 0.5;
+        CHECK (with (own, f, p, {})[dry] == 0.0f);
+        // On a send nothing carries the direct sound, and nothing brings it in.
+        own[onFlanger] = 0.0f;
+        own[onLate] = 1.0f;
+        CHECK_FALSE (soundThroughFlanger (own.data()).has_value());
+        CHECK (with (own, f, p, {})[dry] == -60.0f);
+    }
+    SECTION ("what came out through the diffuser finds its way without it")
+    {
+        f.reverberant = true;
+        p.reverbDb = -14.0;
+        auto own = defaultValues();
+        const auto out = (std::size_t) sendIndex ((int) Node::Delay, kWetOutput);
+        own[wet] = -10.0f;
+        own[onDelay] = own[onDiffusion] = 1.0f;
+        own[out] = 0.0f;
+        own[(std::size_t) sendIndex ((int) Node::Delay, (int) Node::Diffusion)] = 80.0f;
+        own[(std::size_t) sendIndex ((int) Node::Diffusion, kWetOutput)] = 50.0f;
+        space::Choice keep;
+        keep.echo = false;
+        const auto v = with (own, f, p, keep);
+        CHECK (v[onDiffusion] == 0.0f);
+        CHECK (v[onDelay] == 1.0f);
+        CHECK_THAT (v[wet] + dbOf (v[out]), WithinAbs (-10.0 + dbOf (40.0f), 0.02));
+    }
+    SECTION ("a flanger brings Wet up, not the reverb")
+    {
+        f.reverberant = true;
+        p.reverbDb = -15.0;
+        p.earlyDb = -15.0;
+        p.sweep.present = true;
+        p.sweep.centreMs = 3.0;
+        p.sweep.depthMs = 2.0;
+        p.sweep.rateHz = 0.3;
+        p.sweep.mix = 0.6;
+        auto own = defaultValues();
+        own[wet] = -18.0f;
+        own[(std::size_t) earlyOut] = 50.0f;
+        // The modulation alone, or with the decay: the user's own reverb is as loud against the sound as it was.
+        for (const bool tail : { false, true })
+        {
+            const auto v = with (own, f, p, { false, tail, false, false, false, false, true });
+            CHECK (v[onFlanger] == 1.0f);
+            CHECK (v[wet] == 0.0f);
+            CHECK (v[dry] == -60.0f);
+            CHECK (v[lateLevel] == own[lateLevel]);
+            CHECK_THAT (dbOf (v[(std::size_t) lateOut]), WithinAbs (-18.0, 0.02));
+            CHECK_THAT (dbOf (v[(std::size_t) earlyOut]), WithinAbs (-18.0 + dbOf (50.0f), 0.02));
+        }
+        // Everything: the levels of the recording, also below the end of the controls.
+        const auto all = with (own, f, p, {});
+        CHECK (all[lateLevel] == -15.0f);
+        CHECK (all[(std::size_t) lateOut] == 100.0f);
+        CHECK (all[earlyLevel] == -24.0f);
+        CHECK_THAT (all[earlyLevel] + dbOf (all[(std::size_t) earlyOut]), WithinAbs (-30.0, 0.02));
+    }
+}
+
+TEST_CASE ("What takes an effect off never runs away", "[space][echo][sweep]")
+{
+    // Repeats louder than the sound, a copy as loud as the sound, on 20 s with rumble below the low cut of the loop.
+    space::Recording x;
+    x.channel[0] = talk (20.0, 21u);
+    for (std::size_t i = 0; i < x.channel[0].size(); ++i)
+        x.channel[0][i] += (float) (0.02 * std::sin (kTwoPi * 25.0 * (double) i / kFs));
+    auto level = [] (const std::vector<float>& v) {
+        double e = 0.0;
+        for (const float s : v)
+            e += (double) s * s;
+        return 10.0 * std::log10 (e / (double) v.size());
+    };
+    const double before = level (x.channel[0]);
+    space::Echo e;
+    e.kind = space::Echo::Kind::Delay;
+    e.timeMs[0] = e.timeMs[1] = 300.0;
+    e.level = 1.25;
+    e.feedback = 0.4;
+    e.lowCutHz = 100.0;
+    e.highCutHz = 6000.0;
+    CHECK (level (space::withoutEcho (x, e).channel[0]) < before + 15.0);
+    std::vector<double> energy (3000, 0.0);
+    energy[0] = 1.0;
+    const auto rest = space::energyThroughInverse (energy, e, 63.0, 256);
+    CHECK (rest.back() < 0.5);
+    for (const auto& [mix, feedback] : { std::pair { 1.0, 0.0 }, { -1.0, 0.0 }, { 0.84, -0.3 }, { 1.05, 0.0 } })
+    {
+        space::Sweep s;
+        s.present = true;
+        s.centreMs = 12.0;
+        s.depthMs = 2.0;
+        s.rateHz = 0.5;
+        s.mix = mix;
+        s.feedback = feedback;
+        const auto y = space::withoutSweep (x, s).channel[0];
+        INFO ("mix " << mix << ", feedback " << feedback << ": " << level (y) - before << " dB");
+        CHECK (level (y) < before + 12.0);
+        CHECK (level ({ y.end() - 48000, y.end() }) < before + 14.0);
+    }
+}
+
+TEST_CASE ("One sound at two levels is a recording in mono", "[space]")
+{
+    const auto dry = talk (9.0, 2u);
+    auto wet = played (dry, { { params::onDelay, 1.0f }, { params::dlySync, 0.0f }, { params::dlyTimeL, 287.4f }, { params::dlyTimeR, 287.4f }, { params::dlyFeedback, 40.0f }, { params::sendIndex (kInputSource, (int) Node::Delay), 100.0f },
+                              { params::sendIndex ((int) Node::Delay, kWetOutput), 100.0f }, { params::wet, -8.0f }, { params::onLate, 0.0f }, { params::onEarly, 0.0f } });
+    const auto& one = wet.channel[0];
+    std::vector<std::vector<float>> two { one, one };
+    const float left = GENERATE (1.0f, 0.0f, 0.4f, -1.0f);
+    for (float& v : two[0])
+        v *= left;
+    const auto x = space::Recording::from (two, kFs, 30.0);
+    INFO ("left at " << left);
+    CHECK_FALSE (x.stereo);
+    CHECK (x.numChannels() == 1);
+    const auto e = space::findEcho (x, space::whitened (x));
+    REQUIRE (e.kind == space::Echo::Kind::Delay);
+    CHECK_THAT (e.timeMs[0], WithinAbs (287.4, 0.05));
+    // Two sounds are two, also when one of them is soft.
+    auto other = talk (9.0, 3u);
+    other.resize (one.size(), 0.0f);
+    for (float& v : other)
+        v *= 0.02f;
+    CHECK (space::Recording::from ({ one, other }, kFs, 30.0).stereo);
+}
+
+TEST_CASE ("Digital silence says nothing of the room", "[space][room]")
+{
+    // A recording that is cut in the middle of its last tail, and the same with half a second of nothing before it and one second behind it. Its
+    // own noise lies 50 dB down: what is under it is no part of the recording.
+    const auto dry = talk (10.0, 23u);
+    const bool neural = GENERATE (true, false), stereo = GENERATE (true, false);
+    auto wet = played (dry, { { params::algorithm, 2.0f }, { params::decay, 1.6f }, { params::wet, -9.0f } });
+    Random rng (5u);
+    for (auto& c : wet.channel)
+        for (float& v : c)
+            v += (float) (3.0e-4 * rng.nextGaussian());
+    if (! stereo)
+    {
+        wet.stereo = false;
+        wet.channel[1].clear();
+    }
+    for (auto& c : wet.channel)
+        c.resize (std::max<std::size_t> (c.size(), 48000) - 48000);
+    const auto plain = space::findRoom (wet, neural);
+    auto cut = wet;
+    for (auto& c : cut.channel)
+        if (! c.empty())
+        {
+            c.insert (c.begin(), 24576, 0.0f); // (whole steps of the ears: only the silence differs)
+            c.insert (c.end(), 48000, 0.0f);
+        }
+    const auto same = space::findRoom (cut, neural);
+    INFO ((neural ? "network, " : "rule, ") << (stereo ? "stereo" : "mono") << ": decay " << plain.t60[4] << " and " << same.t60[4] << " s, distance " << plain.distance << " and " << same.distance);
+    CHECK_THAT (same.t60[4], WithinRel (plain.t60[4], neural ? 0.08 : 0.15));
+    CHECK_THAT (same.distance, WithinRel (plain.distance, 0.25));
+}
+
+TEST_CASE ("An echo with different times is found among all their multiples, the same every time", "[space][echo]")
+{
+    const auto dry = talk (12.0, 24u);
+    const auto wet = played (dry, { { params::onDelay, 1.0f }, { params::dlySync, 0.0f }, { params::dlyTimeL, 120.0f }, { params::dlyTimeR, 180.0f }, { params::dlyFeedback, 55.0f }, { params::dlyLowCut, 20.0f }, { params::dlyHighCut, 15000.0f },
+                                    { params::sendIndex (kInputSource, (int) Node::Delay), 100.0f }, { params::sendIndex ((int) Node::Delay, kWetOutput), 100.0f }, { params::wet, -4.0f }, { params::onLate, 0.0f }, { params::onEarly, 0.0f } });
+    const auto white = space::whitened (wet);
+    const auto a = space::findEcho (wet, white);
+    REQUIRE (a.kind == space::Echo::Kind::Delay);
+    CHECK_THAT (a.timeMs[0], WithinAbs (120.0, 0.05));
+    CHECK_THAT (a.timeMs[1], WithinAbs (180.0, 0.05));
+    CHECK_THAT (a.feedback, WithinAbs (0.55, 0.03));
+    const auto b = space::findEcho (wet, white);
+    CHECK (a.level == b.level);
+    CHECK (a.simpler == b.simpler);
+    CHECK (a.steadiness == b.steadiness);
 }
 
 TEST_CASE ("An analysis that is no longer wanted stops", "[space]")

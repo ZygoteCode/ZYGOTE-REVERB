@@ -353,5 +353,23 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
 - **Richiesta del titolare:** prevedere migliaia di regolazioni sulla ripresa, poi poche scelte A/B per trovare il gusto; nessuna rete ([ASSISTANT.md](ASSISTANT.md)).
 - La prima versione del punteggio sommava grandezze assolute, e la pratica vinceva sempre: tutte le voci ricevevano 1,60 s. In proporzione (logaritmi) la ripresa sposta la scelta.
 - **La sorgente veniva riconosciuta male:** su 48 registrazioni di canto 3 erano «voce», e 37 note singole di strumenti su 48 lo erano. Quattro misure nuove, scelte guardando 192 registrazioni di tipo noto.
-- Il confronto avviene sulle manopole vere, allo stesso volume, senza lasciare passi di annulla.
+- Il confronto avviene allo stesso volume. La prima versione muoveva le manopole vere: una sessione salvata a metà confronto conteneva il candidato. Ora le manopole stanno ferme (`Audition`, ASSISTANT.md §5).
 - Un test ha trovato un difetto vecchio della 0.5: col silenzio in ingresso il motore si riposa, e l'assistente restava in ascolto per sempre. Ora sente il silenzio e lo dice.
+
+## 2026-12-31 — v0.7, tre revisioni indipendenti prima dell'addestramento
+
+Tre revisori in sola lettura (coda, analisi, plug-in): **41 rilievi**, tutti controllati nel codice; 40 corretti, uno no. Per la coda e il chorus i test sono stati scritti prima e cadevano tutti e sette sul codice di allora; gli
+altri sono nati con la correzione, e tre punti minori (costo dichiarato del disegno, anticipo a 176,4 e 192 kHz, larghezza quando la stanza non si sente mai da sola) non hanno un test proprio. I più istruttivi:
+
+- **Coda.** *Density* abbassata con *Modulation* alta leggeva campioni non ancora scritti: crepitii a −7 dB. Un *Decay* cambiato nei 37 ms in cui i pesi si disegnano restava a metà per sempre (98 dB di errore a 1 s). Un *Freeze* già
+  acceso all'avvio registrava i primi 60 ms e li teneva senza fine. Un *Freeze* più corto di 110 ms finiva con un gradino a −46 dB. Nessuno di questi appariva nei test a comandi casuali, che cercavano picchi e non *la cosa giusta*.
+- **Analisi.** Una registrazione con la sola eco lasciava acceso il riverbero di serie; con la sola stanza, il chorus del preset. La somiglianza mostrata non lo diceva, perché la prova partiva da un plug-in vuoto. Ora una parte scelta
+  diventa com'è sulla registrazione, anche quando non c'è, e una non scelta suona come prima. L'inverso di un'eco più forte del suono, o di un chorus al 100 %, cresceva senza fine. Un canale muto passava per stereo.
+  Il silenzio digitale pesava più di tutto il resto.
+- **Plug-in.** Il confronto dell'assistente muoveva le manopole vere: il candidato finiva nelle sessioni salvate, negli undo, nei preset.
+- **Non corretto, con motivo:** l'inverso di chorus e flanger tratta il feedback come se tornasse subito, mentre nei nostri motori torna un campione dopo. Quello esatto è instabile sopra i 15 kHz quando miscela e feedback sommano più di uno;
+  resta un −13 dB a 5 kHz solo nel caso peggiore (70 % e 50 %).
+- **Lezione:** gli esami di un'analisi devono partire anche da uno stato che non è quello di serie, e contenere silenzi, tagli, un canale solo e valori ai limiti.
+- **Riletta anche la correzione** da un quarto revisore: altri nove difetti, tre nati correggendo. Il peggiore: prendere una sala partendo da un preset con flanger spegneva il flanger, che in quei preset porta il suono diretto, e restava
+  solo il riverbero. Uno era più vecchio: con un effetto trovato, i clic con cui si sceglie il modello passavano anche per quell'effetto. **Le correzioni si rileggono come il codice nuovo.**
+

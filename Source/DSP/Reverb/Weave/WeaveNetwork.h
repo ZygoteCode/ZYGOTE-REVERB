@@ -85,13 +85,16 @@ public:
     /** Upper bound of the gain of the whole network, input to output, at any frequency. */
     [[nodiscard]] double gainBound() const noexcept;
     /** True while a change of settings is still on its way. */
-    [[nodiscard]] bool isDesigning() const noexcept { return (weightsDirty && ! held) || head.isBusy(); }
+    [[nodiscard]] bool isDesigning() const noexcept { return ((weightsDirty || step == Step::Design) && ! held) || head.isBusy(); }
     /** Nothing is stored that could still sound. */
     [[nodiscard]] bool isSilent() const noexcept;
 
 private:
     using Complex = weave::Complex;
     static constexpr int kPartitions = weave::Layout::kPartitions;
+    static constexpr int kLiftStep = 32, kNearLiftStep = 16; // samples between two points of the lift, which runs straight in between
+    using UnitLift = std::array<double, 1024 / kLiftStep + 1>;
+    using TickLift = std::array<double, 64 / kNearLiftStep + 1>;
 
     /** The first 85 ms: 64 taps directly, partitions of 64, partitions of one unit. */
     class Head
@@ -113,7 +116,7 @@ private:
         /** Adds the direct part of n samples from sample `first` of the tick on: x points at them inside at least 63 older ones. */
         void near (const Complex* x, Complex* y, int first, int n, std::int64_t now) noexcept;
         /** After a tick that ended at `now`: the partitions of 64 for the next one, those of one unit into `ring`. */
-        void tick (const Complex* input, int mask, std::int64_t now, Complex* ring, int ringMask, const std::array<double, 2>& lift) noexcept;
+        void tick (const Complex* input, int mask, std::int64_t now, Complex* ring, int ringMask, const UnitLift& lift) noexcept;
 
     private:
         struct Kernel
@@ -157,7 +160,15 @@ private:
     void designBins (int begin, int end) noexcept;
     void startLoop (const Complex* leaving, bool lossless) noexcept;
     void enterHold() noexcept;
+    void start() noexcept;
     [[nodiscard]] double liftAt (std::int64_t at) const noexcept;
+    /** The lift at `at`, `at` + every, ... */
+    template <std::size_t N>
+    void fillLift (std::array<double, N>& g, std::int64_t at, int every, int points) const noexcept
+    {
+        for (int k = 0; k < points; ++k)
+            g[(std::size_t) k] = liftAt (at + (std::int64_t) k * every);
+    }
     [[nodiscard]] double liftCourse (double samples) const noexcept;
     void readLate (double* l, double* r, int first, int n) noexcept;
     [[nodiscard]] int blockAt (int partition) const noexcept { return (newest - partition + 2 * (kPartitions + 1)) % (kPartitions + 1); }
@@ -166,6 +177,7 @@ private:
     [[nodiscard]] double longestTime() const noexcept;
     [[nodiscard]] double lossToGiveBack() const noexcept; // nepers per sample, when a hold begins
     [[nodiscard]] double timeAt (double hz) const noexcept { return decay.time (hz, true); }
+    [[nodiscard]] double computeBound() const noexcept;
 
     double fs = 48000.0;
     weave::Layout layout;
@@ -176,7 +188,7 @@ private:
     FdnStructure structure;
     int stages = 5;
     std::uint64_t layoutSeed = 1;
-    DecaySpec decay;
+    DecaySpec decay, designed;                       // as set; what the hop that is being designed goes by
     bool freezeOn = false, holdModulation = false;
     FreezeMode freezeMode = FreezeMode::Freeze;
 
@@ -204,8 +216,18 @@ private:
     SlicedComplexFft transform;
     std::vector<Complex> sum, scratch, loopBins;
     std::vector<float> edge;                         // the ends of a frame fade: what steep weights spread beyond the guard
-    std::int64_t liftFrom = -1;                      // start of a freeze: from there on the beginning gives back its decay
-    double liftPerSample = 0.0;                      // nepers
+    /** From the start of a freeze on the beginning of the tail gives back its decay; after its end that fades out. Short freezes in a row
+        overlap: their gains multiply. */
+    struct Lift
+    {
+        std::int64_t from = -1, until = -1;          // -1: not at work; not ended yet
+        double perSample = 0.0;                      // nepers
+    };
+    std::array<Lift, 6> lifts;
+    int lift = 0;                                    // the latest
+    TickLift liftNow {};                             // of this tick
+    UnitLift liftAhead {};                           // of the next partition of one unit
+    std::int64_t heldFrom = 0;                       // from here on what is in the beginning of the tail has lost nothing
     std::array<double, 4> recentLoss {};             // lossToGiveBack() of the last hops, 0 while held
 
     // Signals around it
@@ -223,6 +245,10 @@ private:
     SoftSwitch mute;                                 // of the input, while frozen
     bool held = false;
     double governor = 1.0;
+
+    mutable double bound = 0.0;                      // gainBound() for a level of 1
+    mutable std::int64_t boundHop = -1;              // the hop it was worked out in
+    mutable bool boundDirty = true;
 
     weave::Motion movement;
     bool running = false;

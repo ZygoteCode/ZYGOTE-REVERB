@@ -36,12 +36,16 @@ void LateNetwork::prepareForDesign (double sampleRate, double maxDelaySeconds)
 
 void LateNetwork::reset (bool clearMemory) noexcept
 {
-    each ([&] (auto& n) { n.reset (clearMemory); });
+    for (const Kind k : { Kind::Matrix, Kind::Ring, Kind::Weave })
+        if (sounds (k))
+            with (k, [&] (auto& n) { n.reset (clearMemory); });
+    if (change == Change::Preparing) // (nothing in it: only worked out to the end)
+        with (on, [] (auto& n) { n.reset (false); });
     change = Change::None;
     running = cut = false;
 }
 
-bool LateNetwork::use (Kind kind) noexcept
+bool LateNetwork::use (Kind kind, bool inSlices) noexcept
 {
     wanted = kind;
     if (wanted == on)
@@ -49,6 +53,15 @@ bool LateNetwork::use (Kind kind) noexcept
     if (! running)
     {
         on = wanted;
+        return true;
+    }
+    if (change == Change::Preparing) // nothing of the one in preparation has been heard
+    {
+        on = wanted;
+        if (on == old)
+            change = Change::None;
+        else
+            begin (inSlices);
         return true;
     }
     if (change == Change::RingOut && wanted == old && ! cut)
@@ -69,13 +82,30 @@ bool LateNetwork::use (Kind kind) noexcept
     }
     old = on;
     on = wanted;
+    begin (inSlices);
+    return true;
+}
+
+void LateNetwork::begin (bool inSlices) noexcept
+{
+    if (inSlices && on == Kind::Ring)
+    {
+        ring.prepareInSlices();
+        change = Change::Preparing;
+        gridAt = 0;
+    }
+    else
+        startSound();
+}
+
+void LateNetwork::startSound() noexcept
+{
     const bool both = old != Kind::Matrix && on != Kind::Matrix;
     change = both ? Change::RingOut : Change::Crossfade;
     fadeLeft = fadeLength;
     feedDone = quiet = gridAt = 0;
     loudest = 0.0;
     cut = false;
-    return true;
 }
 
 void LateNetwork::process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
@@ -83,6 +113,8 @@ void LateNetwork::process (const double* inL, const double* inR, double* outL, d
     running = true;
     for (int done = 0; done < n;)
     {
+        if (change == Change::Preparing && gridAt == 0 && ring.prepareSome (kPiece))
+            startSound();
         int m = n - done;
         const double *l = inL + done, *r = inR + done;
         double *a = outL + done, *b = outR + done;
@@ -91,6 +123,11 @@ void LateNetwork::process (const double* inL, const double* inR, double* outL, d
             case Change::Crossfade:
                 m = std::min ({ m, kPiece, fadeLeft });
                 crossfade (l, r, a, b, m);
+                break;
+            case Change::Preparing:
+                m = std::min (m, kPiece - gridAt);
+                with (old, [&] (auto& network) { network.process (l, r, a, b, m); });
+                gridAt = (gridAt + m) % kPiece;
                 break;
             case Change::RingOut:
                 m = std::min (m, kPiece - gridAt);

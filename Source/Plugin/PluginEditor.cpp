@@ -201,7 +201,7 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         for (auto* b : { &undoButton, &redoButton, &slotA, &slotB, &copyButton, &assistButton })
             addAndMakeVisible (b);
         assistButton.setTooltip ("Assistant: listens to your source for ten seconds, weighs thousands of settings on it and finds your taste "
-                                 "from a few comparisons of two. KEEP is one undo step, BACK leaves everything as it was.");
+                                 "from a few comparisons of two. The controls stay where they are until KEEP.");
         assistButton.onClick = [this] { showPage (currentPage == Page::Assistant ? Page::None : Page::Assistant); };
         spaceButton.setTooltip ("Drop a recording: the reverb, the delay and the modulation on it become settings of this plug-in.");
         spaceButton.onClick = [this] { showPage (currentPage == Page::Space ? Page::None : Page::Space); };
@@ -327,7 +327,7 @@ void ZygoteReverbEditor::showPanel (int index)
 void ZygoteReverbEditor::refreshModel (bool force)
 {
     std::array<float, kMaxParameters> v {};
-    processor.readParameters (v);
+    processor.readOnTrial (v); // (the displays show what is heard)
     auto& meters = processor.getMeters();
     const int status = meters.stabilityStatus.load (std::memory_order_relaxed);
     const int mask = meters.cycleMask.load (std::memory_order_relaxed);
@@ -404,6 +404,8 @@ void ZygoteReverbEditor::timerCallback()
         s << "Cycle Guard " << (guard > 0.05f ? "-" + juce::String (guard, 1) + " dB" : juce::String ("idle"))
           << "  |  Protection " << (protect > 0.05f ? "-" + juce::String (protect, 1) + " dB" : juce::String ("idle"));
         juce::StringArray notes;
+        if (processor.getAudition().isOn())
+            notes.add ("A setting of the assistant is on trial");
         if (processor.isMidiFreezing())
             notes.add ("Frozen by MIDI");
         if (const float morph = processor.getMidiMorph(); morph >= 0.0f)

@@ -62,6 +62,7 @@ private:
         double from = 0.0, to = 0.0; // half the difference of the delays, at the ends of the step
     };
     void run (Complex* x, int place, int n, bool still) noexcept;
+    void aim() noexcept; // the depth for the stages at work
     [[nodiscard]] float read (const std::vector<float>& line, int at, double delay) const noexcept;
 
     double fs = 48000.0;
@@ -72,6 +73,7 @@ private:
     std::vector<float> table;
     CriticalSmoother delayRate, turnRate; // per step
     SoftSmoother depth, turn;          // per step
+    double asked = 0.0;                // depth, samples, as set
     double phase[2] {}, angle[2][2] {}; // of the turns before and after the chain; angles at the ends of the step
     bool chainOn = false, turnOn = false, held = false;
 };

@@ -108,7 +108,7 @@ void RingNetwork::reset (bool clearMemory) noexcept
 {
     if (clearMemory && ! lineMemory.empty())
         forEachBuffer ([] (void* p, std::size_t bytes) { std::memset (p, 0, bytes); });
-    if (stale || pending || stage != Stage::Idle)
+    if (stale || pending || building || stage != Stage::Idle)
         buildNow();
     running = false;
     for (auto& v : voices)
@@ -166,10 +166,10 @@ void RingNetwork::restartModulators() noexcept
 
 void RingNetwork::changed() noexcept
 {
-    if (running)
+    if (running || building)
         pending = true;
     else
-        stale = true; // built by setDecay(), settle(), reset() or the first block
+        stale = true; // built by setDecay(), settle(), prepareSome(), reset() or the first block
 }
 
 void RingNetwork::setDelayLengths (const double* samples, int count) noexcept
@@ -210,8 +210,7 @@ void RingNetwork::setDecay (const DecaySpec& spec) noexcept
         decay = spec;
         changed();
     }
-    if (! running && stale)
-        buildNow();
+    settle();
 }
 
 void RingNetwork::setModulation (double depthSamples, double rateHz) noexcept
@@ -255,8 +254,43 @@ void RingNetwork::setShimmer (const ShimmerSettings& s) noexcept
 
 void RingNetwork::settle() noexcept
 {
-    if (! running && stale)
+    if (! running && stale && ! inSlices)
         buildNow();
+}
+
+int RingNetwork::linesDue (const Voice& v, int samples) noexcept
+{
+    if (! v.spec.hasDecayEq())
+        return v.lines;
+    designShare += kLinesPerSecond * samples / fs; // as many per second at any sample rate
+    const int due = (int) designShare;
+    designShare -= due;
+    return due;
+}
+
+bool RingNetwork::prepareSome (int samples) noexcept
+{
+    auto& v = voices[(std::size_t) active];
+    if (! building)
+    {
+        if (running || ! stale)
+        {
+            inSlices = false;
+            return true;
+        }
+        layOut (v);
+        stale = false;
+        building = true; // (what is set from here on waits, as in a network that runs)
+        designCursor = 0;
+        designShare = 0.0;
+    }
+    for (int due = linesDue (v, samples); due > 0 && designCursor < v.lines; --due)
+        designLine (v, designCursor++);
+    if (designCursor < v.lines)
+        return false;
+    updateBound (v);
+    building = inSlices = false;
+    return true;
 }
 
 void RingNetwork::setFreezeMode (FreezeMode m) noexcept
@@ -600,7 +634,7 @@ void RingNetwork::designLine (Voice& v, int line) noexcept
 void RingNetwork::buildNow() noexcept
 {
     stage = Stage::Idle;
-    pending = stale = false;
+    pending = stale = building = inSlices = false;
     fade = 1.0;
     auto& v = voices[(std::size_t) active];
     layOut (v);
@@ -631,14 +665,7 @@ void RingNetwork::advance() noexcept
     if (stage == Stage::Designing)
     {
         auto& v = voices[(std::size_t) (1 - active)];
-        int perBlock = v.lines;
-        if (v.spec.hasDecayEq()) // as many per second at any sample rate
-        {
-            designShare += kLinesPerSecond * kB / fs;
-            perBlock = (int) designShare;
-            designShare -= perBlock;
-        }
-        for (int k = 0; k < perBlock && designCursor < v.lines; ++k)
+        for (int due = linesDue (v, kB); due > 0 && designCursor < v.lines; --due)
             designLine (v, designCursor++);
         if (designCursor >= v.lines)
         {
@@ -757,7 +784,7 @@ void RingNetwork::addOutputs (Voice& v, Signal* out, bool held) const noexcept
 
 void RingNetwork::beginBlock() noexcept
 {
-    if (stale)
+    if (stale || building)
         buildNow();
     if (! running)
         restartModulators(); // (seed and rates may have changed since the last reset)

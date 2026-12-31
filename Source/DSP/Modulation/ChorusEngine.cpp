@@ -101,6 +101,8 @@ void ChorusEngine::setSettings (const ChorusSettings& in) noexcept
         for (int v = 0; v < kMaxVoices; ++v)
         {
             auto& voice = voices[(std::size_t) (b * kMaxVoices + v)];
+            if (b == Classic)
+                voice.lfo.setRate (std::max (0.0, in.rateHz)); // (all of them, or those that come back would be out of step)
             if (v >= voicesIn (b)) // fades out where it is
             {
                 for (SoftSmoother* s : { &voice.left, &voice.right, &voice.share })
@@ -110,10 +112,15 @@ void ChorusEngine::setSettings (const ChorusSettings& in) noexcept
             const int place = b == Classic ? v / 2 : v;
             const double pos = (V > 1) ? (double) place / (V - 1) - 0.5 : 0.0;
             voice.centre.setTarget (std::clamp (in.delayMs + in.spreadMs * pos, 1.0, maxCentreMs) * 1.0e-3 * fs);
-            if (voice.share.value() == 0.0 && voice.left.value() == 0.0 && voice.right.value() == 0.0)
-                voice.centre.snapToTarget(); // a voice that joins begins where it belongs
+            if (voice.share.value() == 0.0 && voice.left.value() == 0.0 && voice.right.value() == 0.0) // a voice that joins
+            {
+                voice.centre.snapToTarget(); // begins where it belongs
+                if (b == Classic)
+                    voice.lfo.joinRate (v > 0 ? &voices[(std::size_t) kMaxVoices].lfo : nullptr);
+            }
             voice.lfo.setShape (in.shape);
-            voice.lfo.setRate (std::max (0.0, in.rateHz) * (b == Classic ? 1.0 : 1.0 + 0.07 * (v - 0.5 * (V - 1))));
+            if (b == Ensemble)
+                voice.lfo.setRate (std::max (0.0, in.rateHz) * (1.0 + 0.07 * (v - 0.5 * (V - 1))));
             voice.random.setRate (std::max (0.05, in.rateHz * 0.8));
             voice.source = v % 2;
             if (b == Classic)

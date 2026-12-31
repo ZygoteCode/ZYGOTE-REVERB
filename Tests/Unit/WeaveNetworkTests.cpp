@@ -452,6 +452,150 @@ TEST_CASE ("The Infinite mode of the woven tail keeps its level while input goes
     CHECK (energy (y, 29.0, 30.0) > 0.2 * energy (y, 5.0, 6.0));
 }
 
+TEST_CASE ("A freeze that is on from the start holds nothing, Infinite takes the first sound at full level", "[weave][freeze]")
+{
+    Setup s;
+    const bool beforeReset = GENERATE (true, false);
+    auto n = make (s);
+    n->setFreezeMode (FreezeMode::Freeze);
+    n->setFreeze (true);
+    if (beforeReset)
+        n->reset();
+    CHECK (energy (noise (*n, 1.5, 1.0), 0.0, 1.5) == 0.0);
+
+    // From Kill Input to Freeze: what was muted stays muted.
+    auto m = make (s);
+    m->setFreezeMode (FreezeMode::KillInput);
+    m->setFreeze (true);
+    m->reset();
+    CHECK (energy (noise (*m, 1.0, 1.0), 0.0, 1.0) == 0.0);
+    m->setFreezeMode (FreezeMode::Freeze);
+    CHECK (energy (noise (*m, 1.0, 1.0), 0.0, 1.0) == 0.0);
+
+    // A render after a reset is the first render, whatever was played before with another decay.
+    auto fresh = make (s), used = make (s);
+    noise (*used, 1.0, 1.0, 8u);
+    for (auto* w : { fresh.get(), used.get() })
+    {
+        w->setFreezeMode (FreezeMode::Infinite);
+        w->setFreeze (true);
+        w->reset();
+    }
+    const auto a = noise (*fresh, 1.0, 0.2), b = noise (*used, 1.0, 0.2);
+    CHECK (a.l == b.l);
+    CHECK (a.r == b.r);
+}
+
+TEST_CASE ("A freeze let go for a moment and caught again takes nothing in", "[weave][freeze]")
+{
+    // As with repeated notes that hold the freeze: the gaps are shorter than the memory's own step, and lie within it.
+    Setup s;
+    auto held = make (s), repeated = make (s);
+    for (auto* n : { held.get(), repeated.get() })
+    {
+        n->setFreezeMode (FreezeMode::Freeze);
+        noise (*n, 1792.0 * 20 / kFs, 0.1, 4u);
+        n->setFreeze (true);
+    }
+    const int gap = GENERATE (256, 640, 1024);
+    Random rng (6u);
+    double off = 0.0, loud = 0.0;
+    for (int block = 0; block < 28 * 60; ++block)
+    {
+        const int inHop = 64 * (block % 28);
+        if (block >= 28 * 10)
+            repeated->setFreeze (inHop < 256 || inHop >= 256 + gap);
+        double l[64], r[64], a[64], b[64], c[64], d[64];
+        for (int i = 0; i < 64; ++i)
+        {
+            l[i] = 0.5 * rng.nextBipolar();
+            r[i] = 0.5 * rng.nextBipolar();
+        }
+        held->process (l, r, a, b, 64);
+        repeated->process (l, r, c, d, 64);
+        for (int i = 0; i < 64; ++i)
+        {
+            off = std::max ({ off, std::abs (a[i] - c[i]), std::abs (b[i] - d[i]) });
+            loud = std::max (loud, std::abs (a[i]));
+        }
+    }
+    CHECK (loud > 1.0e-3);
+    CHECK (off == 0.0);
+}
+
+TEST_CASE ("A decay that changes while a hop is being worked out is not forgotten", "[weave][decay]")
+{
+    // The second of two settings comes a few blocks after the first, at any place in the hop.
+    Setup shorter, longer;
+    shorter.decay = decayOf (0.4);
+    longer.decay = decayOf (3.0);
+    auto reference = make (longer);
+    impulse (*reference, 0.2, 0.0, 0.0);
+    const auto wanted = impulse (*reference, 1.2);
+    const int place = GENERATE (range (0, 28));
+    auto n = make (longer);
+    std::vector<double> zero (1792, 0.0), l (zero), r (zero);
+    auto rest = [&] (int samples) { n->process (zero.data(), zero.data(), l.data(), r.data(), samples); };
+    rest (1792 - 64);
+    apply (*n, shorter); // (designed from the next hop on)
+    rest (64);
+    rest (std::max (0, 64 * place));
+    apply (*n, longer);
+    for (int k = 0; k < 5; ++k)
+        rest (1792);
+    const auto y = impulse (*n, 1.2);
+    for (const double hz : { 63.0, 1000.0, 8000.0 })
+    {
+        INFO ("changed " << 64 * place << " samples into the hop, " << hz << " Hz");
+        CHECK_THAT (levelDb (octave (y, hz), 0.7, 1.1) - levelDb (octave (wanted, hz), 0.7, 1.1), WithinAbs (0.0, 2.5));
+    }
+}
+
+TEST_CASE ("A freeze of any length begins and ends without a click", "[weave][freeze][smoothing]")
+{
+    Setup s;
+    s.decay = decayOf (GENERATE (0.5, 2.5));
+    const int blocks = GENERATE (3, 8, 12, 17, 22, 28, 40); // of 256 samples: 16 to 213 ms
+    auto n = make (s);
+    n->setFreezeMode (FreezeMode::Freeze);
+    std::array<Biquad, 6> high;
+    const double q[6] = { 0.5043, 0.5412, 0.6302, 0.8213, 1.3066, 3.8306 };
+    for (std::size_t k = 0; k < 6; ++k)
+        high[k].setCoefficients (designBiquad (FilterType::HighPass, 2000.0, q[k], 0.0, kFs));
+    double phase = 0.0;
+    auto run = [&] (int count, double& loud, double& highest) {
+        double l[256], r[256];
+        for (int b = 0; b < count; ++b)
+        {
+            for (int i = 0; i < 256; ++i, phase += kTwoPi * 90.0 / kFs)
+                l[i] = r[i] = 0.3 * std::sin (phase) * std::min (1.0, phase / (kTwoPi * 90.0 * 0.2));
+            n->process (l, r, l, r, 256);
+            for (int i = 0; i < 256; ++i)
+            {
+                double x = l[i];
+                loud = std::max (loud, std::abs (x));
+                for (auto& f : high)
+                    x = f.process (x);
+                highest = std::max (highest, std::abs (x));
+            }
+        }
+    };
+    double peak = 0.0, ignored = 0.0, click = 0.0;
+    run (300, peak, ignored);
+    double before = 0.0;
+    run (60, peak, before);
+    // Twice in a row, the second right after the first.
+    for (int k = 0; k < 2; ++k)
+    {
+        n->setFreeze (true);
+        run (blocks, peak, click);
+        n->setFreeze (false);
+        run (k == 0 ? 9 : 200, peak, click);
+    }
+    INFO ("held for " << blocks * 256 / 48.0 << " ms: above 2 kHz " << amplitudeToDb (click / peak) << " dB, before " << amplitudeToDb (before / peak) << " dB");
+    CHECK (click < std::max (dbToAmplitude (-85.0) * peak, 3.0 * before));
+}
+
 TEST_CASE ("Movement: a held note wanders between the ears, its level stays", "[weave][movement]")
 {
     Setup s;
@@ -479,6 +623,32 @@ TEST_CASE ("Movement: a held note wanders between the ears, its level stays", "[
     INFO (s.lines << ": both ears " << hi - lo << " dB, left ear " << leftHi - leftLo << " dB");
     CHECK (hi - lo < 3.2); // (the first 10 ms of the tail stand still: that is what is left; other tails: 10 dB and more)
     CHECK (leftHi - leftLo > 4.0);
+}
+
+TEST_CASE ("Fewer stages of movement while the tail moves: nothing crackles", "[weave][movement]")
+{
+    Setup s;
+    s.decay = decayOf (3.0);
+    s.lines = 32;
+    s.modulationMs = 2.5;
+    s.rateHz = 1.0;
+    auto n = make (s);
+    double phase = 0.0;
+    auto loudestHigh = [&] (double seconds) { // 90 Hz: what lies above 3 kHz does not belong to it
+        Pair y { std::vector<double> ((std::size_t) (seconds * kFs)), {} };
+        y.r.resize (y.l.size());
+        for (std::size_t i = 0; i < y.l.size(); ++i, phase += kTwoPi * 90.0 / kFs)
+            y.l[i] = y.r[i] = 0.3 * std::sin (phase) * std::min (1.0, phase / (kTwoPi * 90.0 * 0.2));
+        n->process (y.l.data(), y.r.data(), y.l.data(), y.r.data(), (int) y.l.size());
+        return levelDb (band (y, 8000.0, 2.6), 0.5, seconds - 0.1) - levelDb (y, 0.5, seconds - 0.1);
+    };
+    loudestHigh (2.0);
+    const double before = loudestHigh (4.0);
+    s.lines = GENERATE (16, 8);
+    apply (*n, s);
+    const double after = loudestHigh (6.0);
+    INFO (s.lines << " lines: " << after << " dB above 3 kHz, before " << before << " dB");
+    CHECK (after < std::max (before + 6.0, -110.0));
 }
 
 TEST_CASE ("No setting of the woven tail clicks when it jumps", "[weave][smoothing]")
@@ -735,6 +905,98 @@ TEST_CASE ("The ring and the woven tail take turns: what was sounding rings out,
         n->process (silence.data(), other.data(), silence.data(), other.data(), 4800);
     CHECK (waited < 12); // 1.2 s: the clearing of the memory
     CHECK (n->use (LateNetwork::Kind::Matrix));
+}
+
+TEST_CASE ("The networks are cleared in the same order whichever of them is in use", "[late][weave]")
+{
+    LateNetwork late;
+    late.prepare (kFs, 0.4, true);
+    (void) late.use (LateNetwork::Kind::Weave);
+    double l[512] {}, r[512] {};
+    late.process (l, r, l, r, 512);
+    REQUIRE (late.use (LateNetwork::Kind::Ring));
+    late.setDecay (decayOf (2.0));
+    for (int k = 0; k < 20; ++k) // (the ring network is worked out first)
+        late.process (l, r, l, r, 512);
+    auto buffers = [&late] {
+        std::vector<void*> all;
+        late.forEachBuffer ([&all] (void* p, std::size_t) { all.push_back (p); });
+        return all;
+    };
+    const auto before = buffers();
+    REQUIRE (late.use (LateNetwork::Kind::Weave)); // back while the other still rings out
+    CHECK (buffers() == before);
+}
+
+TEST_CASE ("A ring network with a decay EQ is worked out a little at a time before it takes over", "[late][weave][realtime]")
+{
+    SpaceControls c;
+    c.decayS = 1.5;
+    c.modulation = 0.0;
+    LateSettings settings[2];
+    for (const int k : { 0, 1 })
+    {
+        c.generation = 6 + k;
+        settings[k] = buildSpaceModel (c, kFs).late;
+        auto& scale = settings[k].decay.graphicScale;
+        for (std::size_t band = 0; band < scale.size(); ++band)
+            scale[band] = band % 2 == 0 ? 1.3 : 0.7;
+        REQUIRE (settings[k].decay.hasDecayEq());
+    }
+    const auto late = std::make_unique<std::array<LateNetwork, 2>>();
+    auto& [changing, same] = *late;
+    for (auto* n : { &changing, &same })
+    {
+        n->prepare (kFs, 0.35, true);
+        configureLateNetwork (*n, settings[1], kFs);
+        n->reset();
+    }
+    Random rng (31u);
+    std::vector<double> x (48000), r (x), first, second;
+    first.reserve (100000);
+    second.reserve (100000);
+    auto play = [&] (int samples, bool both) {
+        for (int i = 0; i < samples; ++i)
+            x[(std::size_t) i] = 0.1 * rng.nextBipolar();
+        std::vector<double> y ((std::size_t) samples), other (y);
+        changing.process (x.data(), x.data(), y.data(), other.data(), samples);
+        first.insert (first.end(), y.begin(), y.end());
+        if (! both)
+            return;
+        same.process (x.data(), x.data(), y.data(), other.data(), samples);
+        second.insert (second.end(), y.begin(), y.end());
+    };
+    play (19200, true);
+    REQUIRE (changing.use (LateNetwork::Kind::Ring, true));
+    configureLateNetwork (changing, settings[0], kFs);
+    play (128, true);
+    CHECK (changing.isDesigning());
+    CHECK (first == second); // the woven tail is all that is heard, as if nothing had been asked for
+
+    // Taken back meanwhile: nothing has happened.
+    REQUIRE (changing.use (LateNetwork::Kind::Weave, true));
+    CHECK (changing.ready());
+    configureLateNetwork (changing, settings[1], kFs);
+    play (9600, true);
+    CHECK (first == second);
+
+    // Left alone it is ready after 32 lines at 3000 per second, and from then on it gets the sound.
+    REQUIRE (changing.use (LateNetwork::Kind::Ring, true));
+    configureLateNetwork (changing, settings[0], kFs);
+    play (640, false);
+    CHECK_FALSE (changing.isDesigning());
+    CHECK_FALSE (changing.ready());
+    play (48000, false);
+    double least = 1.0e9, most = 0.0;
+    for (std::size_t k = 9600; k + 4800 <= first.size(); k += 4800)
+    {
+        double e = 0.0;
+        for (std::size_t i = 0; i < 4800; ++i)
+            e += first[k + i] * first[k + i];
+        least = std::min (least, e);
+        most = std::max (most, e);
+    }
+    CHECK (10.0 * std::log10 (most / least) < 6.0); // (no gap, no bump)
 }
 
 TEST_CASE ("Complex transform in slices, weighted sums and the complex FIR: the same on every instruction set", "[weave][simd]")
