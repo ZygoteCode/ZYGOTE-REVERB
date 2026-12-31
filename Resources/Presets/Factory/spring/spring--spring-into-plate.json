@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Spring into Plate",
   "category": "Spring",
   "description": "Spring tank feeding a dense plate.",
@@ -8,7 +8,7 @@
   "intendedResult": "Spring character on the attack, a smooth plate behind it.",
   "limitations": "Two reverbs in series: more diffuse than either.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

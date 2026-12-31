@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Sidechain Pump Hall",
   "category": "Ambient & Cinematic",
   "description": "Hall ducked by the sidechain input: feed a kick or a rhythm to make the reverb pump.",
@@ -8,7 +8,7 @@
   "intendedResult": "Rhythmic pumping of the reverb in time with the key.",
   "limitations": "Needs a key on the sidechain input; without one the plug-in input keys the ducking (shown in the Smart panel).",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

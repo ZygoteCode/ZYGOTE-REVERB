@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Low Density Space",
   "category": "Mastering & Bus",
   "description": "Eco density ambience for subtle depth.",
@@ -8,7 +8,7 @@
   "intendedResult": "Transparent depth.",
   "limitations": "Lower density: very low level recommended.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

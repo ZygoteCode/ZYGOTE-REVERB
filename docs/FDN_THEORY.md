@@ -1,7 +1,7 @@
 # ZYGOTE REVERB — Rete a ritardi retroazionati (FDN)
 
-> Dalla v0.6 questa è la rete dei motori **Classic 0.3, 0.4 e 0.5**. Il motore *Current* usa un anello di strati passa-tutto:
-> [RING_THEORY.md](RING_THEORY.md). Dove questo documento dice *Current* si intende la v0.5 (o la v0.4, dove è scritto).
+> Dalla v0.6 questa è la rete dei motori **Classic 0.3, 0.4 e 0.5**. La v0.6 usa un anello di strati passa-tutto ([RING_THEORY.md](RING_THEORY.md)), la v0.7 la coda
+> tessuta ([WEAVE_THEORY.md](WEAVE_THEORY.md)). Dove questo documento dice *Current* si intende la v0.5 (o la v0.4, dove è scritto).
 > Interpolatore (§7), progetto del decadimento (§3), shimmer (§10) e correzione tonale (§11.3) sono comuni alle due reti.
 
 Implementazione: `Source/DSP/Reverb/FDN/` (`FeedbackDelayNetwork`, `FdnDesign`, `FdnKernel*`,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Loud Notes Shimmer",
   "category": "Ambient & Cinematic",
   "description": "Shimmer that only opens when you play hard.",
@@ -8,7 +8,7 @@
   "intendedResult": "Clean space at rest, glow on accents.",
   "limitations": "Set your input level first.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

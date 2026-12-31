@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Podcast Room",
   "category": "Vocal Reverb",
   "description": "Treated small room for consistent podcast voices.",
@@ -8,7 +8,7 @@
   "intendedResult": "A plausible shared room for several voices.",
   "limitations": "Not a correction for room noise already in the recording.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

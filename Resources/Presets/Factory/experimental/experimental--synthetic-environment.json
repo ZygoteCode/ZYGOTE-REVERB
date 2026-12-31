@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Synthetic Environment",
   "category": "Experimental",
   "description": "Eco-density hall with zero diffusion: deliberately artificial.",
@@ -8,11 +8,11 @@
   "intendedResult": "Grainy, artificial reverb.",
   "limitations": "Intentionally sparse and grainy.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -10.5,
+    "wet": -10.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 20.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Acoustic Guitar",
   "category": "Instruments",
   "description": "Warm medium room for acoustic guitar.",
@@ -8,7 +8,7 @@
   "intendedResult": "Natural, warm guitar space.",
   "limitations": "Neutral room.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

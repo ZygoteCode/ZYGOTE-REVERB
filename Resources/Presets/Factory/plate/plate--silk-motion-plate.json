@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Silk Motion Plate",
   "category": "Plate",
   "description": "Smooth plate with strong pitch-free movement.",
@@ -8,7 +8,7 @@
   "intendedResult": "Silky, breathing tail without beating.",
   "limitations": "Slow tremble on very long notes.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

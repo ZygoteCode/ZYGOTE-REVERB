@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Exact Modulated Echo",
   "category": "Delay",
   "description": "Tape-like wow with the third-order Lagrange reading: flat response at every delay.",
@@ -8,7 +8,7 @@
   "intendedResult": "Movement without the dulling of the usual interpolation.",
   "limitations": "Differences are small on dark sources.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

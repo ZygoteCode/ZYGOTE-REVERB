@@ -40,14 +40,16 @@ struct DecaySpec
     /** v0.5: decay time this spec asks for at f, without the parametric bands: the three-band
         shelves as decay rates with first-order transitions, times the graphic octave factor
         (log-interpolated between centres). The design reaches it within a few %. */
-    [[nodiscard]] double baseTime (double f) const noexcept
+    [[nodiscard]] double baseTime (double f, bool round = false) const noexcept
     {
         const double rl = 1.0 / std::max (t60Low, 0.01), rm = 1.0 / std::max (t60Mid, 0.01), rh = 1.0 / std::max (t60High, 0.01);
         const double xl = f / std::max (lowCrossoverHz, 1.0), xh = f / std::max (highCrossoverHz, 1.0);
         double rate = rm + (rl - rm) / (1.0 + xl * xl) + (rh - rm) * xh * xh / (1.0 + xh * xh);
         const double place = std::clamp (std::log2 (std::max (f, 1.0) / kGraphicCentres[0]), 0.0, (double) kGraphicBands - 1.0);
         const int k = std::min (kGraphicBands - 2, (int) place);
-        const double r = place - k;
+        double r = place - k;
+        if (round)
+            r = r * r * (3.0 - 2.0 * r);
         rate /= std::exp ((1.0 - r) * std::log (std::clamp (graphicScale[(std::size_t) k], 0.05, 20.0))
                           + r * std::log (std::clamp (graphicScale[(std::size_t) k + 1], 0.05, 20.0)));
         return 1.0 / std::max (rate, 1.0e-3);
@@ -59,10 +61,12 @@ struct DecaySpec
         const double xl = f / std::max (lowCrossoverHz, 1.0), xh = f / std::max (highCrossoverHz, 1.0);
         return 1.0 / std::max (rm + (rl - rm) / (1.0 + xl * xl) + (rh - rm) * xh * xh / (1.0 + xh * xh), 1.0e-3);
     }
-    /** baseTime with the parametric bands (bell weights in the decay-rate domain, as designed). */
-    [[nodiscard]] double time (double f) const noexcept
+    /** baseTime with the parametric bands (bell weights in the decay-rate domain, as designed). `round`: between the
+        octave centres along smoothStep instead of straight lines, so the curve has no corners (v0.7, the woven tail,
+        which follows it bin by bin: a corner in frequency is a long echo in time). */
+    [[nodiscard]] double time (double f, bool round = false) const noexcept
     {
-        double rate = 1.0 / baseTime (f);
+        double rate = 1.0 / baseTime (f, round);
         for (const auto& b : { bands[0], bands[1], adaptive })
             if (b.on && b.scale != 1.0)
             {
@@ -123,6 +127,11 @@ struct FdnStructure
     double storeMinMs = 10.0, storeMaxMs = 60.0; // delays of the all-passes, ascending along the chain
     double allpass = 0.6;                        // their coefficient
     double passMs = 45.0; // the tail returns the energy of a mixing-matrix network whose passes last this long
+
+    // v0.7: the woven tail (WeaveNetwork) in place of both. It uses passMs, and
+    bool weave = false;
+    double weaveTurn = 0.0;  // radians the stereo picture is turned by: another tail of the same qualities
+    double weaveGrain = 0.0; // 0 dense from the first sample .. 1 single grains that close up within the first 85 ms
 
     [[nodiscard]] bool operator== (const FdnStructure&) const = default;
 };

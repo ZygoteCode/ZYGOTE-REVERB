@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Broken Sampler",
   "category": "Vintage Digital",
   "description": "Stepped clock and seven bits: the space changes its bandwidth on every beat.",
@@ -8,7 +8,7 @@
   "intendedResult": "A reverb falling apart in tempo.",
   "limitations": "Extreme: use it on a send.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

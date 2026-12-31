@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dark Plate",
   "category": "Plate",
   "description": "Heavily damped, warm plate.",
@@ -8,11 +8,11 @@
   "intendedResult": "Warm and smooth.",
   "limitations": "Little top end.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -15.0,
+    "wet": -14.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 150,

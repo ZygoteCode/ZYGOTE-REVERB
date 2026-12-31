@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Drifting Clock",
   "category": "Vintage Digital",
   "description": "The converter clock wanders at random: the tail floats around its pitch.",
@@ -8,11 +8,11 @@
   "intendedResult": "Seasick, faded, slowly moving space.",
   "limitations": "Pitch drift is the effect: not for exact tuning.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -10.0,
+    "wet": -10.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 120,

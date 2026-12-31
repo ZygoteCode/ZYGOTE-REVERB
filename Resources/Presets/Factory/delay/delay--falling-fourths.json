@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Falling Fourths",
   "category": "Delay",
   "description": "Dotted echoes that sink by a fourth with every repeat.",
@@ -8,7 +8,7 @@
   "intendedResult": "A slow descent into the low register.",
   "limitations": "Harmonic only on open chords and single notes.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

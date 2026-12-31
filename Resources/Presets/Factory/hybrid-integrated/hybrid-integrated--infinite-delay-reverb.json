@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Infinite Delay Reverb",
   "category": "Hybrid & Integrated",
   "description": "Long feedback delay into a very long hall.",
@@ -8,11 +8,11 @@
   "intendedResult": "Endless echoing space.",
   "limitations": "Long tails accumulate.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -2,
-    "wet": -13.5,
+    "wet": -14.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 20.0,

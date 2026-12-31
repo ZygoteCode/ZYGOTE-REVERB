@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Ping Pong Reverb",
   "category": "Hybrid & Integrated",
   "description": "Ping-pong bounces feeding a stereo hall.",
@@ -8,7 +8,7 @@
   "intendedResult": "Wide bouncing space.",
   "limitations": "Wide image.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

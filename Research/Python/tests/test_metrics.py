@@ -116,6 +116,34 @@ def test_tail_texture() -> None:
     check("gap of a train of bursts (< -30 dB)", min(gap, -30.0), gap, 1e-9)
 
 
+def test_measures_without_colour():
+    """v0.7: noise gives 1 per octave whatever its tone, the parabola takes off the bend of a coloured decay, equal notes give 0 dB."""
+    rng = np.random.default_rng(3)
+    n, t60 = int(3.2 * FS), 2.0
+    t = np.arange(n) / FS
+    octaves = []
+    fall = (10 ** (-3 * t / t60))[:, None]
+    for _ in range(4):
+        x = rng.standard_normal((n, 2))
+        low = signal.sosfiltfilt(signal.butter(2, 1000.0, fs=FS, output="sos"), x, axis=0)
+        y = (6.0 * low + x) * fall
+        octaves.append([bench.octave_evenness(y, 0, t60, step) for step in (0.02, 0.1)])
+    fine, wide = np.mean(octaves, axis=0)
+    check("level per octave of dark noise, 20 ms", fine, 1.0, 0.15)
+    check("level per octave of dark noise, 100 ms", wide, 1.0, 0.3)
+    two = np.sqrt(0.9 * 10 ** (-6 * t / (0.45 * t60)) + 0.1 * 10 ** (-6 * t / t60))[:, None] * rng.choice([-1.0, 1.0], (n, 2))
+    t30 = bench.decay_time(two, 0)  # two rates, no noise in the level: only a bend
+    line, own = (bench.evenness(two, 0, t30, 0.25 * t30, 0.75 * t30, degree=d)[0] for d in (1, 2))
+    check("a decay with two rates bends away from the line", line, 0.4, 0.35)
+    check("and stays closer to the parabola (share of that)", own / line, 0.4, 0.2)
+    ear, both = bench.held_notes(rng.standard_normal((n, 2)) * (10 ** (-3 * t / t60))[:, None])
+    check("held notes in noise, one ear", ear, 5.5, 0.8)
+    check("held notes in noise, both ears", both, 3.6, 0.7)
+    click = np.zeros((n, 2))
+    click[0] = 1.0
+    check("held notes through a click", bench.held_notes(click)[1], 0.0, 1e-6)
+
+
 if __name__ == "__main__":
     test_decay_times()
     test_clarity_analytic()
@@ -123,4 +151,5 @@ if __name__ == "__main__":
     test_band_decay()
     test_correlation()
     test_tail_texture()
+    test_measures_without_colour()
     print("All harness self-checks passed.")

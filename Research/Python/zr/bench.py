@@ -21,6 +21,12 @@ peak of the channel-energy envelope):
   same window; gap_db: how far the lowest of them lies below the line. About 0.2 and -0.6 dB for noise. A low
   spread is only worth something together with these: a train of separate echo bursts has a smooth long-term
   spectrum too, but it is not a tail.
+- own_db (v0.7): evenness around the tail's own smooth decay (a parabola instead of a line). A tail whose bands fade
+  at different speeds bends, and the line counts that bend, a matter of tone, as unevenness.
+- octave_20ms, octave_100ms (v0.7): the unevenness of the level octave by octave (125 Hz - 8 kHz) in windows of 20 and
+  100 ms, as a share of what noise of the same band has: 1 = like noise, whatever the tone of the tail.
+- held_ear_db, held_both_db (v0.7): how much the reverberation of a held note differs from that of its neighbours
+  (97 quarter tones, C2 to C6, pure tones), in one ear and in the energy of both. About 5.5 and 3.5 dB for noise.
 - density_ms: time after the onset at which the normalised echo density (Abel and Huang) of L + R
   reaches 0.9.
 - mono_db: level of the mono sum (L + R) / 2 relative to the mean channel level: 0 dB for identical
@@ -189,8 +195,8 @@ def flat_repetition(y, k0, t30, start_s, length_s):
     return float(np.mean(out))
 
 
-def evenness(y, k0, t30, start_s, stop_s, step_s=0.02):
-    """(standard deviation, lowest value) in dB of the level per step around the line fitted to the decay."""
+def evenness(y, k0, t30, start_s, stop_s, step_s=0.02, degree=1):
+    """(standard deviation, lowest value) in dB of the level per step around the line (or parabola) fitted to the decay."""
     n = int(round(step_s * FS))
     first, last = int(round(start_s / step_s)), int(stop_s / step_s)
     if k0 + last * n > y.shape[0] or not np.isfinite(t30) or t30 <= 0 or last - first < 5:
@@ -198,8 +204,40 @@ def evenness(y, k0, t30, start_s, stop_s, step_s=0.02):
     k = np.arange(first, last)
     e = (y[k0:k0 + last * n] ** 2).sum(axis=1).reshape(last, n).mean(axis=1)[first:]
     level = 10 * np.log10(e + 1e-300)
-    deviation = level - np.polyval(np.polyfit(k, level, 1), k)
+    deviation = level - np.polyval(np.polyfit(k, level, degree), k)
     return float(deviation.std()), float(deviation.min())
+
+
+def octave_evenness(y, k0, t30, step_s):
+    """Unevenness of the level in each octave around its own decay, 0.25 to 0.75 T30, over that of noise in two
+    uncorrelated channels (4.34 dB over the root of half the degrees of freedom); mean of the octaves."""
+    n = int(round(step_s * FS))
+    first, last = int(0.25 * t30 / step_s), int(0.75 * t30 / step_s)
+    if k0 + last * n > y.shape[0] or last - first < 4:
+        return float("nan")
+    k, out = np.arange(first, last), []
+    for c in (125, 250, 500, 1000, 2000, 4000, 8000):
+        sos = signal.butter(4, [c / math.sqrt(2), min(c * math.sqrt(2), 0.48 * FS)], "bandpass", fs=FS, output="sos")
+        z = signal.sosfiltfilt(sos, y, axis=0)[k0:]
+        level = 10 * np.log10((z[:last * n] ** 2).sum(axis=1).reshape(last, n).mean(axis=1)[first:] + 1e-300)
+        out.append((level - np.polyval(np.polyfit(k, level, 1), k)).std() / (4.343 / math.sqrt(2 * c / math.sqrt(2) * step_s)))
+    return float(np.mean(out))
+
+
+def held_notes(y):
+    """Standard deviation (dB) of the steady level of held notes around that of their neighbours: (one ear, both)."""
+    n = 2 ** max(19, math.ceil(math.log2(y.shape[0])))
+    response = np.fft.rfft(y, n, axis=0)
+    at = 65.406 * 2 ** (np.arange(97) / 24) * n / FS
+    i = at.astype(int)
+    part = (at - i)[:, None]
+    power = np.abs(response[i] * (1 - part) + response[i + 1] * part) ** 2 + 1e-300
+
+    def scatter(p):
+        level = 10 * np.log10(p)
+        return (level - np.convolve(np.pad(level, 12, "edge"), np.ones(25) / 25, "valid")).std()
+
+    return float(np.mean([scatter(power[:, c]) for c in range(y.shape[1])])), float(scatter(power.sum(axis=1)))
 
 
 def mono(y, k0):
@@ -225,6 +263,7 @@ def impulse_metrics(y):
     spread, peak, repetition = structure(y, k0, t30, 0.25 * t30, 0.5 * t30)
     spread_fixed, _, repetition_fixed = structure(y, k0, t30, 0.5, 1.0)
     even, gap = evenness(y, k0, t30, 0.25 * t30, 0.75 * t30)
+    ear, both = held_notes(y)
     head = y[k0:k0 + int(0.35 * FS)].sum(axis=1)
     eta = metrics.echo_density(head, FS)
     hit = np.nonzero(eta >= 0.9)[0]
@@ -233,6 +272,8 @@ def impulse_metrics(y):
         "spread": spread, "peak": peak, "repetition": repetition,
         "spread_fixed": spread_fixed, "repetition_fixed": repetition_fixed,
         "repetition_flat": flat_repetition(y, k0, t30, 0.25 * t30, 0.5 * t30), "evenness_db": even, "gap_db": gap,
+        "own_db": evenness(y, k0, t30, 0.25 * t30, 0.75 * t30, degree=2)[0], "held_ear_db": ear, "held_both_db": both,
+        "octave_20ms": octave_evenness(y, k0, t30, 0.02), "octave_100ms": octave_evenness(y, k0, t30, 0.1),
         "density_ms": 1000.0 * hit[0] / FS if hit.size else float("nan"),
         "onset_ms": 1000.0 * k0 / FS,
     }

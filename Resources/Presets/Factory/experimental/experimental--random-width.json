@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Random Width",
   "category": "Experimental",
   "description": "Room whose width never stands still.",
@@ -8,11 +8,11 @@
   "intendedResult": "Space that opens and closes unpredictably.",
   "limitations": "Goes down to mono at times.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -10.0,
+    "wet": -10.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 120,

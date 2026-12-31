@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Steel to Stone Morph",
   "category": "Hybrid & Integrated",
   "description": "Half steel plate, half marble church.",
@@ -8,7 +8,7 @@
   "intendedResult": "A dense space that is neither metal nor stone.",
   "limitations": "Move IR Morph to travel between the two.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

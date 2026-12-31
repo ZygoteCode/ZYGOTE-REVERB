@@ -34,8 +34,9 @@ struct PresetInfo
 
 inline constexpr const char* kSchemaName = "zygote-reverb-preset";
 /** 1: v0.1 - v0.3 (no "engine" parameter: applied with the Classic 0.3 engine they were made with);
-    2: v0.4 (its "Current" engine is applied as Classic 0.4); 3: v0.5 (likewise, Classic 0.5); 4: v0.6. */
-inline constexpr int kSchemaVersion = 4;
+    2: v0.4 (its "Current" engine is applied as Classic 0.4); 3: v0.5 (likewise, Classic 0.5); 4: v0.6 (Classic 0.6);
+    5: v0.7. */
+inline constexpr int kSchemaVersion = 5;
 
 class PresetManager
 {

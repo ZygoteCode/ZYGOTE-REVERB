@@ -338,4 +338,62 @@ void tapPair (const float* a, const float* b, float t, const float* x, const flo
     out[0] = ((p[0] + p[4]) + (p[1] + p[5])) + ((p[2] + p[6]) + (p[3] + p[7]));
     out[1] = ((q[0] + q[4]) + (q[1] + q[5])) + ((q[2] + q[6]) + (q[3] + q[7]));
 }
+
+template <class F>
+void fadeMultiplyAdd (float* x, const float* g, const float* h, float* acc, int n) noexcept
+{
+    constexpr int step = F::kComplex;
+    int k = 0;
+    for (; k + step <= n; k += step)
+    {
+        const F v = F::load (x + 2 * k).scaled (F::load (g + 2 * k));
+        v.store (x + 2 * k);
+        (F::load (acc + 2 * k) + F::complexProduct (v, F::load (h + 2 * k))).store (acc + 2 * k);
+    }
+    for (; k < n; ++k)
+    {
+        const float xr = x[2 * k] * g[2 * k], xi = x[2 * k + 1] * g[2 * k], hr = h[2 * k], hi = h[2 * k + 1];
+        x[2 * k] = xr;
+        x[2 * k + 1] = xi;
+        acc[2 * k] += xr * hr - xi * hi;
+        acc[2 * k + 1] += xi * hr + xr * hi;
+    }
+}
+
+template <class F>
+void complexFir (float* y, const float* x, const float* c, int taps, int n) noexcept
+{
+    // Always four running complex sums, in as many registers as the version needs: the same samples everywhere.
+    constexpr int kGroups = 4 / F::kComplex;
+    for (int i = 0; i < n; ++i)
+    {
+        F sum[kGroups];
+        for (int g = 0; g < kGroups; ++g)
+            sum[g] = F::set (0.0f);
+        const float* from = x + 2 * i;
+        for (int u = 0; u < taps; u += 4)
+            for (int g = 0; g < kGroups; ++g)
+            {
+                const int at = 2 * (u + g * F::kComplex);
+                sum[g] = sum[g] + F::complexProduct (F::load (from + at), F::load (c + at));
+            }
+        float s[8];
+        for (int g = 0; g < kGroups; ++g)
+            sum[g].store (s + 2 * g * F::kComplex);
+        y[2 * i] += (s[0] + s[2]) + (s[4] + s[6]);
+        y[2 * i + 1] += (s[1] + s[3]) + (s[5] + s[7]);
+    }
+}
+
+template <class F>
+void blendWeighted (float* out, const float* a, const float* g, const float* b, const float* h, int n) noexcept
+{
+    constexpr int step = F::kComplex;
+    int k = 0;
+    for (; k + step <= n; k += step)
+        (F::load (a + 2 * k).scaled (F::load (g + 2 * k)) + F::load (b + 2 * k).scaled (F::load (h + 2 * k))).store (out + 2 * k);
+    for (; k < n; ++k)
+        for (int i = 2 * k; i < 2 * k + 2; ++i)
+            out[i] = a[i] * g[i] + b[i] * h[i];
+}
 } // namespace zygote::reverb::kernel

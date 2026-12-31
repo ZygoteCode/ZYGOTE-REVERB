@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Wooden Recital Room",
   "category": "Room",
   "description": "Chamber-music room, 11 by 17 metres, panelled in wood.",
@@ -8,7 +8,7 @@
   "intendedResult": "Warm but light in the bass, as wood panels are.",
   "limitations": "Panels absorb low frequencies: little rumble.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

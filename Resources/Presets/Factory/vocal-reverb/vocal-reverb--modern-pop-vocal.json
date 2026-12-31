@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Modern Pop Vocal",
   "category": "Vocal Reverb",
   "description": "Plate plus slap: short pre-delayed plate with a quiet eighth-note delay into the tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Glossy vocal with rhythmic depth.",
   "limitations": "Delay synced to the host tempo: set the tempo first.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

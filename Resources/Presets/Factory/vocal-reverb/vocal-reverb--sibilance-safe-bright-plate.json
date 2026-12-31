@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Sibilance-Safe Bright Plate",
   "category": "Vocal Reverb",
   "description": "Bright plate with strong de-essing on its feed.",
@@ -8,7 +8,7 @@
   "intendedResult": "Shine without esses splashing into the reverb.",
   "limitations": "Strong settings can dull bright consonants in the tail.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

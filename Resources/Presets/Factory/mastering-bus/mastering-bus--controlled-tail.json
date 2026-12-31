@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Controlled Tail",
   "category": "Mastering & Bus",
   "description": "Short tail with strong low and high damping.",
@@ -8,11 +8,11 @@
   "intendedResult": "Space without mud or harshness.",
   "limitations": "Restrained by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -23.0,
+    "wet": -22.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 300,

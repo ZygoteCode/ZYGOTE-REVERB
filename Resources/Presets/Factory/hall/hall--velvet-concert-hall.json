@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Velvet Concert Hall",
   "category": "Hall",
   "description": "Full convolution with the built-in Velvet Hall IR (2.6 s mid-band decay, darker highs).",
@@ -8,7 +8,7 @@
   "intendedResult": "Large, smooth hall with a fixed early pattern and exponential band decays.",
   "limitations": "Static IR: the decay is set by the IR (shorten it with IR Length, or use a Hybrid preset to change it freely).",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Fifth Shimmer",
   "category": "Ambient & Cinematic",
   "description": "Cathedral tail that stacks fifths.",
@@ -8,7 +8,7 @@
   "intendedResult": "Rich, organ-like overtones that keep growing upwards.",
   "limitations": "Stacked fifths leave the key after a few passes.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

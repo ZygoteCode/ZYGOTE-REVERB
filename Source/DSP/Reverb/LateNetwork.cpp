@@ -6,109 +6,186 @@ namespace zygote::reverb
 {
 namespace
 {
-    constexpr double kSwitchS = 0.060;
+    constexpr double kSwitchS = 0.060, kQuietS = 0.5;
+    constexpr double kInaudible = 1.0e-7;
+    constexpr int kPiece = 64;
 }
 
-void LateNetwork::prepare (double sampleRate, double maxDelaySeconds)
+void LateNetwork::prepare (double sampleRate, double maxDelaySeconds, bool withWeave)
 {
     matrix.prepare (sampleRate, maxDelaySeconds);
     ring.prepare (sampleRate, maxDelaySeconds);
+    if (withWeave)
+        weave.prepare (sampleRate);
     fadeLength = std::max (1, (int) std::lround (kSwitchS * sampleRate));
-    fadeLeft = 0;
-    idleDirty = running = false;
-    idleCleared = 0;
+    quietNeeded = std::max (1, (int) std::lround (kQuietS * sampleRate));
+    change = Change::None;
+    wanted = on;
+    running = cut = false;
 }
 
 void LateNetwork::prepareForDesign (double sampleRate, double maxDelaySeconds)
 {
     matrix.prepareForDesign (sampleRate, maxDelaySeconds);
     ring.prepareForDesign (sampleRate, maxDelaySeconds);
-    fadeLeft = 0;
-    idleDirty = running = false;
+    weave.prepareForDesign (sampleRate);
+    change = Change::None;
+    wanted = on;
+    running = cut = false;
 }
 
 void LateNetwork::reset (bool clearMemory) noexcept
 {
-    const bool both = idleDirty || fadeLeft > 0;
-    if (ringOn || both)
-        ring.reset (clearMemory);
-    if (! ringOn || both)
-        matrix.reset (clearMemory);
-    fadeLeft = 0;
-    idleDirty = running = false;
-    idleCleared = 0;
+    each ([&] (auto& n) { n.reset (clearMemory); });
+    change = Change::None;
+    running = cut = false;
 }
 
-bool LateNetwork::use (bool ringNetwork) noexcept
+bool LateNetwork::use (Kind kind) noexcept
 {
-    wantRing = ringNetwork;
-    if (wantRing == ringOn)
+    wanted = kind;
+    if (wanted == on)
         return false;
-    if (running)
+    if (! running)
     {
-        if (! ready())
-            return false;
-        fadeLeft = fadeLength;
+        on = wanted;
+        return true;
     }
-    ringOn = wantRing;
+    if (change == Change::RingOut && wanted == old && ! cut)
+    {
+        std::swap (on, old); // it is still sounding: the two change places
+        feedDone = fadeLength - feedDone;
+        quiet = 0;
+        return true;
+    }
+    if (change != Change::None)
+    {
+        if (change == Change::RingOut && ! cut)
+        {
+            cut = true;
+            cutLeft = fadeLength;
+        }
+        return false;
+    }
+    old = on;
+    on = wanted;
+    const bool both = old != Kind::Matrix && on != Kind::Matrix;
+    change = both ? Change::RingOut : Change::Crossfade;
+    fadeLeft = fadeLength;
+    feedDone = quiet = gridAt = 0;
+    loudest = 0.0;
+    cut = false;
     return true;
 }
 
 void LateNetwork::process (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
 {
     running = true;
-    if (fadeLeft == 0)
+    for (int done = 0; done < n;)
     {
-        now ([&] (auto& network) { network.process (inL, inR, outL, outR, n); });
-        if (idleDirty)
+        int m = n - done;
+        const double *l = inL + done, *r = inR + done;
+        double *a = outL + done, *b = outR + done;
+        switch (change)
         {
-            std::size_t budget = kClearBytesPerSample * (std::size_t) n;
-            const bool clean = ringOn ? clearSlice (idleCleared, budget, [this] (auto&& f) { matrix.forEachBuffer (f); })
-                                      : clearSlice (idleCleared, budget, [this] (auto&& f) { ring.forEachBuffer (f); });
-            if (clean)
-            {
-                if (ringOn)
-                    matrix.reset (false);
-                else
-                    ring.reset (false);
-                idleDirty = false;
-            }
-        }
-        return;
-    }
-    constexpr int kPiece = 64;
-    int done = 0;
-    while (done < n && fadeLeft > 0)
-    {
-        const int m = std::min ({ n - done, kPiece, fadeLeft });
-        double old[2][kPiece], fresh[2][kPiece], g[kPiece];
-        for (int i = 0; i < m; ++i)
-        {
-            const double fade = 1.0 - (double) --fadeLeft / fadeLength;
-            g[i] = softStep (fade);
-            const double in = softStep (std::min (1.0, 3.0 * fade)); // a silent network must not meet a sound at full level
-            fresh[0][i] = in * inL[done + i];
-            fresh[1][i] = in * inR[done + i];
-        }
-        // (the network that is left goes first: the arrays of input and output may be the same)
-        if (ringOn)
-            matrix.process (inL + done, inR + done, old[0], old[1], m);
-        else
-            ring.process (inL + done, inR + done, old[0], old[1], m);
-        now ([&] (auto& network) { network.process (fresh[0], fresh[1], outL + done, outR + done, m); });
-        for (int i = 0; i < m; ++i)
-        {
-            outL[done + i] = old[0][i] + g[i] * (outL[done + i] - old[0][i]);
-            outR[done + i] = old[1][i] + g[i] * (outR[done + i] - old[1][i]);
+            case Change::Crossfade:
+                m = std::min ({ m, kPiece, fadeLeft });
+                crossfade (l, r, a, b, m);
+                break;
+            case Change::RingOut:
+                m = std::min (m, kPiece - gridAt);
+                if (cut)
+                    m = std::min (m, std::max (1, cutLeft));
+                ringOut (l, r, a, b, m);
+                break;
+            case Change::None:
+            case Change::Clearing:
+                with (on, [&] (auto& network) { network.process (l, r, a, b, m); });
+                if (change == Change::Clearing)
+                    clear (m);
+                break;
         }
         done += m;
     }
-    if (fadeLeft > 0)
-        return;
-    idleDirty = true;
-    idleCleared = 0;
-    if (done < n) // the clearing starts at this very sample, whatever the size of the block
-        process (inL + done, inR + done, outL + done, outR + done, n - done);
+}
+
+void LateNetwork::crossfade (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
+{
+    double before[2][kPiece], fresh[2][kPiece], g[kPiece];
+    for (int i = 0; i < n; ++i)
+    {
+        const double fade = 1.0 - (double) --fadeLeft / fadeLength;
+        g[i] = softStep (fade);
+        const double in = softStep (std::min (1.0, 3.0 * fade)); // a silent network must not meet a sound at full level
+        fresh[0][i] = in * inL[i];
+        fresh[1][i] = in * inR[i];
+    }
+    // (the network that is left goes first: the arrays of input and output may be the same)
+    with (old, [&] (auto& network) { network.process (inL, inR, before[0], before[1], n); });
+    with (on, [&] (auto& network) { network.process (fresh[0], fresh[1], outL, outR, n); });
+    for (int i = 0; i < n; ++i)
+    {
+        outL[i] = before[0][i] + g[i] * (outL[i] - before[0][i]);
+        outR[i] = before[1][i] + g[i] * (outR[i] - before[1][i]);
+    }
+    if (fadeLeft == 0)
+    {
+        change = Change::Clearing;
+        cleared = 0;
+    }
+}
+
+void LateNetwork::ringOut (const double* inL, const double* inR, double* outL, double* outR, int n) noexcept
+{
+    double before[2][kPiece], fresh[2][kPiece];
+    for (int i = 0; i < n; ++i)
+    {
+        feedDone = std::min (feedDone + 1, fadeLength);
+        const double in = softStep ((double) feedDone / fadeLength);
+        fresh[0][i] = in * inL[i];
+        fresh[1][i] = in * inR[i];
+        before[0][i] = inL[i] - fresh[0][i];
+        before[1][i] = inR[i] - fresh[1][i];
+    }
+    with (old, [&] (auto& network) { network.process (before[0], before[1], before[0], before[1], n); });
+    with (on, [&] (auto& network) { network.process (fresh[0], fresh[1], outL, outR, n); });
+    for (int i = 0; i < n; ++i)
+    {
+        double g = 1.0;
+        if (cut)
+        {
+            cutLeft = std::max (0, cutLeft - 1);
+            g = softStep ((double) cutLeft / fadeLength);
+        }
+        loudest = std::max ({ loudest, std::abs (before[0][i]), std::abs (before[1][i]) });
+        outL[i] += g * before[0][i];
+        outR[i] += g * before[1][i];
+    }
+    gridAt += n;
+    if (gridAt == kPiece) // (at fixed samples, whatever the host's blocks)
+    {
+        quiet = loudest > kInaudible || feedDone < fadeLength ? 0 : quiet + kPiece;
+        gridAt = 0;
+        loudest = 0.0;
+    }
+    if (quiet >= quietNeeded || (cut && cutLeft == 0))
+    {
+        change = Change::Clearing;
+        cleared = 0;
+        cut = false;
+    }
+}
+
+void LateNetwork::clear (int n) noexcept
+{
+    std::size_t budget = kClearBytesPerSample * (std::size_t) n;
+    with (old, [&] (auto& network) {
+        if (clearSlice (cleared, budget, [&network] (auto&& f) { network.forEachBuffer (f); }))
+        {
+            network.reset (false);
+            change = Change::None;
+        }
+    });
 }
 
 } // namespace zygote::reverb

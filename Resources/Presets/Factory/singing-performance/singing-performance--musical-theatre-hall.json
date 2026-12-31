@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Musical Theatre Hall",
   "category": "Singing & Performance",
   "description": "Stage hall whose late field ducks under the lyrics.",
@@ -8,7 +8,7 @@
   "intendedResult": "Lyrics stay clear while the hall blooms between lines.",
   "limitations": "Late-only ducking keeps the early sense of the stage.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

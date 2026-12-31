@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Living Hall",
   "category": "Hall",
   "description": "Hall whose tail keeps moving but never detunes a note.",
@@ -8,7 +8,7 @@
   "intendedResult": "The life of a modulated reverb with the pitch of a still one.",
   "limitations": "Motion turns the network, not the delay lines: no chorus shimmer.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

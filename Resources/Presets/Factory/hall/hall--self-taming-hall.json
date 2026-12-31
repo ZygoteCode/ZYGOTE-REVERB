@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Self-Taming Hall",
   "category": "Hall",
   "description": "Hall that shortens its own upper mids when they build up.",
@@ -8,11 +8,11 @@
   "intendedResult": "Air on soft parts, no glare on loud ones.",
   "limitations": "The decay itself changes, not the level: the start of the tail keeps its tone.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -12.0,
+    "wet": -12.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 120,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Two-Speed Plate",
   "category": "Plate",
   "description": "Plate with a tight body and a long thin tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Punch and sustain from one plate.",
   "limitations": "Raise 2 Level for a more obvious second stage.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

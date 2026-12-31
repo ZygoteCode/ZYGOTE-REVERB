@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Vocal Flanger",
   "category": "Flanger",
   "description": "Light flanger voiced for vocals.",
@@ -8,7 +8,7 @@
   "intendedResult": "Moving vocal colour.",
   "limitations": "Comb filtering affects intelligibility at high depth.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

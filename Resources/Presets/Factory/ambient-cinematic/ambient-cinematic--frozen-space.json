@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Frozen Space",
   "category": "Ambient & Cinematic",
   "description": "Freeze engaged: holds the current tail indefinitely.",
@@ -8,7 +8,7 @@
   "intendedResult": "Sustained, frozen texture of what was playing.",
   "limitations": "Input is muted while frozen; disengage Freeze to play again.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

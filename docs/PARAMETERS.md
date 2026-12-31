@@ -41,6 +41,8 @@ Dalla v0.6: `engine` ha una quarta scelta (*Classic 0.5*, con cui si caricano le
 Diffusion*) e di `snd_er_late` passano da 0 a 100 % e da 30 a 15 %. Uno stato di una versione precedente in cui un parametro manca prende il valore
 predefinito di allora. Nessun parametro nuovo, nessun ID cambiato.
 
+Dalla v0.7: `engine` ha una quinta scelta (*Classic 0.6*, con cui si caricano le sessioni della v0.6).
+
 | ID | Name | Type | Range | Default | Unit | Group |
 |---|---|---|---|---|---|---|
 | `inputGain` | Input | float | -24 .. 24 | 0 | dB | Output |
@@ -191,7 +193,7 @@ predefinito di allora. Nessun parametro nuovo, nessun ID cambiato.
 | `adAttack` | Damping Attack | float | 1 .. 200 (skewed) | 20 | ms | Smart |
 | `adRelease` | Damping Release | float | 20 .. 2000 (skewed) | 300 | ms | Smart |
 | `freezeMod` | Freeze Modulation | bool | off / on | off |  | Reverb |
-| `engine` | Sound Engine | choice | Current / Classic 0.3 / Classic 0.4 / Classic 0.5 | Current |  | Reverb |
+| `engine` | Sound Engine | choice | Current / Classic 0.3 / Classic 0.4 / Classic 0.5 / Classic 0.6 | Current |  | Reverb |
 | `freezeMode` | Freeze Mode | choice | Freeze / Infinite / Near-Infinite / Kill Input | Freeze |  | Reverb |
 | `slopes` | Decay Slopes | choice | Single / Double / Triple | Single |  | Shape |
 | `slope2Time` | Slope 2 Time | float | 0.05 .. 10 (skewed) | 2.5 | x | Shape |

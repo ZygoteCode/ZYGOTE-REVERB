@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Drum Plate Guarded",
   "category": "Plate",
   "description": "Snare plate with a transient guard: the hit feeds the plate softer, the tail stays.",
@@ -8,7 +8,7 @@
   "intendedResult": "Plate tail without a splashy front.",
   "limitations": "The guard reduces the reverb of the attack, not the attack itself.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

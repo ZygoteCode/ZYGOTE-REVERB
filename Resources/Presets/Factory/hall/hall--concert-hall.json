@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Concert Hall",
   "category": "Hall",
   "description": "Classic concert hall.",
@@ -8,7 +8,7 @@
   "intendedResult": "Rich, enveloping concert sound.",
   "limitations": "Medium-long decay.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

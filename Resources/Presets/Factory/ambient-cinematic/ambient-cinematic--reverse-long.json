@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Reverse Long",
   "category": "Ambient & Cinematic",
   "description": "Reverse Long IR: a 4.5 s rising swell.",
@@ -8,7 +8,7 @@
   "intendedResult": "Slow, dramatic reverse build-up.",
   "limitations": "Causal: the swell follows the input; very long build-up.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -6,

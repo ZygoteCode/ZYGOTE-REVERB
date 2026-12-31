@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Alien Environment",
   "category": "Experimental",
   "description": "Sample-and-hold chorus into a modulated cathedral.",
@@ -8,11 +8,11 @@
   "intendedResult": "Unpredictable, alien ambience.",
   "limitations": "Random movement is reproducible but irregular.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -13.0,
+    "wet": -13.5,
     "outputGain": 0.0,
     "width": 150,
     "wetLowCut": 20.0,

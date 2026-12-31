@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Church with Side Chapels",
   "category": "Chamber",
   "description": "Chamber with two further decays behind it.",
@@ -8,7 +8,7 @@
   "intendedResult": "A decay that keeps slowing down as it fades.",
   "limitations": "Three slopes need all 32 lines: more CPU.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

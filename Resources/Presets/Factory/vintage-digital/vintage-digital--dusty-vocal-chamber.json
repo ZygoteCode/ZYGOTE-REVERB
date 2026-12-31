@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dusty Vocal Chamber",
   "category": "Vintage Digital",
   "description": "Small chamber with a 20 kHz clock and eleven bits.",
@@ -8,7 +8,7 @@
   "intendedResult": "Close, dusty space with a soft top.",
   "limitations": "Narrow band: leave the air to the dry signal.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

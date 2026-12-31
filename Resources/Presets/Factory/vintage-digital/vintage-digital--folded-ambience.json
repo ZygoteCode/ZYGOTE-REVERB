@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Folded Ambience",
   "category": "Vintage Digital",
   "description": "Short ambience with wide open converter filters: the treble folds back.",
@@ -8,7 +8,7 @@
   "intendedResult": "Metallic glitter that is not in the source.",
   "limitations": "Inharmonic by design; dull sources give little to fold.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

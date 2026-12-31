@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Crossed Figure-8 Room",
   "category": "Room",
   "description": "Two crossed figure-8 microphones in a wooden-sounding room.",
@@ -8,7 +8,7 @@
   "intendedResult": "Room tone from the sides and the back, focused and wide.",
   "limitations": "Reflections from the exact sides cancel.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

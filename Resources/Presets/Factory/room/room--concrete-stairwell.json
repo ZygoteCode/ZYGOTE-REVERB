@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Concrete Stairwell",
   "category": "Room",
   "description": "Three by five metres, fourteen metres high, concrete everywhere.",
@@ -8,7 +8,7 @@
   "intendedResult": "The long, hard ring of a stairwell.",
   "limitations": "Low, narrow modes ring: high-pass bass sources.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

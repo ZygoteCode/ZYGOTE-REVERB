@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Tape-Inspired Delay",
   "category": "Delay",
   "description": "Wow, flutter, saturation and dark repeats inspired by tape echo.",
@@ -8,7 +8,7 @@
   "intendedResult": "Wobbly, warm tape-like echoes.",
   "limitations": "Inspired by tape behaviour, not a model of a specific machine.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

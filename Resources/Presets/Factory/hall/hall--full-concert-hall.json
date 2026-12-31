@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Full Concert Hall",
   "category": "Hall",
   "description": "Shoebox hall of 24 by 44 by 17 metres with its audience.",
@@ -8,7 +8,7 @@
   "intendedResult": "A believable seat in the stalls.",
   "limitations": "The audience absorbs: rather clear than lush.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

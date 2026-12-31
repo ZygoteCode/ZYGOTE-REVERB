@@ -28,6 +28,9 @@ condotte con lo stesso materiale e lo stesso protocollo (sezione 6).
 | T30 per ottava | filtri di Butterworth d'ottava (solo in avanti) 125 Hz – 8 kHz | 5 % |
 | Densità d'eco normalizzata | Abel & Huang (AES 2006): frazione di campioni oltre ±1 deviazione standard locale (finestra Hann 20 ms) / erfc(1/√2) | soglie percettive 0,3 / 0,7 |
 | Tempo NED ≥ 0,9 | primo istante dopo l'onset con densità normalizzata ≥ 0,9 | — |
+| Livello attorno al proprio decadimento (v0.7) | scarto tipico del livello ogni 20 ms da una parabola, 0,25–0,75 T30: toglie il colore dalla misura vecchia (retta) | — |
+| Livello per ottava (v0.7) | lo stesso per ottava, a 20 e 100 ms, diviso per quello di un rumore della stessa banda: 1 = come il rumore | — |
+| Note tenute (v0.7) | scarto fra il livello di 97 quarti di tono (Do2–Do6) e le note vicine: un orecchio, somma dei due | — |
 | IACC early / late | massimo della correlazione incrociata normalizzata entro ±1 ms, finestre 0–80 ms e 80 ms – fine | — |
 
 Le funzioni sono verificate contro decadimenti analitici (`Research/Python/tests/test_metrics.py`):

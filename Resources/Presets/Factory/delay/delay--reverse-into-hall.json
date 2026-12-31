@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Reverse into Hall",
   "category": "Delay",
   "description": "Reversed half-second chunks feeding a hall.",
@@ -8,7 +8,7 @@
   "intendedResult": "Backwards phrases that melt into space.",
   "limitations": "Not synced: set the time to taste.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

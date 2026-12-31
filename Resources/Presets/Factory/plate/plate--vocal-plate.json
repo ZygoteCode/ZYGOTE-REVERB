@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Vocal Plate",
   "category": "Plate",
   "description": "Plate voiced for lead vocals: pre-delay, low cut, soft top.",
@@ -8,7 +8,7 @@
   "intendedResult": "Smooth vocal plate that keeps words clear.",
   "limitations": "Not for low instruments.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

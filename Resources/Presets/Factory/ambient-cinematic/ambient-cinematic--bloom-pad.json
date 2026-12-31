@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Bloom Pad",
   "category": "Ambient & Cinematic",
   "description": "Bloom Space IR: a slow 0.4 s attack into a 4 s decay.",
@@ -8,7 +8,7 @@
   "intendedResult": "A soft bloom with no hard reflections.",
   "limitations": "The bloom attack smears transients.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

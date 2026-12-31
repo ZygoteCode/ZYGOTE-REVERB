@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Analog-Inspired Delay",
   "category": "Delay",
   "description": "Dark, slightly saturated repeats with soft modulation.",
@@ -8,7 +8,7 @@
   "intendedResult": "Murky analog-style repeats.",
   "limitations": "Inspired by analog delays, not a circuit model.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

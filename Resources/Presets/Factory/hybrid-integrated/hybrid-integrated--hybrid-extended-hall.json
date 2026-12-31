@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Hybrid Extended Hall",
   "category": "Hybrid & Integrated",
   "description": "Hybrid: Velvet Hall early field with the matched tail stretched to twice the IR's decay time.",
@@ -8,7 +8,7 @@
   "intendedResult": "A hall that keeps the IR's early character but decays twice as long.",
   "limitations": "Stretching beyond the IR changes the space; the early part stays fixed.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

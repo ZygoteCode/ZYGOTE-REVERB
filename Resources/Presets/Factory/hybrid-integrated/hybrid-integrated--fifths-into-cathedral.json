@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Fifths into Cathedral",
   "category": "Hybrid & Integrated",
   "description": "Stacked fifths from the delay feeding a cathedral.",
@@ -8,7 +8,7 @@
   "intendedResult": "An organ-like halo around single notes.",
   "limitations": "Chords turn dense quickly: play single lines.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

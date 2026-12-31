@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Vocal Throws",
   "category": "Singing & Performance",
   "description": "Ducked dotted-eighth delay into a hall, for end-of-phrase throws.",
@@ -8,7 +8,7 @@
   "intendedResult": "Repeats bloom only after the phrase ends.",
   "limitations": "Ducking needs a clear gap between phrases.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0,

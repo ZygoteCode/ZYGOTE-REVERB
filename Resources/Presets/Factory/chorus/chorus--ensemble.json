@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Ensemble",
   "category": "Chorus",
   "description": "Six detuned voices with random modulation: string-ensemble texture.",
@@ -8,7 +8,7 @@
   "intendedResult": "Rich ensemble shimmer.",
   "limitations": "Strong effect on solo sources.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -2,

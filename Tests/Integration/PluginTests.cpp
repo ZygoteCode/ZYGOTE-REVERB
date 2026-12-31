@@ -144,7 +144,10 @@ TEST_CASE ("Sessions and presets made before v0.4 load with the classic engine",
         REQUIRE (getPlain (b, "erScatter") == 0.0f);
         REQUIRE (std::abs (getPlain (b, "snd_er_late") - 30.0f) < 0.01f);
     }
-    REQUIRE (manager.applyJson (R"({"schemaVersion": 4, "name": "New", )" + body, {}).wasOk());
+    REQUIRE (manager.applyJson (R"({"schemaVersion": 4, "name": "Newest but one", )" + body, {}).wasOk()); // v0.6: its engine, today's defaults
+    REQUIRE (std::lround (getPlain (b, "engine")) == 4);
+    REQUIRE (getPlain (b, "erScatter") == 100.0f);
+    REQUIRE (manager.applyJson (R"({"schemaVersion": 5, "name": "New", )" + body, {}).wasOk());
     REQUIRE (std::lround (getPlain (b, "engine")) == 0);
     REQUIRE (getPlain (b, "erScatter") == 100.0f);
 
@@ -153,9 +156,9 @@ TEST_CASE ("Sessions and presets made before v0.4 load with the classic engine",
         return manager.applyJson ("{\"schema\": \"zygote-reverb-preset\", \"schemaVersion\": " + juce::String (version)
                                       + ", \"name\": \"By hand\", \"category\": \"User\", \"parameters\": {" + values + "}}", {}).wasOk();
     };
-    for (const int version : { 1, 2, 3, 4 })
+    for (const int version : { 1, 2, 3, 4, 5 })
     {
-        const int engine = version < 4 ? version : 0;
+        const int engine = version < 5 ? version : 0;
         INFO ("schema " << version);
         REQUIRE (apply (version, R"("engine": "An engine nobody knows", "erScatter": "nan")"));
         CHECK (std::lround (getPlain (b, "engine")) == engine);

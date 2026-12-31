@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Infinite Ambient",
   "category": "Ambient & Cinematic",
   "description": "Very long cathedral tail with freeze available for infinite sustain.",
@@ -8,7 +8,7 @@
   "intendedResult": "Endless ambient wash (engage Freeze to hold it).",
   "limitations": "Freeze holds the current tail; new input is muted while frozen.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -6,

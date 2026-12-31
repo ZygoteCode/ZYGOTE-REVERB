@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Synth Pad Space Damped",
   "category": "Instruments",
   "description": "Pad hall with slow adaptive damping in the upper mids.",
@@ -8,7 +8,7 @@
   "intendedResult": "Lush space that does not get harsh when the pad opens up.",
   "limitations": "Slow damping: fast changes pass before it reacts.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

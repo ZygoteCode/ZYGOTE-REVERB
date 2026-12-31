@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dark Tail Hall",
   "category": "Hall",
   "description": "Hall whose decay shortens step by step above 2 kHz (decay EQ).",
@@ -8,7 +8,7 @@
   "intendedResult": "A natural hall tail that darkens as it fades.",
   "limitations": "Darkening is in the decay, not in the level: the onset stays bright.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

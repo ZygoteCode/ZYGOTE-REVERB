@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Air Plate",
   "category": "Vocal Reverb",
   "description": "Plate with a high-shelf lift on the tail and a de-esser on its feed, so the air does not hiss.",
@@ -8,7 +8,7 @@
   "intendedResult": "Open, airy top end around the voice.",
   "limitations": "The shelf lifts noise and breaths in the tail as well.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

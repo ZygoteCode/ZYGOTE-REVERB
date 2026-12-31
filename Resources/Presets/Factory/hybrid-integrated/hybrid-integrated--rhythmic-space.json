@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Rhythmic Space",
   "category": "Hybrid & Integrated",
   "description": "Multi-tap delay into ping-pong into a room (scenario C).",
@@ -8,7 +8,7 @@
   "intendedResult": "Rhythmic, spatial pattern.",
   "limitations": "Taps follow the delay time.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

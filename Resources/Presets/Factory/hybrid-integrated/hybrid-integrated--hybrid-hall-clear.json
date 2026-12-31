@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Hybrid Hall Clear",
   "category": "Hybrid & Integrated",
   "description": "Velvet Hall IR with a tuned FDN tail, de-essed and kept free of low-mid build-up.",
@@ -8,7 +8,7 @@
   "intendedResult": "A dense convolution hall that stays clear.",
   "limitations": "Clarity stages act on the feed and the wet bus, not on the IR itself.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

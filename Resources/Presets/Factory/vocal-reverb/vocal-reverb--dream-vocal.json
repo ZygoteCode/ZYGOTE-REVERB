@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dream Vocal",
   "category": "Vocal Reverb",
   "description": "Chorused long plate for a floating, dreamy voice.",
@@ -8,11 +8,11 @@
   "intendedResult": "Wide, soft, slowly moving tail.",
   "limitations": "Chorus on the tail widens and detunes it noticeably.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -13.0,
+    "wet": -13.5,
     "outputGain": 0.0,
     "width": 140,
     "wetLowCut": 200,

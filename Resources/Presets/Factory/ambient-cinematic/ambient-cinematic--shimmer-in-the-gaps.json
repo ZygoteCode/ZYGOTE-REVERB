@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Shimmer in the Gaps",
   "category": "Ambient & Cinematic",
   "description": "Long octave shimmer that ducks under the source.",
@@ -8,7 +8,7 @@
   "intendedResult": "Heaven between the phrases, silence under them.",
   "limitations": "Needs pauses to be heard.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

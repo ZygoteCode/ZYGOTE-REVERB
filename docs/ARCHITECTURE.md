@@ -2,7 +2,7 @@
 
 Questo documento descrive l'architettura del plug-in così come è implementata. Le equazioni sono in
 [MATHEMATICAL_MODEL.md](MATHEMATICAL_MODEL.md); i dettagli per componente in
-[RING_THEORY.md](RING_THEORY.md) (coda), [FDN_THEORY.md](FDN_THEORY.md) (coda dei motori *Classic*), [ROUTING.md](ROUTING.md), [MODULATION.md](MODULATION.md),
+[WEAVE_THEORY.md](WEAVE_THEORY.md) (coda), [RING_THEORY.md](RING_THEORY.md) e [FDN_THEORY.md](FDN_THEORY.md) (code dei motori *Classic*), [ROUTING.md](ROUTING.md), [MODULATION.md](MODULATION.md),
 [ALGORITHMS.md](ALGORITHMS.md), [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md), [EQ.md](EQ.md),
 [SMART.md](SMART.md), [CHARACTER.md](CHARACTER.md), [ASSISTANT.md](ASSISTANT.md),
 [PARAMETERS.md](PARAMETERS.md); il manuale per l'utente è [USER_MANUAL.md](USER_MANUAL.md) (inglese);
@@ -32,7 +32,7 @@ specifica corrispondono a queste parti del codice:
 
 | Componente della specifica | Implementazione |
 |---|---|
-| Acoustic Field Engine | `LateNetwork`: `RingNetwork` (v0.6, anello di strati passa-tutto, 8–32 linee) o, nei motori *Classic*, `FeedbackDelayNetwork` (FDN 4–32 linee); decadimento a tre bande con decay EQ, modulazione; preceduto da `AllpassDiffuser`; i sei modelli d'algoritmo (`AlgorithmModels`) ne fissano la struttura |
+| Acoustic Field Engine | `LateNetwork`: `WeaveNetwork` (v0.7, memoria spettrale che decade, letta attraverso un rumore disegnato), `RingNetwork` (v0.6, anello di strati passa-tutto, 8–32 linee: *Classic 0.6*, *Shimmer*, *Decay Slopes*) o `FeedbackDelayNetwork` (FDN 4–32 linee: gli altri *Classic*); decadimento a tre bande con decay EQ, modulazione; preceduto da `AllpassDiffuser`; i sei modelli d'algoritmo (`AlgorithmModels`) ne fissano la struttura |
 | Temporal Reflection Engine | pre-delay, `ImageSourceModel` (sorgenti immagine, due ricevitori) e `EarlyReflections` (multi-tap con assorbimento per ordine), offset early → coda calcolato dal tempo di mixing percettivo |
 | Spatial Modulation Engine | `ChorusEngine`, `FlangerEngine`, modulazione delle linee dell'FDN, decorrelazione L/R delle uscite della rete, larghezza Mid/Side |
 | Spectral Evolution Engine | decadimento per banda (T60 basse/medie/alte con crossover) e **decay EQ** (v0.3: 10 moltiplicatori d'ottava e 2 bande parametriche) realizzati dai filtri di attenuazione delle linee; **feedback EQ** e filtri nel loop di delay e ping-pong; smorzamento per ordine delle riflessioni; **EQ parametrici** per posizione (ingresso, early, late, delay, uscita) ed **EQ grafici** 10/15/31 bande (ingresso, uscita); modulation EQ di chorus e flanger; vedi [EQ.md](EQ.md) |
@@ -99,11 +99,13 @@ La mappatura parametri → motore si ripete solo quando un parametro o il tempo 
 
 ### 2.4 Motore sonoro e compatibilità
 
-Il parametro *Sound Engine* sceglie fra **Current**, **Classic 0.5**, **Classic 0.4** e **Classic 0.3**. Ogni Classic conserva struttura della
+Il parametro *Sound Engine* sceglie fra **Current**, **Classic 0.6**, **Classic 0.5**, **Classic 0.4** e **Classic 0.3**. Ogni Classic conserva struttura della
 rete, riflessioni, attacco della coda, EQ e modalità ibrida della sua versione. Le sessioni si caricano con il motore che le ha
-salvate: `stateVersion` 1 → Classic 0.3, 2 → Classic 0.4, 3 → Classic 0.5, 4 → Current; lo stesso vale per lo `schemaVersion` dei preset
+salvate: `stateVersion` 1 → Classic 0.3, 2 → Classic 0.4, 3 → Classic 0.5, 4 → Classic 0.6, 5 → Current; lo stesso vale per lo `schemaVersion` dei preset
 utente e per lo slot inattivo di A/B. Un parametro che manca in uno stato vecchio prende il valore predefinito **di allora**
 (`earlierDefault`: *Wall Diffusion* 0 % e riflessioni → coda 30 % fino alla v0.5).
+
+*Classic 0.6* è **identico al bit** alla v0.6.0: 84 preset e 60 regolazioni casuali resi con il programma pubblicato e con quello attuale.
 
 *Classic 0.5* è **identico al bit** alla v0.5.0 a controlli fermi: 335 preset e 160 regolazioni casuali resi con il programma di allora e
 con quello attuale. Unica differenza voluta, in tutti i motori: *Bass Mono* al 100 %, il cui livello di miscela oscillava fra 1 e 0,999 a ogni campione
@@ -204,6 +206,9 @@ ZAEA è la parte che governa come il suono evolve nel tempo e nella frequenza. S
 - **v0.6** — la coda è un anello di strati passa-tutto: tutti i modi suonano ugualmente forti e la perdita è divisa fra linee e memorie dei
   passa-tutto, così ogni banda svanisce regolare come il rumore ([RING_THEORY.md](RING_THEORY.md)).
 
+- **v0.7** — la coda non emerge più da una rete: è una sequenza stereo *disegnata* (livello fermo in ogni banda, nessuna ripetizione, stesso
+  riverbero per ogni nota tenuta), suonata da una memoria spettrale che decade da sola, bin per bin ([WEAVE_THEORY.md](WEAVE_THEORY.md)).
+
 ## 4. Interfaccia
 
 L'editor (`Source/Plugin/PluginEditor.*`) usa lo stesso linguaggio visivo di ZYGOTE COMP (tema,
@@ -227,7 +232,7 @@ scala e spariscono con lui.
 
 ## 5. Stato e preset
 
-Lo stato dell'host è l'albero dei parametri JUCE con l'attributo `stateVersion` (4 dalla v0.6); i
+Lo stato dell'host è l'albero dei parametri JUCE con l'attributo `stateVersion` (5 dalla v0.7); i
 parametri assenti in stati vecchi prendono il valore di default, tranne `engine` (§2.4). Con lo stato si salvano lo slot A/B
 inattivo, la scala della finestra, Wet Lock e il modo dell'analisi continua. I preset sono file JSON versionati (`zygote-reverb-preset`,
 vedi [PRESETS.md](PRESETS.md)); bypass, Cycle Guard e protezione d'uscita sono impostazioni di sessione

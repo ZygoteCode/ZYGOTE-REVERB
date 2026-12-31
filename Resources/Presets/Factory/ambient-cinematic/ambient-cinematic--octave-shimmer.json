@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Octave Shimmer",
   "category": "Ambient & Cinematic",
   "description": "Large hall whose tail climbs an octave with every pass.",
@@ -8,7 +8,7 @@
   "intendedResult": "A glowing halo above the source.",
   "limitations": "Clearly pitched: keep it away from dense harmony.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

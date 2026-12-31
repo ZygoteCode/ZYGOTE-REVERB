@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Mono Steel Send",
   "category": "Plate",
   "description": "One pickup, narrow band: a plate as it was returned to a mono desk.",
@@ -8,7 +8,7 @@
   "intendedResult": "Focused plate that stays in the middle.",
   "limitations": "No width on purpose.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

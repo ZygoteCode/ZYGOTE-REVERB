@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Chamber Mid Focus",
   "category": "Chamber",
   "description": "Chamber shaped by a 10-band graphic EQ on the wet: thin lows, focused mids, soft top.",
@@ -8,7 +8,7 @@
   "intendedResult": "A chamber that sits behind the source in the mids.",
   "limitations": "Strong shaping: not a neutral chamber.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

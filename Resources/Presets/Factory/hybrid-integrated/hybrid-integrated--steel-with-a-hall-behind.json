@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Steel with a Hall Behind",
   "category": "Hybrid & Integrated",
   "description": "The attack of the steel plate, then an endless-density hall tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Plate character that opens into a hall.",
   "limitations": "The tail follows the plate's decay times 1.6.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Trap Vocal",
   "category": "Vocal Reverb",
   "description": "Dark hall ducked by the voice, with a quarter-note delay feeding it.",
@@ -8,7 +8,7 @@
   "intendedResult": "Big space that opens in the gaps and clears under the words.",
   "limitations": "Ducking reacts to the vocal level: adjust the threshold to the input level.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

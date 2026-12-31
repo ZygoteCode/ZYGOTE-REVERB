@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Subtle Flanger",
   "category": "Flanger",
   "description": "Gentle, slow flanger.",
@@ -8,7 +8,7 @@
   "intendedResult": "Light movement.",
   "limitations": "Subtle by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

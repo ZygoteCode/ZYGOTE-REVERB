@@ -7,7 +7,7 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 |---|---|---|
 | M1 — Research | concorrenti, letteratura scientifica, lamentele utenti, licenze, architetture, modello matematico | **fatto** (6 filoni, sintesi in RESEARCH.md) |
 | M2 — DSP Foundation | delay line, ritardo frazionario, filtri, smoothing, FFT, gestione buffer | **fatto** |
-| M3 — Algorithmic Reverb | FDN, allpass, diffusione, early reflections, coda, damping | **fatto** (6 modelli, validati; v0.4: scattering, prese multiple, interpolatore passivo, pendenze, shimmer, quattro modi di freeze; v0.6: anello di strati passa-tutto, regolare come il rumore) |
+| M3 — Algorithmic Reverb | FDN, allpass, diffusione, early reflections, coda, damping | **fatto** (6 modelli, validati; v0.4: scattering, prese multiple, interpolatore passivo, pendenze, shimmer, quattro modi di freeze; v0.6: anello di strati passa-tutto, regolare come il rumore; v0.7: coda tessuta, tre o quattro volte più regolare del rumore) |
 | M4 — Spectral Evolution | decay EQ, feedback EQ, EQ early/late, damping spettrale | **fatto** (v0.3: decay EQ grafico e parametrico per linea, feedback EQ, EQ parametrici per posizione, EQ grafici 10/15/31 bande, modulation EQ, damping adattivo; v0.4: bande matched, decay EQ entro il 4 % sul suono renderizzato e progettato a passi; v0.5: bande in dB/s, correzione tonale, Adaptive Decay, EQ grafico entro 0,35 dB a ±18 dB) |
 | M5 — Convolution | caricamento IR, convoluzione partizionata, IR stereo e true stereo, ibrido | **fatto** (v0.2: latenza zero, true stereo, 12 IR sintetiche, analisi IR, ibrido, cattura; v0.4: segmento lungo per frequenza, molla, morphing, aggancio ibrido in dieci bande; v0.5: aggancio senza calo, piastra e stanza da leggi fisiche, Lundeby, accordo del riverbero all'IR, browser) |
 | M6 — Delay & Modulation | delay, ping-pong, chorus, flanger, motore di modulazione | **fatto** (v0.4: delay al contrario, cinque leggi di cambio del tempo; v0.5: ripetizioni intonate, Lagrange, matrice di modulazione con due LFO e inviluppo) |
@@ -45,10 +45,10 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 
 | Candidato | Studio | Serve una rete? |
 |---|---|---|
-| Misure della coda che non dipendono da colore e caso | [EVEN_TAIL_STUDY.md](EVEN_TAIL_STUDY.md) §9 | no |
-| Coda calcolata: una risposta all'impulso più regolare del rumore, per il nodo di convoluzione | §6 | no |
-| Prese bianche nell'anello | §5 | no |
-| Ogni nota tenuta riceve lo stesso riverbero | §8 | no |
+| Misure della coda che non dipendono da colore e caso | [EVEN_TAIL_STUDY.md](EVEN_TAIL_STUDY.md) §9 | no: *fatto (v0.7)* |
+| Coda calcolata: una risposta più regolare del rumore | §6 | no: *fatto (v0.7), dal vivo e nel motore principale* |
+| Prese bianche nell'anello | §5 | no: superato dalla coda calcolata |
+| Ogni nota tenuta riceve lo stesso riverbero | §8 | no: *fatto (v0.7)* |
 | Voce senza la sua stanza e senza rumore sulla mandata | [NEURAL_STUDY.md](NEURAL_STUDY.md) §5.2 | sì, già addestrata in ZYGOTE REPAIR |
 | Prendere lo spazio da una registrazione | §4 | prima la formula, poi forse una rete minuscola |
 | Assistente che calcola, con poche scelte A/B | §6 | no |

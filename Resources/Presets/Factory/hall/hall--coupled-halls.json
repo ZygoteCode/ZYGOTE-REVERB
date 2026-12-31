@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Coupled Halls",
   "category": "Hall",
   "description": "A hall that opens into a larger one: the decay starts fast and goes on slowly.",
@@ -8,7 +8,7 @@
   "intendedResult": "Clarity while playing, a long quiet tail afterwards.",
   "limitations": "The second decay is only heard in pauses.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

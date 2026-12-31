@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Wide Vocal Space",
   "category": "Vocal Reverb",
   "description": "Wide stereo hall that opens the sides while the voice stays centred.",
@@ -8,7 +8,7 @@
   "intendedResult": "Width around a centred voice.",
   "limitations": "Very wide tails narrow on mono playback (correlation shown in the status).",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

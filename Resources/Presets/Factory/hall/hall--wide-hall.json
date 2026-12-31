@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Wide Hall",
   "category": "Hall",
   "description": "Hall with widely spaced early reflections and extra width.",
@@ -8,7 +8,7 @@
   "intendedResult": "Very wide, immersive.",
   "limitations": "Check mono compatibility.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

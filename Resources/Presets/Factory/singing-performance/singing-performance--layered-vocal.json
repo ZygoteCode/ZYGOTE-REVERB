@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Layered Vocal",
   "category": "Singing & Performance",
   "description": "Wide diffuse hall that blends stacked vocals into one texture.",
@@ -8,7 +8,7 @@
   "intendedResult": "Stacks merge into a single wide texture.",
   "limitations": "Wide output narrows in mono.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

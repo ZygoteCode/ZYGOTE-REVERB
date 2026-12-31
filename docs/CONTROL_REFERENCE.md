@@ -16,16 +16,16 @@ On its own panel an effect's name is left out of the labels: *Delay Feedback* is
 | **Low Crossover** | 50.0 Hz to 1.00 kHz | 250 Hz | Crossover between the low and mid decay bands. |
 | **High Crossover** | 1.00 kHz to 16.0 kHz | 4.50 kHz | Crossover between the mid and high decay bands. |
 | **Pre-Delay** | 0.00 ms to 500 ms | 20.0 ms | Time between the dry sound and the first reflection. |
-| **Diffusion** | 0 % to 100 % | 70 % | How much the all-pass sections blur the tail, at its input and all along the network. Low: separate echoes at the start; high: dense at once. The decay time does not change. |
-| **Modulation** | 0 % to 100 % | 30 % | Slow random modulation of the delay lines (depth scaled per algorithm). |
+| **Diffusion** | 0 % to 100 % | 70 % | How dense the beginning of the tail is. From 60 % on it is dense at once; below, its first 85 ms thin out into separate grains. The decay time does not change. |
+| **Modulation** | 0 % to 100 % | 30 % | Slow random movement of the tail (depth scaled per algorithm): every frequency wanders between the ears on a way of its own, the level of a held note stays. |
 | **Mod Rate** | 0.05 Hz to 5.00 Hz | 0.50 Hz | Speed of Modulation and of Motion. |
-| **Density** | Eco (8 lines), Standard (16 lines), High (32 lines) | Standard (16 lines) | Delay lines of the tail. Standard is already more even than noise; High doubles its resonances for very long, exposed tails; Eco saves CPU. (The classic engines raise the count by themselves when the decay needs it.) |
+| **Density** | Eco (8 lines), Standard (16 lines), High (32 lines) | Standard (16 lines) | How finely Modulation moves the tail: 3, 5 or 7 stages. Without Modulation the three sound the same. In the classic engines, with Shimmer and with Decay Slopes: the delay lines of the network (more lines, more resonances, more CPU). |
 | **Freeze** | off, on | off | Holds the current tail indefinitely and mutes new input into the tail. |
 | **Tail Level** | -24.0 dB to 12.0 dB | 0.0 dB | Level of the tail (the decaying part of the reverb). |
 | **Freeze Modulation** | off, on | off | While Freeze is fully engaged, also holds the delay-line modulation: the frozen tail stops drifting in pitch. |
-| **Sound Engine** | Current, Classic 0.3, Classic 0.4, Classic 0.5 | Current | Current: the v0.6 sound (a tail that is dense from its first milliseconds and more even than noise, and controls that move without clicks). Classic 0.5, 0.4 and 0.3: the sound of those versions; sessions and presets saved with them load this way. |
+| **Sound Engine** | Current, Classic 0.3, Classic 0.4, Classic 0.5, Classic 0.6 | Current | Current: the v0.7 sound (a designed tail: its level stays level in every band, it never repeats itself, and every held note gets the same reverb). Classic 0.6, 0.5, 0.4 and 0.3: the sound of those versions; sessions and presets saved with them load this way. |
 | **Freeze Mode** | Freeze, Infinite, Near-Infinite, Kill Input | Freeze | What FREEZE does. Freeze: holds the tail, mutes the input. Infinite: holds the tail and keeps adding the input. Near-Infinite: 90 s decay, input on. Kill Input: mutes the input and lets the tail ring out. |
-| **Motion** | 0 % to 100 % | 0 % | Movement of the tail without detuning: the mixing inside the network turns slowly (speed: Mod Rate), so the resonances keep moving and never ring. Unlike Modulation it changes no delay, so pitch stays put. |
+| **Motion** | 0 % to 100 % | 0 % | Movement of the tail without detuning: its stereo picture turns slowly, before and after the modulation (speed: Mod Rate). Unlike Modulation it changes no delay, so pitch stays put. |
 | **Tone Correction** | off, on | off | Jot's tonal correction: the tail's energy becomes flat over frequency, so a band that rings longer (Low Decay above 1, decay EQ boosts) no longer sounds louder too. Changes the colour, not the decay. |
 | **Pre-Delay Sync** | off, on | off | The pre-delay follows the tempo of the host (note value below) instead of milliseconds. |
 | **Pre-Delay Note** | note values, 1/64 to 2/1 | 1/16 | Note value of the synchronised pre-delay (at most 500 ms). |

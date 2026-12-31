@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Studio Vocal",
   "category": "Vocal Reverb",
   "description": "Controlled studio live-room sound with a clean, short tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Polish and depth without washing out consonants.",
   "limitations": "Pre-delay of 25 ms assumes moderate tempos.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

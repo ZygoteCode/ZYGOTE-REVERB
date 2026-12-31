@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Subtle Shimmer Plate",
   "category": "Vocal Reverb",
   "description": "Vocal plate with a hint of the octave above.",
@@ -8,7 +8,7 @@
   "intendedResult": "Extra air that seems to float above the voice.",
   "limitations": "Meant to be felt, not heard: raise Shimmer for an obvious effect.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Minimal Stereo Enhancement",
   "category": "Mastering & Bus",
   "description": "Early reflections only, wide, at low level.",
@@ -8,7 +8,7 @@
   "intendedResult": "Subtle width.",
   "limitations": "Monitor mono compatibility.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

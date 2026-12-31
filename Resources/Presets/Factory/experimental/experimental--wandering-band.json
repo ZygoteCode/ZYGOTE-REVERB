@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Wandering Band",
   "category": "Experimental",
   "description": "A resonant band travels at random through the tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Vowels that nobody spoke.",
   "limitations": "Clearly audible filtering.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

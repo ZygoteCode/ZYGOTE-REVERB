@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Ambient Feedback",
   "category": "Hybrid & Integrated",
   "description": "Ping-pong and hall in a guaranteed-stable feedback loop.",
@@ -8,7 +8,7 @@
   "intendedResult": "Self-reinforcing ambience that still decays.",
   "limitations": "Small loop sends by design (stability margin shown in the graph view).",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

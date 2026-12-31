@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dead Room",
   "category": "Room",
   "description": "Almost dry: a faint, very short, absorbent space.",
@@ -8,7 +8,7 @@
   "intendedResult": "Subtle naturalness.",
   "limitations": "Barely audible.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

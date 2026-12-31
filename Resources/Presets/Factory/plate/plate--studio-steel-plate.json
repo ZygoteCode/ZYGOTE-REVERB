@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Studio Steel Plate",
   "category": "Plate",
   "description": "A steel plate of about three square metres, computed mode by mode.",
@@ -8,7 +8,7 @@
   "intendedResult": "Real plate behaviour: treble arrives first, then the density builds.",
   "limitations": "Computed from physics, not a model of a specific unit.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

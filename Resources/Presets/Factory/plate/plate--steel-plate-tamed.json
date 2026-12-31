@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Steel Plate Tamed",
   "category": "Plate",
   "description": "Bright plate with adaptive damping around 3.5 kHz that tames ringing only when it builds up.",
@@ -8,7 +8,7 @@
   "intendedResult": "Brilliant plate without harsh ring.",
   "limitations": "Damping reacts to the tail's balance: very bright sources are cut more often.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Multi-Voice Chorus",
   "category": "Chorus",
   "description": "Five voices with sample-and-hold movement smoothed.",
@@ -8,7 +8,7 @@
   "intendedResult": "Complex, non-periodic chorus.",
   "limitations": "Random movement is reproducible but irregular.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0,

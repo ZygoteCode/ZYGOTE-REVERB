@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Vocal Bloom",
   "category": "Singing & Performance",
   "description": "Late-onset hall: long pre-delay and slow diffusion so the tail blooms after the note.",
@@ -8,7 +8,7 @@
   "intendedResult": "The tail swells in behind the voice.",
   "limitations": "Long pre-delay can sound like an echo on percussive sources.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

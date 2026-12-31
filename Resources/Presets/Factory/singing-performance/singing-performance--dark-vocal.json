@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dark Vocal",
   "category": "Singing & Performance",
   "description": "Dark chamber for moody singing.",
@@ -8,11 +8,11 @@
   "intendedResult": "Smoky, dark ambience.",
   "limitations": "Very little high-frequency content in the tail.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -13.5,
+    "wet": -13.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 150,

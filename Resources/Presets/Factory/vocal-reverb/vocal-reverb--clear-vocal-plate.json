@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Clear Vocal Plate",
   "category": "Vocal Reverb",
   "description": "Plate whose feed is de-essed and whose low-mids are kept from building up.",
@@ -8,11 +8,11 @@
   "intendedResult": "A smooth plate behind the voice with no hissing esses and no boxy bloom.",
   "limitations": "De-essing acts only on what feeds the plate: the dry voice keeps its own sibilants.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -12.0,
+    "wet": -11.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 180,

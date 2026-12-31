@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Room to Gate Morph",
   "category": "Hybrid & Integrated",
   "description": "Room and gated hall blended in level and shape.",
@@ -8,7 +8,7 @@
   "intendedResult": "A tight burst with a soft edge.",
   "limitations": "Less abrupt than a true gate.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

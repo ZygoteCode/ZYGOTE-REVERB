@@ -32,7 +32,18 @@ iniziali. Non è un preset e non riproduce alcun algoritmo commerciale: i blocch
 - **Modulazione**: profondità = massimo del modello × *Modulation*, frequenza *Mod Rate*; seme fisso per
   modello (modulazione riproducibile).
 
-### 1.1 La rete della v0.6
+### 1.1 La coda della v0.7
+
+Coda tessuta ([WEAVE_THEORY.md](WEAVE_THEORY.md)). La stessa sequenza serve tutti i modelli; ciascuno la usa a modo suo:
+
+- **livello**: la densità d'energia che aveva l'anello della v0.6 nello stesso modello e alla stessa dimensione (tabella sotto);
+- **rotazione** del piano stereo: 0°, 30° … 150° da Room ad Ambience, così due modelli non hanno la stessa immagine;
+- **attacco**: dal 60 % di *Diffusion* in su la coda è densa dal primo campione; sotto, i primi 85 ms si diradano in grani;
+- *Density* è il numero di stadi del movimento (3, 5, 7); *Modulation* e *Mod Rate* la loro profondità e velocità, con i massimi di prima.
+
+Riflessioni, distanza fra riflessioni e coda, curva di decadimento sono quelle della v0.6. Con *Shimmer* o con più pendenze suona l'anello qui sotto.
+
+### 1.2 La rete della v0.6
 
 Anello di strati passa-tutto ([RING_THEORY.md](RING_THEORY.md)). Ogni modello fissa quattro cose, interpolate in scala geometrica con la dimensione:
 
@@ -81,7 +92,7 @@ Motivazioni:
   e tempo di mixing coerenti con la formula, intervallo dei ritardi ≤ 300 ms, regola di Schroeder
   rispettata fino a 2 s con 16 linee di partenza.
 - Ogni modello rende una coda stabile con T30 entro 0,15 s dal T60 richiesto (1,5 s).
-- Dalla v0.6 ogni modello, a tre dimensioni, ha dispersione, ripetizione, densità ed EDT della coda sotto soglie fisse (`RingNetworkTests`).
+- Dalla v0.6 (motore *Classic 0.6*) ogni modello, a tre dimensioni, ha dispersione, ripetizione, densità ed EDT della coda sotto soglie fisse (`RingNetworkTests`).
 - Le misure complete per modello (T20/T30 per banda, EDT, C50/C80, densità d'eco, correlazione L/R)
   sono nel rapporto di validazione ([VALIDATION.md](VALIDATION.md)).
 

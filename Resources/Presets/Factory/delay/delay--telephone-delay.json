@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Telephone Delay",
   "category": "Delay",
   "description": "Delay whose feedback EQ thins every repeat a little more (low and high shelves cut, mids lifted).",
@@ -8,7 +8,7 @@
   "intendedResult": "Repeats that turn into a distant, narrow-band echo.",
   "limitations": "The feedback is limited so the loop always stays stable.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

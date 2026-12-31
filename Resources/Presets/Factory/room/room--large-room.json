@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Large Room",
   "category": "Room",
   "description": "Large room approaching a small hall.",
@@ -8,11 +8,11 @@
   "intendedResult": "Spacious yet controlled.",
   "limitations": "Longer early field than smaller rooms.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -12.0,
+    "wet": -12.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 120,

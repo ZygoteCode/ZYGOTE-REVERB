@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Ducked Vocal Hall",
   "category": "Vocal Reverb",
   "description": "Hall whose late field ducks while the singer sings and blooms in the gaps.",
@@ -8,7 +8,7 @@
   "intendedResult": "Words stay clear; the hall opens up at the end of each phrase.",
   "limitations": "Ducking follows the input level: adjust the threshold to the track.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

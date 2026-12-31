@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dense Plate",
   "category": "Plate",
   "description": "Maximum-density plate.",
@@ -8,7 +8,7 @@
   "intendedResult": "Thick, grain-free plate.",
   "limitations": "Can feel heavy in sparse mixes.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

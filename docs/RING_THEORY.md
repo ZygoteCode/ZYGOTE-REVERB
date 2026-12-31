@@ -1,5 +1,8 @@
 # ZYGOTE REVERB — Anello di strati passa-tutto (la coda della v0.6)
 
+> Dalla v0.7 il motore *Current* usa la coda tessuta ([WEAVE_THEORY.md](WEAVE_THEORY.md)). Questo anello suona in **Classic 0.6**, con *Shimmer* o
+> *Decay Slopes* accesi e nella coda ibrida della convoluzione. Dove questo documento dice *Current* si intende la v0.6.
+
 Implementazione: `Source/DSP/Reverb/Ring/RingNetwork.{h,cpp}` (rete), `Source/DSP/Reverb/LateNetwork.{h,cpp}` (scelta fra anello e
 FDN dei motori *Classic*), `Source/DSP/Reverb/FDN/DecayFilters.{h,cpp}` (progetto del decadimento, comune alle due reti),
 `Source/DSP/Engine/AlgorithmModels.cpp` (`RingTable`: lunghezze per modello). La rete della v0.5 e delle versioni prima è in

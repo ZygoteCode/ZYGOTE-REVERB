@@ -306,3 +306,22 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
   delle prove in contrasto con le nostre stesse formule. Tutto corretto prima di pubblicare.
 - **Note sui prodotti altrui**: fuori dal repository (`docs/private`); pubblicarle è una scelta del titolare.
 - **Aspettano una decisione:** le prove senza training elencate nei due studi, a computer libero.
+
+## 2026-12-30/31 — v0.7, primo blocco: la coda tessuta
+
+- **Richiesta del titolare:** superare i concorrenti anche in *ripetizione* e *livello nel tempo* di Hall e Room, dove la v0.6 era alla pari con il rumore.
+- **Punto di partenza:** lo studio del 26/12 diceva che una rete non può scendere molto sotto il rumore, mentre una risposta *costruita* sì. Mancava il modo di suonarla
+  dal vivo con decadimento, freeze e modulazione liberi. Soluzione: una memoria di spettri che decade da sola, letta attraverso una sequenza stereo disegnata
+  ([WEAVE_THEORY.md](WEAVE_THEORY.md)).
+- **Un solo segnale complesso** invece di quattro risposte: l'energia della coda è la stessa da qualunque parte arrivi il suono.
+- **Il disegno** è passato per sette versioni. Difetti trovati misurando, non ascoltando:
+  - il criterio sulle note tenute premiava un livello un po' più basso: la sequenza partiva 1 dB sotto, e la giuntura dopo 2,8 s era un gradino;
+  - i canali si somigliavano a uno scarto preciso di 16 campioni sopra gli 11 kHz: il criterio guardava uno scarto ogni tre;
+  - chiedere l'uguaglianza delle note alla *somma* dei canali, che il movimento conserva, invece che a ciascuno: da 2 a 0,3 dB.
+- **Difetti della memoria, trovati da prove a comandi casuali:** entrare e uscire in fretta dal freeze mentre il decadimento cambia faceva crescere l'energia (i blocchi si
+  rialzavano con la curva nuova invece di quella con cui erano stati abbassati); curve di decadimento estreme lasciavano gradini a −55 dB ai bordi dei blocchi; la velocità della
+  modulazione scattava.
+- **Modulazione** rifatta: non più ritardi che si muovono ognuno per sé, ma una catena unitaria a ogni istante. Il livello di una nota tenuta resta fermo.
+- **Test a pezzi, di nuovo.** Dividendo la serie in tre senza `--order decl` ogni pezzo mescolava i test a modo suo e qualcuno non girava mai. Ora l'ordine è fisso.
+- **Garanzia contro le regressioni:** *Classic 0.6* identico al bit alla v0.6.0 pubblicata: 84 preset e 60 regolazioni casuali, 144 rese su 144.
+- **Test:** 245 casi della libreria DSP e 46 del plug-in, tutti superati. CPU non misurata.

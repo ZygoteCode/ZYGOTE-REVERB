@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Marble Bathroom",
   "category": "Room",
   "description": "Tiled bathroom, 2.2 by 3 metres.",
@@ -8,7 +8,7 @@
   "intendedResult": "Small, bright, unmistakable.",
   "limitations": "Strongly coloured.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

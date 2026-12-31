@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Smooth Hall",
   "category": "Hall",
   "description": "High-diffusion hall with gentle modulation.",
@@ -8,7 +8,7 @@
   "intendedResult": "Very smooth tail with no flutter.",
   "limitations": "Modulation slightly choruses long notes.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

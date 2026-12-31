@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Infinite Layers",
   "category": "Ambient & Cinematic",
   "description": "Infinite freeze: every note stays and the next ones are added.",
@@ -8,7 +8,7 @@
   "intendedResult": "An evolving chord that never ends.",
   "limitations": "Engaged from the start: play sparsely; a governor keeps the level.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Live Vocal Ducked Slap",
   "category": "Singing & Performance",
   "description": "Room with a quiet sixteenth-note slap, both ducked under the singing.",
@@ -8,7 +8,7 @@
   "intendedResult": "Slap and room fill the gaps, not the words.",
   "limitations": "The slap is synced to the host tempo.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

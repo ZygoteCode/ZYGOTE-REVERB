@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Soft Notes Bloom",
   "category": "Hall",
   "description": "The louder the input, the shorter the decay.",
@@ -8,7 +8,7 @@
   "intendedResult": "Quiet notes float, loud ones stay clear.",
   "limitations": "Depends on the input level: aim for peaks around -10 dBFS.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

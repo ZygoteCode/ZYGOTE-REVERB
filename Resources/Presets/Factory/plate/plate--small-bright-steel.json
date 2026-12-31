@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Small Bright Steel",
   "category": "Plate",
   "description": "Small, lightly damped sheet: fewer modes at the bottom, a clear ring on top.",
@@ -8,7 +8,7 @@
   "intendedResult": "Bright, slightly tuned splash.",
   "limitations": "Single modes are audible at the lowest frequencies.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

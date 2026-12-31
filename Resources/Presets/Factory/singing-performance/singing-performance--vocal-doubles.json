@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Vocal Doubles",
   "category": "Singing & Performance",
   "description": "Subtle multi-voice chorus with a short room: a double-tracked impression.",
@@ -8,7 +8,7 @@
   "intendedResult": "Thicker vocal, as if double-tracked.",
   "limitations": "Chorus is audible on solo vocals; it is an effect, not a real double.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

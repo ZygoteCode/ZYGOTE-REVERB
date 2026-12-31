@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Drum Bus",
   "category": "Instruments",
   "description": "Short dense room for the drum bus.",
@@ -8,7 +8,7 @@
   "intendedResult": "Glue and size for the whole kit.",
   "limitations": "Short decay keeps the groove tight.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0,

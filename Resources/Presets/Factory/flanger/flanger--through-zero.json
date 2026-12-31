@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Through-Zero",
   "category": "Flanger",
   "description": "Through-zero flanging with complete cancellation at the zero point.",
@@ -8,7 +8,7 @@
   "intendedResult": "Tape-style through-zero sweep.",
   "limitations": "Output lags the input by the manual delay (wet path).",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

@@ -320,6 +320,102 @@ bool SlicedRealFft::advance (int units) noexcept
     return false;
 }
 
+void SlicedComplexFft::beginForward (const std::complex<float>* ring, int ringMask, std::int64_t from, const float* w, int numbers, std::complex<float>* out) noexcept
+{
+    inverse = false;
+    source = ring;
+    mask = ringMask;
+    start = from;
+    window = w;
+    count = numbers;
+    work = out;
+    phase = Phase::Load;
+    position = 0;
+    halfSize = 1;
+}
+
+void SlicedComplexFft::beginInverse (const std::complex<float>* bins, std::complex<float>* scratch, std::complex<float>* ring, int ringMask, std::int64_t from,
+                                     const float* fade, int edgeSize) noexcept
+{
+    inverse = true;
+    window = fade;
+    edge = fade != nullptr ? edgeSize : 0;
+    source = bins;
+    work = scratch;
+    sum = ring;
+    mask = ringMask;
+    start = from;
+    phase = Phase::Load;
+    position = 0;
+    halfSize = 1;
+}
+
+int SlicedComplexFft::workUnits() const noexcept
+{
+    int units = 2 * plan->n;
+    for (int h = 1; h < plan->n; h = plan->next (h))
+        units += plan->units (h);
+    return units;
+}
+
+int SlicedComplexFft::advance (int units) noexcept
+{
+    const auto& fft = *plan;
+    while (phase != Phase::Idle && units > 0)
+    {
+        if (phase == Phase::Load)
+        {
+            const int end = position + std::min (fft.n - position, units);
+            units -= end - position;
+            if (inverse)
+                for (int k = position; k < end; ++k)
+                    work[(std::size_t) fft.bitReverse[(std::size_t) k]] = swapped (source[k]);
+            else
+                for (int k = position; k < end; ++k)
+                    work[(std::size_t) fft.bitReverse[(std::size_t) k]] = k < count ? window[k] * source[(std::size_t) ((start + k) & mask)] : std::complex<float>();
+            position = end;
+            if (position == fft.n)
+            {
+                phase = Phase::Passes;
+                position = 0;
+            }
+        }
+        else if (phase == Phase::Passes)
+        {
+            const int all = fft.units (halfSize), end = position + std::min (all - position, units);
+            fft.pass (work, halfSize, position, end);
+            units -= end - position;
+            position = end;
+            if (position == all)
+            {
+                position = 0;
+                halfSize = fft.next (halfSize);
+                if (halfSize >= fft.n)
+                {
+                    phase = inverse ? Phase::Store : Phase::Idle;
+                    if (! inverse)
+                        units = std::max (0, units - fft.n);
+                }
+            }
+        }
+        else
+        {
+            const int end = position + std::min (fft.n - position, units);
+            units -= end - position;
+            const float g = 1.0f / (float) fft.n;
+            for (int k = position; k < end; ++k)
+            {
+                const float h = k < edge ? g * window[k] : (k >= fft.n - edge ? g * window[fft.n - 1 - k] : g);
+                sum[(std::size_t) ((start + k) & mask)] += std::complex<float> (h * work[k].imag(), h * work[k].real());
+            }
+            position = end;
+            if (position == fft.n)
+                phase = Phase::Idle;
+        }
+    }
+    return units;
+}
+
 template class ComplexFft<float>;
 template class ComplexFft<double>;
 template class RealFft<float>;

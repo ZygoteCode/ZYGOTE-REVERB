@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Bright Vocal Plate",
   "category": "Vocal Reverb",
   "description": "Bright, fast plate that adds sheen and air.",
@@ -8,7 +8,7 @@
   "intendedResult": "Airy shine around the voice; consonants stay crisp thanks to pre-delay.",
   "limitations": "Can emphasise sibilance: de-ess before the reverb if needed.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

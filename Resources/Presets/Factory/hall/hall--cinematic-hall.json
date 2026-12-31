@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Cinematic Hall",
   "category": "Hall",
   "description": "Huge, slow-modulated hall for cinematic beds.",
@@ -8,7 +8,7 @@
   "intendedResult": "Massive cinematic space.",
   "limitations": "Very long tail.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,12 +1,13 @@
 // zygote_reverb_render - offline renderer for the measurement harness (docs/MEASUREMENTS.md).
 //
-//   zygote_reverb_render <out.wav> [--fs 48000] [--seconds 6] [--input impulse|burst|sine] [--freq 1000]
+//   zygote_reverb_render <out.wav> [--fs 48000] [--seconds 6] [--input impulse|burst|sine|file.wav] [--freq 1000]
 //                        [--block 512] [--preroll S] [--ir file.wav] [--tune key=value ...] [id=value ...]
 //
 // Parameters are given by ID in their natural units (same table as the plug-in, docs/PARAMETERS.md);
 // choices by index. The output is the plug-in output (dry + wet) for a unit impulse at t = 0 on both
 // channels, for a 50 ms white-noise burst, or for a steady sine of --freq Hz at -6 dBFS (v0.5: pitch
-// stability of the tail). Set dry=-60 to measure the wet response only.
+// stability of the tail). Set dry=-60 to measure the wet response only. A WAV file as input (v0.7, one or two
+// channels, at the rate of the render) is followed by --seconds of silence.
 // --tune overrides a structural constant of the late network, for research only: scatter (ms),
 // taps (1..4), offset and dsize (times the model's tail offset and diffuser size), poly (0/1),
 // stages of the input diffuser, seed, lines (number of lines), lenscale (times both delay limits),
@@ -146,9 +147,25 @@ int main (int argc, char** argv)
         conv = prepareConvolution (ir, params::convolutionBuildSpec (values.data()), fs);
         engine.setConvolution (conv.get());
     }
-    const auto n = (std::size_t) (seconds * fs);
+    auto n = (std::size_t) (seconds * fs);
     std::vector<std::vector<float>> ch (2, std::vector<float> (n, 0.0f));
-    if (input == "sine")
+    if (input.size() > 4 && input.substr (input.size() - 4) == ".wav")
+    {
+        std::vector<std::vector<float>> file;
+        double rate = 0.0;
+        if (! zygote::tools::readWav (input, file, rate) || file.empty() || rate != fs)
+        {
+            std::fprintf (stderr, "cannot read %s at %.0f Hz\n", input.c_str(), fs);
+            return 2;
+        }
+        n += file[0].size();
+        for (std::size_t c = 0; c < 2; ++c)
+        {
+            ch[c] = file[std::min (c, file.size() - 1)];
+            ch[c].resize (n, 0.0f);
+        }
+    }
+    else if (input == "sine")
     {
         for (std::size_t i = 0; i < n; ++i)
             ch[0][i] = ch[1][i] = (float) (0.5 * std::sin (2.0 * 3.14159265358979323846 * freq * (double) i / fs));

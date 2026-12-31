@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Drum Room Guarded",
   "category": "Room",
   "description": "Drum room with a transient guard: hits enter the room softer, the room tone stays.",
@@ -8,7 +8,7 @@
   "intendedResult": "Punchy drums with a room that does not splash on every hit.",
   "limitations": "Stronger guard settings make the room less audible on hits.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

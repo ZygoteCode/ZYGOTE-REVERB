@@ -30,6 +30,10 @@ add_library(zygote_reverb_dsp STATIC
     Reverb/FDN/FdnDesign.cpp
     Reverb/FDN/FeedbackDelayNetwork.cpp
     Reverb/Ring/RingNetwork.cpp
+    Reverb/Weave/WeaveSequence.cpp
+    Reverb/Weave/WeaveTables.cpp
+    Reverb/Weave/WeaveMotion.cpp
+    Reverb/Weave/WeaveNetwork.cpp
     Reverb/LateNetwork.cpp
     Reverb/EarlyReflections/ImageSourceModel.cpp
     Reverb/EarlyReflections/EarlyReflections.cpp

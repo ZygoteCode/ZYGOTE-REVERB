@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Velvet Cathedral",
   "category": "Hall",
   "description": "Full convolution with the built-in Velvet Cathedral IR: 6 s mid-band decay, 10 s long.",
@@ -8,7 +8,7 @@
   "intendedResult": "Vast, dense space with a very long exponential tail.",
   "limitations": "The longest built-in IR (the heaviest convolution); long tails mask fast passages.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

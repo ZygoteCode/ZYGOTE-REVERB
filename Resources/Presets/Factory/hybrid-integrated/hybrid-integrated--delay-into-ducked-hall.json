@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Delay into Ducked Hall",
   "category": "Hybrid & Integrated",
   "description": "Quarter-note delay feeding a hall whose late field ducks under the source.",
@@ -8,7 +8,7 @@
   "intendedResult": "Echoes that bloom into a hall in the gaps.",
   "limitations": "Synced delay: set the host tempo.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

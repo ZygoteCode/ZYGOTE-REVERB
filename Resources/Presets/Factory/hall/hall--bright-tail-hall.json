@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Bright Tail Hall",
   "category": "Hall",
   "description": "Hall whose highs last as long as its mids while the lows decay faster.",
@@ -8,11 +8,11 @@
   "intendedResult": "An open, shimmering tail without boom.",
   "limitations": "Bright tails emphasise sibilance: consider the clarity de-esser.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -12.0,
+    "wet": -12.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 100,

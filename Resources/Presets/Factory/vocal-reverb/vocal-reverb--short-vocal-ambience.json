@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Short Vocal Ambience",
   "category": "Vocal Reverb",
   "description": "Very short ambience that thickens a dry voice.",
@@ -8,7 +8,7 @@
   "intendedResult": "The voice gains body and a hint of a room.",
   "limitations": "Not a reverb tail: no audible decay.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

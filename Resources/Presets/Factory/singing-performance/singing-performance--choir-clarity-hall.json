@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Choir Clarity Hall",
   "category": "Singing & Performance",
   "description": "Large hall with the low-mid tamer, so dense choir chords do not muddy the tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Big hall with clear harmonies.",
   "limitations": "The tamer reacts to the tail's own balance: a very bass-heavy choir is cut more.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

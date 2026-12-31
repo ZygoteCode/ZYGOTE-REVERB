@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Curtained Booth",
   "category": "Room",
   "description": "Vocal booth with heavy curtains, carpet and acoustic tiles.",
@@ -8,7 +8,7 @@
   "intendedResult": "The last bit of air a dead recording lacks.",
   "limitations": "Almost inaudible alone.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

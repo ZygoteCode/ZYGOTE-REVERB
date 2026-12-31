@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Vintage Vocal",
   "category": "Vocal Reverb",
   "description": "Dark, narrow chamber reminiscent of classic echo chambers.",
@@ -8,7 +8,7 @@
   "intendedResult": "Warm, slightly boxy chamber sound.",
   "limitations": "Intentionally dark and narrow.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Velvet Vocal Plate",
   "category": "Vocal Reverb",
   "description": "Velvet Plate IR with 40 ms pre-delay and band limits that keep consonants clear.",
@@ -8,7 +8,7 @@
   "intendedResult": "Dense, even plate behind the voice.",
   "limitations": "No modulation: sustained notes do not shimmer.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -281,7 +281,7 @@ reverse, bloom) si accordano peggio: la modalità ibrida è pensata per decadime
 Un'IR che finisce prima che la finestra si chiuda la lascia aperta: non c'è nulla che la coda debba continuare (nella v0.4
 un'IR di pochi campioni riceveva una coda).
 
-**Coda ad anello (v0.6, motore *Current*).** La coda ibrida è la rete della v0.6 ([RING_THEORY.md](RING_THEORY.md)): 16 linee da 5 a 150 ms,
+**Coda ad anello (v0.6, motori *Current* e *Classic 0.6*).** La coda ibrida è la rete della v0.6 ([RING_THEORY.md](RING_THEORY.md)): 16 linee da 5 a 150 ms,
 diffusore a otto stadi di 1,6 ms che decade con lei. Parte densa e a piena energia dal primo campione, quindi la finestra dell'IR si chiude prima e
 non serve più il lungo diffusore d'ingresso della v0.5. Finestra, livelli d'ottava e doppia correzione dei tempi sono gli stessi.
 

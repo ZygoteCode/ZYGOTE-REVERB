@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Octave Ladder",
   "category": "Delay",
   "description": "Quarter-note echoes that climb an octave each time.",
@@ -8,7 +8,7 @@
   "intendedResult": "Repeats that rise out of the way of the source.",
   "limitations": "Above the third repeat little is left: the highs are cut.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Descending Shimmer",
   "category": "Ambient & Cinematic",
   "description": "Dark hall that sinks an octave with every pass.",
@@ -8,7 +8,7 @@
   "intendedResult": "A tail that opens downwards.",
   "limitations": "Builds low end: mind the low cut.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Drum Hall Guarded",
   "category": "Instruments",
   "description": "Large hall for drums with a strong transient guard.",
@@ -8,7 +8,7 @@
   "intendedResult": "Big drum space whose hits do not flood the hall.",
   "limitations": "The hall is quieter on loud hits by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

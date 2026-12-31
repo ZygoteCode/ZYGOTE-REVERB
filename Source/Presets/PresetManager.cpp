@@ -317,8 +317,8 @@ float PresetManager::valueFor (juce::RangedAudioParameter& parameter, const juce
     {
         // Choices (algorithm, modes, shapes) are stored by name, which is robust to reordering.
         int index = choice->choices.indexOf (value.toString(), true);
-        if ((schemaVersion == 2 || schemaVersion == 3) && pid == "engine" && index == 0)
-            index = schemaVersion; // "Current" of v0.4 or v0.5: applied with Classic 0.4 or 0.5, so it sounds as it did
+        if (schemaVersion >= 2 && schemaVersion < kSchemaVersion && pid == "engine" && index == 0)
+            index = schemaVersion; // "Current" of v0.4, v0.5 or v0.6: applied with the Classic engine of that version, so it sounds as it did
         return index >= 0 ? parameter.convertTo0to1 ((float) index) : missing();
     }
     if (value.isBool())
@@ -327,7 +327,7 @@ float PresetManager::valueFor (juce::RangedAudioParameter& parameter, const juce
     if (! std::isfinite (plain)) // (the text "nan" is a number to JUCE)
         return missing();
     if (pid == "engine" && plain < 0.5) // "Current" as a number (written by hand): of the version of the file
-        return parameter.convertTo0to1 (schemaVersion >= 1 && schemaVersion <= 3 ? (float) schemaVersion : 0.0f);
+        return parameter.convertTo0to1 (schemaVersion >= 1 && schemaVersion < kSchemaVersion ? (float) schemaVersion : 0.0f);
     const auto range = parameter.getNormalisableRange();
     return parameter.convertTo0to1 (juce::jlimit (range.start, range.end, (float) plain));
 }

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Marble Church, Full Pews",
   "category": "Hall",
   "description": "Marble walls and a plaster vault over a full congregation.",
@@ -8,7 +8,7 @@
   "intendedResult": "Long, bright reverberation that people keep under control.",
   "limitations": "Empty the pews (Floor: Marble) for a much longer tail.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

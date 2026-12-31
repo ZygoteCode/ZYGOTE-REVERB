@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Twelve-Bit Plate",
   "category": "Vintage Digital",
   "description": "Bright plate algorithm behind a 32 kHz clock.",
@@ -8,7 +8,7 @@
   "intendedResult": "The smooth, slightly hard plate of early rack units.",
   "limitations": "Clean enough for daily use; raise Aliasing for more edge.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

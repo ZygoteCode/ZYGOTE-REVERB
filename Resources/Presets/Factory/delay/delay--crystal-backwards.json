@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Crystal Backwards",
   "category": "Delay",
   "description": "Reversed chunks an octave up into a hall.",
@@ -8,7 +8,7 @@
   "intendedResult": "Glassy swells rising behind the source.",
   "limitations": "A colour of its own: use it on a send.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

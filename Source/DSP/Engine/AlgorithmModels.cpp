@@ -76,6 +76,7 @@ namespace
     constexpr double kLongestLineMs = 300.0, kLongestStoreMs = 160.0;
     constexpr double kMaxStoreMeanMs = 72.0, kMinStoreMeanMs = 8.0;
     constexpr double kDiffuserMax = 0.86;      // coefficient of the input diffuser at 100 % diffusion
+    constexpr double kDenseDiffusion = 0.6;    // v0.7: from here on the tail has no single grains
 
     /** Longest value of a geometric series that starts at `shortest` and has the mean `mean`. */
     double longestFor (double shortest, double mean) noexcept
@@ -281,6 +282,19 @@ SpaceModel buildSpaceModel (const SpaceControls& c, double fs) noexcept
         // tone in the tail (measured, docs/VALIDATION.md).
         late.modDepthMs *= std::pow ((lineMean + storeMean) / before, 0.35);
         m.modalDensityOk = true;
+    }
+    if (c.generation >= 7 && slopes == 1 && ! c.shimmer)
+    {
+        // The woven tail (docs/WEAVE_THEORY.md): dense by itself, so no diffuser in front of it. Size and model leave
+        // their mark on the reflections, the onset and the movement; the level is that of the versions before.
+        auto& s = late.structure;
+        s.passMs /= setup::diffuserEnergy (late.diffusionStages, late.diffusionSizeMs, late.diffusion, t60);
+        s.ring = false;
+        s.weave = true;
+        s.weaveTurn = index * kPi / 6.0;
+        s.weaveGrain = clamp01 (1.0 - clamp01 (c.diffusion) / kDenseDiffusion);
+        late.diffusion = 0.0;
+        late.diffusionStages = 0;
     }
     m.earlyOffsetDb = t.earlyOffsetDb;
     if (! c.classic && t.earlyOffsetDb < 0.0 && t.earlyOffsetDb > -100.0)

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Chaotic Feedback",
   "category": "Experimental",
   "description": "Delay, chorus and tail in a loop with the Cycle Guard as a safety net.",
@@ -8,7 +8,7 @@
   "intendedResult": "Self-feeding, unstable-sounding texture.",
   "limitations": "Stability is NOT guaranteed (shown in the graph view); the Cycle Guard limits the loop.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -6,

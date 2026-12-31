@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dry Vocal Enhancement",
   "category": "Vocal Reverb",
   "description": "Barely audible early reflections that add realism to a dry booth recording.",
@@ -8,7 +8,7 @@
   "intendedResult": "More natural, less boxy voice without an audible reverb.",
   "limitations": "Too subtle for an obvious effect.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

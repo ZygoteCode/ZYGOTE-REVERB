@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Spoken Word Room",
   "category": "Singing & Performance",
   "description": "Small natural room with an input low cut and sibilance control.",
@@ -8,7 +8,7 @@
   "intendedResult": "A believable room around the voice without rumble or hiss.",
   "limitations": "Subtle by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

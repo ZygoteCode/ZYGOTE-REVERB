@@ -62,7 +62,8 @@ int engineGeneration (const float* v) noexcept
         case 1:  return 3;
         case 2:  return 4;
         case 3:  return 5;
-        default: return 6;
+        case 4:  return 6;
+        default: return 7;
     }
 }
 
@@ -136,6 +137,7 @@ EngineSettings mapToEngine (const float* v, double bpm, double fs, SpaceModel& m
     c.slopes = 1 + std::clamp (choice (v, slopes), 0, 2);
     c.slopeTime = { 1.0, (double) v[slope2Time], (double) v[slope3Time] };
     c.slopeLevelDb = { 0.0, (double) v[slope2Level], (double) v[slope3Level] };
+    c.shimmer = v[shimAmount] > 0.0f;
     model = buildSpaceModel (c, fs);
     e.late = model.late;
     e.late.freezeMode = (FreezeMode) std::clamp (choice (v, freezeMode), 0, (int) FreezeMode::Count - 1);

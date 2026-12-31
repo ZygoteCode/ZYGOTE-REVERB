@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Diffusing Stage",
   "category": "Hall",
   "description": "Stage with fully diffusing walls: early energy without single echoes.",
@@ -8,7 +8,7 @@
   "intendedResult": "Presence and body, no slap from any wall.",
   "limitations": "Softens the sense of distance a little.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

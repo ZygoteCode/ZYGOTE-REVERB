@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Snare Plate",
   "category": "Plate",
   "description": "Bright, short plate for snare drums.",
@@ -8,7 +8,7 @@
   "intendedResult": "Classic snare plate crack.",
   "limitations": "Short by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

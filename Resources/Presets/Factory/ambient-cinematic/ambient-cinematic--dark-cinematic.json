@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dark Cinematic",
   "category": "Ambient & Cinematic",
   "description": "Dark, long space for tense scores.",
@@ -8,7 +8,7 @@
   "intendedResult": "Ominous, dark ambience.",
   "limitations": "Very little top end.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

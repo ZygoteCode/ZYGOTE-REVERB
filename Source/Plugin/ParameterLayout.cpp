@@ -45,10 +45,12 @@ namespace
 
 bool earlierDefault (const juce::String& id, int version, float& value) noexcept
 {
-    if (version >= 4)
+    if (version >= kStateVersion)
         return false;
     if (id == "engine")
-        value = (float) juce::jmax (1, version); // 1: Classic 0.3, 2: Classic 0.4, 3: Classic 0.5
+        value = (float) juce::jmax (1, version); // 1: Classic 0.3, 2: Classic 0.4, 3: Classic 0.5, 4: Classic 0.6
+    else if (version >= 4)
+        return false;
     else if (id == "erScatter")
         value = 0.0f;
     else if (id == "snd_er_late")

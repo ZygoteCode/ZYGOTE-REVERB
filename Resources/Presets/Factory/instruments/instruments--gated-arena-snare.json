@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Gated Arena Snare",
   "category": "Instruments",
   "description": "Large hall opened for a quarter of a second by every hit.",
@@ -8,7 +8,7 @@
   "intendedResult": "Arena size without the arena's tail.",
   "limitations": "Needs a clean, separate drum track as input.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

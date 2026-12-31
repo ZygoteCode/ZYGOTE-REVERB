@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Thick Synth Chorus",
   "category": "Chorus",
   "description": "Eight-voice thick chorus.",
@@ -8,7 +8,7 @@
   "intendedResult": "Huge, thick sound.",
   "limitations": "Heavy effect.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -2,

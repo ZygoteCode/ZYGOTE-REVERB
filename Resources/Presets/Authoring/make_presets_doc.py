@@ -68,7 +68,7 @@ def main() -> None:
         by_cat[p["category"]].append(p)
     lines = ["# ZYGOTE REVERB — Libreria di preset", "",
              "Generato da `Resources/Presets/Authoring/make_presets_doc.py`. Ogni preset è un file JSON versionato",
-             "(`schema: zygote-reverb-preset`, `schemaVersion: 4`) con nome, categoria, descrizione, caso d'uso",
+             "(`schema: zygote-reverb-preset`, `schemaVersion: 5`) con nome, categoria, descrizione, caso d'uso",
              "(*intendedSource*), risultato previsto (*intendedResult*), limiti (*limitations*), autore, versione e",
              "**tutti** i parametri (algoritmo, decadimento, EQ, tempi e sincronizzazione, stereo, grafo di routing",
              "completo con le 72 mandate e gli interruttori degli 8 nodi). I valori mancanti in un file prendono il default;",
@@ -86,8 +86,8 @@ def main() -> None:
              "  ducking ripiega sull'ingresso, come nel plug-in quando nessun sidechain è collegato.",
              "- Tutta la libreria usa il motore *Current*. I preset delle versioni precedenti erano bilanciati con il motore",
              "  di allora: `measure_levels.py` misura la differenza di livello del wet (burst di rumore, pesatura K, *Classic 0.3*",
-             "  per i preset fino alla v0.3, *Classic 0.4* e *Classic 0.5* per quelli delle due versioni) e la compensa preset per",
-             "  preset (`level_trims.json`, da −4,0 a +2,0 dB, media −0,35 dB).",
+             "  per i preset fino alla v0.3, *Classic 0.4* e *Classic 0.5* per quelli delle due versioni dopo) e la compensa preset per",
+             "  preset (`level_trims.json`, da −4,0 a +2,0 dB, media −0,34 dB).",
              "- I preset della v0.4 usano molla, shimmer, delay al contrario, modi di cambio tempo, pendenze del",
              "  decadimento, modi di freeze e morphing di IR; quelli della v0.5 convertitori d'epoca, gate, piastra e stanza",
              "  da leggi fisiche, Motion, microfoni direzionali, pareti diffondenti, pre-delay a tempo, bande in dB/s,",
@@ -100,7 +100,7 @@ def main() -> None:
              "  descrivono la curva di Schroeder misurata, non un decadimento esponenziale.", "",
              f"**{len(presets)} preset** in {len(by_cat)} categorie (obiettivo della specifica: 250 preset originali).",
              ""]
-    with ThreadPoolExecutor(8) as pool:  # the renderer runs in its own process
+    with ThreadPoolExecutor(5) as pool:  # the renderer runs in its own process
         measured = dict(zip([(p["category"], p["name"]) for p in presets], pool.map(lambda p: measure(p["parameters"]), presets)))
     for cat in by_cat:
         lines += [f"## {cat} ({len(by_cat[cat])})", "", "| Preset | Descrizione | Uso | Algoritmo | T60 impostato | T30 misurato | EDT | Routing |",

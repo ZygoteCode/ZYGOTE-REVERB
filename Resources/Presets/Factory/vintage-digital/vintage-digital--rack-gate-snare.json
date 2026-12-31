@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Rack Gate Snare",
   "category": "Vintage Digital",
   "description": "Vintage plate cut off by a gate, as on many snares of the eighties.",
@@ -8,7 +8,7 @@
   "intendedResult": "A block of sound that stops dead.",
   "limitations": "Set the gate threshold to the level of the snare.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

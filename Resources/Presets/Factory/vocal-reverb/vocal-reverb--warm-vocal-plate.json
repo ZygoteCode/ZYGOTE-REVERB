@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Warm Vocal Plate",
   "category": "Vocal Reverb",
   "description": "Dense plate with darkened highs for a warm, smooth vocal tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Thick, smooth tail with rounded sibilants.",
   "limitations": "Plates have no early room cues: combine with a room for depth.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

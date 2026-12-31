@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Ballad Hall Guarded",
   "category": "Vocal Reverb",
   "description": "Long hall with a transient guard, so plosives and hard attacks do not splash into the tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Long smooth tail that does not flare on 'p' and 'b' sounds.",
   "limitations": "The guard softens the attack of the reverb, not of the dry voice.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

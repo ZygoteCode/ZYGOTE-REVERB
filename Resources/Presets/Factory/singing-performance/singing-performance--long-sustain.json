@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Long Sustain",
   "category": "Singing & Performance",
   "description": "Long hall tail for slow, sustained singing.",
@@ -8,7 +8,7 @@
   "intendedResult": "Long, smooth sustain under the melody.",
   "limitations": "Long decay builds up on dense material.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

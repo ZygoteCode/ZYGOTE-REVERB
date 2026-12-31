@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Grainy Dark Hall",
   "category": "Vintage Digital",
   "description": "Slow clock and ten bits: the noise of the converters rides on the tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "A tail with a texture you can almost touch.",
   "limitations": "Grain follows the level of the tail: it is part of the sound.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

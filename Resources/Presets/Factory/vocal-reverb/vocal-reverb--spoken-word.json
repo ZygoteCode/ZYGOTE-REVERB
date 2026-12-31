@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Spoken Word",
   "category": "Vocal Reverb",
   "description": "Small natural room tuned for intelligibility.",
@@ -8,7 +8,7 @@
   "intendedResult": "Natural presence with high clarity (short decay, strong early field).",
   "limitations": "Keep the wet level low for long-form listening.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

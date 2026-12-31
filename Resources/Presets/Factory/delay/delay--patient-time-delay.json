@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Patient Time Delay",
   "category": "Delay",
   "description": "Delay that waits for the control to rest before it changes its time.",
@@ -8,7 +8,7 @@
   "intendedResult": "Clean switches between two repeats while you turn the knob.",
   "limitations": "The change comes up to one repeat later.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Eight-Bit Room",
   "category": "Vintage Digital",
   "description": "Tiny room with eight bits and an 11 kHz clock.",
@@ -8,7 +8,7 @@
   "intendedResult": "Crunchy ambience like a cheap sampler.",
   "limitations": "Coarse on purpose.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

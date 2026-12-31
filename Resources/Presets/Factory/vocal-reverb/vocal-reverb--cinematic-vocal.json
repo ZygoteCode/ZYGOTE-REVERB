@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Cinematic Vocal",
   "category": "Vocal Reverb",
   "description": "Huge hall with long pre-delay and slow modulation.",
@@ -8,7 +8,7 @@
   "intendedResult": "Epic space with the voice still intelligible.",
   "limitations": "Very long tail: automate the wet level between phrases.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Velvet Plate",
   "category": "Plate",
   "description": "Convolution with the built-in Velvet Plate IR: dense from the first millisecond, bright 2 s decay.",
@@ -8,7 +8,7 @@
   "intendedResult": "Plate-like dense tail without the modulation of the algorithmic plate.",
   "limitations": "A synthetic plate character, not a model of a physical plate.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

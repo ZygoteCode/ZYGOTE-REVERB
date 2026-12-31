@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Stereo Flanger",
   "category": "Flanger",
   "description": "Flanger with 180 degree stereo phase.",
@@ -8,7 +8,7 @@
   "intendedResult": "Wide, swirling sweep.",
   "limitations": "Sides move in opposite directions.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

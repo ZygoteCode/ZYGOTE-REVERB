@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Frozen Still Pad",
   "category": "Ambient & Cinematic",
   "description": "Frozen hall tail with the delay-line modulation held as well: a static drone without pitch drift.",
@@ -8,7 +8,7 @@
   "intendedResult": "An infinite, motionless sustain of whatever was playing when frozen.",
   "limitations": "Frozen means no decay: switch Freeze off to release it.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

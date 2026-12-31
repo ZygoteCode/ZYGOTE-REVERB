@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Diffused Flanger",
   "category": "Flanger",
   "description": "Flanger followed by allpass diffusion.",
@@ -8,7 +8,7 @@
   "intendedResult": "Softer, smeared sweep.",
   "limitations": "Diffusion blurs transients.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

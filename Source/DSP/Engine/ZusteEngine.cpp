@@ -24,7 +24,7 @@ void ZusteEngine::prepare (double sampleRate, int /*maxBlockSize*/)
 {
     fs = sampleRate;
     early.prepare (fs, 0.15);
-    fdn.prepare (fs, 0.35);
+    fdn.prepare (fs, 0.35, true);
     for (int c = 0; c < 2; ++c)
     {
         lateDiffuser[c].prepare (fs, 0.06);
@@ -239,7 +239,7 @@ void ZusteEngine::resetControls() noexcept
 
 void configureLateNetwork (LateNetwork& fdn, const LateSettings& s, double fs) noexcept
 {
-    (void) fdn.use (s.structure.ring); // (not running: at once)
+    (void) fdn.use (LateNetwork::kindFor (s.structure)); // (not running: at once)
     fdn.setStructure (s.structure);
     setup::configureFdnLines (fdn, s.lines, s.minDelayMs, s.maxDelayMs, s.seed, fs);
     fdn.setMatrixType (s.matrix);
@@ -252,12 +252,13 @@ void configureLateNetwork (LateNetwork& fdn, const LateSettings& s, double fs) n
 void ZusteEngine::applyLate (const LateSettings& s, bool force, bool looking) noexcept
 {
     const auto& c = current.late;
-    if (lateWaiting && ! looking && s.structure.ring == c.structure.ring)
+    const auto kind = LateNetwork::kindFor (s.structure);
+    if (lateWaiting && ! looking && kind == LateNetwork::kindFor (c.structure))
         return; // process() looks for the network at its own times and applies the newest settings then
     // Another sound engine, another network: it gets every setting. So does the one that stays when a switch that had
     // to wait is taken back: what arrived meanwhile has reached neither.
     const bool missed = lateWaiting;
-    if (fdn.use (s.structure.ring) || missed)
+    if (fdn.use (kind) || missed)
         force = true;
     lateWaiting = fdn.waiting(); // the network wanted is still being cleared: process() comes back here
     if (lateWaiting)

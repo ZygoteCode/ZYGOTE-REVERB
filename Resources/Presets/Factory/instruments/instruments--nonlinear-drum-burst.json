@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Nonlinear Drum Burst",
   "category": "Instruments",
   "description": "Nonlinear Burst IR: rising, then linearly falling envelope over 450 ms.",
@@ -8,7 +8,7 @@
   "intendedResult": "An explosive, unnatural reverb burst.",
   "limitations": "Deliberately unnatural.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

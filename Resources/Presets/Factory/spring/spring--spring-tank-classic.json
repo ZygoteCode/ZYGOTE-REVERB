@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Spring Tank Classic",
   "category": "Spring",
   "description": "Three medium springs side by side, as in a guitar amplifier's tank.",
@@ -8,7 +8,7 @@
   "intendedResult": "Springy, slightly metallic tail with audible chirps on attacks.",
   "limitations": "Computed from the physics of a wire, not a model of a specific tank.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Long Vocal Hall",
   "category": "Vocal Reverb",
   "description": "Large hall with a long, smooth tail for slow songs.",
@@ -8,7 +8,7 @@
   "intendedResult": "Big, enveloping space behind the voice.",
   "limitations": "Long tails mask fast phrases: lower the wet level for busy arrangements.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

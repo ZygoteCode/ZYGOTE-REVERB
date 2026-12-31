@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Cardioid Pair Room",
   "category": "Room",
   "description": "Medium room recorded with two cardioids at ninety degrees; the walls diffuse.",
@@ -8,7 +8,7 @@
   "intendedResult": "Direct, stable stereo picture with little sound from behind.",
   "limitations": "Early reflections only change with the microphones, the tail does not.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Dreamscape",
   "category": "Ambient & Cinematic",
   "description": "Chorused long hall with diffused ping-pong feeding it.",
@@ -8,7 +8,7 @@
   "intendedResult": "Dreamy, moving space.",
   "limitations": "Busy routing: keep input simple.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

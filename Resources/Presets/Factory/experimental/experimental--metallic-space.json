@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Metallic Space",
   "category": "Experimental",
   "description": "Short dense lines with high feedback flanger: metallic room.",
@@ -8,7 +8,7 @@
   "intendedResult": "Metallic, ringing space.",
   "limitations": "Strong resonances.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

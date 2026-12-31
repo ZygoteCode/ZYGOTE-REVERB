@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Flanged Reflections",
   "category": "Hybrid & Integrated",
   "description": "Early reflections through a flanger into the tail (scenario E).",
@@ -8,7 +8,7 @@
   "intendedResult": "Metallic, moving reflections.",
   "limitations": "Comb filtering on reflections.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

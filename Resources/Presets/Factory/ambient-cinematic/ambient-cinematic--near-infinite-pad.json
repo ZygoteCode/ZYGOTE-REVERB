@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Near-Infinite Pad",
   "category": "Ambient & Cinematic",
   "description": "Ninety-second decay for slow washes.",
@@ -8,7 +8,7 @@
   "intendedResult": "Almost endless sustain that still clears by itself.",
   "limitations": "Harmonies pile up: change chords slowly.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

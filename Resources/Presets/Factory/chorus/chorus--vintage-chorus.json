@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Vintage Chorus",
   "category": "Chorus",
   "description": "Slow, deep two-voice chorus with a triangle LFO.",
@@ -8,7 +8,7 @@
   "intendedResult": "Lush vintage-style chorus.",
   "limitations": "Inspired by classic choruses, not a model of one.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0,

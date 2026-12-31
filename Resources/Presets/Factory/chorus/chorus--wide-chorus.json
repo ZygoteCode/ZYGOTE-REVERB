@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Wide Chorus",
   "category": "Chorus",
   "description": "Four voices spread across the field.",
@@ -8,7 +8,7 @@
   "intendedResult": "Very wide chorus.",
   "limitations": "Mono sum is less wide by nature.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0,

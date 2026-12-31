@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Feedback Flanger",
   "category": "Flanger",
   "description": "Negative feedback for hollow resonance.",
@@ -8,7 +8,7 @@
   "intendedResult": "Hollow, metallic sweep.",
   "limitations": "Negative feedback emphasises odd harmonics.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

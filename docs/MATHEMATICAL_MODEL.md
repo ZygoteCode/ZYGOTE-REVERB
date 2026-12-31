@@ -49,7 +49,14 @@ d'interpolazione segue l'ordine atteso (test: lineare < 3·10⁻³, cubici < 10�
   `lp + k·bp + hp = x`; usato dove i coefficienti cambiano a ogni campione.
 - **One-pole TPT**: `G = g/(1+g)`, `lp + hp = x`; usato nei percorsi di feedback (|H| ≤ 1).
 
-## 4. Anello di strati passa-tutto (v0.6) — vedi [RING_THEORY.md](RING_THEORY.md)
+## 4. Coda tessuta (v0.7) — vedi [WEAVE_THEORY.md](WEAVE_THEORY.md)
+
+    x = L + iR,   y = x * c,   c = c₁ + i c₂                              una sola sequenza complessa, disegnata
+    X_k ← a_k X_k ,   a_k = 10^(−3B / (fs T60(f_k)))                      memoria di spettri che decade a ogni passo B
+    Y = Σ_p X^(n−p) (e_k C_p + s_k D_p)                                    72 partizioni; e, s: media e pendenza di e^(−xv), x = −ln a_k
+    U(ω,t) = Π R(45°) diag(e^(−iωd(t)), e^(+iωd(t)))                       movimento: unitario a ogni istante
+
+## 4a. Anello di strati passa-tutto (v0.6, *Classic 0.6*) — vedi [RING_THEORY.md](RING_THEORY.md)
 
     y_i[n] = H_i( x_i[n − m_i(n)] )                                       ritardo, filtro della linea
     z_i[n] = g_i y_i[n] + t_i a_i(v_i[n − q_i])                           passa-tutto a traliccio, t_i² = 1 − g_i²

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Gated Snare Room",
   "category": "Instruments",
   "description": "Gated Room IR: a dense reverb cut off at 320 ms (the gated drum sound, from a synthetic IR).",
@@ -8,7 +8,7 @@
   "intendedResult": "A big room that ends abruptly.",
   "limitations": "The gate is part of the IR: it does not follow the input level like a noise gate.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Slow Chorus",
   "category": "Chorus",
   "description": "Very slow, deep movement.",
@@ -8,7 +8,7 @@
   "intendedResult": "Slow undulation.",
   "limitations": "Slow drift in pitch.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0,

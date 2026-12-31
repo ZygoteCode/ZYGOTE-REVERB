@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "In-Time Vocal Hall",
   "category": "Vocal Reverb",
   "description": "Hall that waits a thirty-second note before it answers.",
@@ -8,11 +8,11 @@
   "intendedResult": "The word first, the space in time after it.",
   "limitations": "Follows the host tempo.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -10.5,
+    "wet": -10.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 200,

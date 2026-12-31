@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Acoustic Guitar Clarity",
   "category": "Instruments",
   "description": "Room with an input low cut and the low-mid tamer.",
@@ -8,7 +8,7 @@
   "intendedResult": "Natural space without body boom.",
   "limitations": "Less warmth than the plain acoustic guitar room.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

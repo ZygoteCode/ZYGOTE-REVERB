@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Resonant Decay Bell",
   "category": "Experimental",
   "description": "Hall with a parametric decay band at 700 Hz that rings three times longer than the rest.",
@@ -8,7 +8,7 @@
   "intendedResult": "A tail that sings one note as it fades (the tail analysis finds it).",
   "limitations": "Deliberately resonant: not for natural spaces.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

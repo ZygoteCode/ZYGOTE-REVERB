@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Tight Room No Boxiness",
   "category": "Room",
   "description": "Room with a static cut at 400 Hz on the tail and adaptive damping on the low-mids.",
@@ -8,7 +8,7 @@
   "intendedResult": "Room ambience without the cardboard-box tone.",
   "limitations": "Removes some warmth along with the boxiness.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

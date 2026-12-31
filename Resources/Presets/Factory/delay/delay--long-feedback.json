@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Long Feedback",
   "category": "Delay",
   "description": "Very long feedback for dub-style trails.",
@@ -8,7 +8,7 @@
   "intendedResult": "Long, evolving trails.",
   "limitations": "Feedback near the top of its range builds up.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

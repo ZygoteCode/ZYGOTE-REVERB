@@ -1,6 +1,7 @@
 #pragma once
 
 #include <complex>
+#include <cstdint>
 #include <vector>
 
 namespace zygote::reverb
@@ -22,6 +23,7 @@ public:
 private:
     template <typename> friend class RealFft;
     friend class SlicedRealFft;
+    friend class SlicedComplexFft;
 
     /** The stages are done two at a time (radix 4) with a single one at the end for odd powers of
         two. A pass starting at half-size `half` has units() equal parts; run [begin, end) of them,
@@ -99,6 +101,40 @@ private:
     std::complex<float>* outBins = nullptr;
     float* outSamples = nullptr;
     int position = 0, halfSize = 1;
+};
+
+/** The same for a ComplexFft<float> (v0.7): two real channels travel as one complex signal. */
+class SlicedComplexFft
+{
+public:
+    void prepare (const ComplexFft<float>& p) noexcept
+    {
+        plan = &p;
+        phase = Phase::Idle;
+    }
+
+    /** `count` numbers window[i] ring[(start + i) & mask], then zeros, into the N bins of `out`. */
+    void beginForward (const std::complex<float>* ring, int mask, std::int64_t start, const float* window, int count, std::complex<float>* out) noexcept;
+    /** N bins (kept) through `scratch` (N numbers), added to ring[(start + i) & mask]; the first and the last `edge`
+        numbers fade with the rising curve `fade`. */
+    void beginInverse (const std::complex<float>* bins, std::complex<float>* scratch, std::complex<float>* ring, int mask, std::int64_t start,
+                       const float* fade = nullptr, int edge = 0) noexcept;
+    [[nodiscard]] int workUnits() const noexcept;
+    /** Does up to `units` of work and returns what is left of them. */
+    int advance (int units) noexcept;
+    [[nodiscard]] bool isBusy() const noexcept { return phase != Phase::Idle; }
+
+private:
+    enum class Phase { Idle, Load, Passes, Store };
+
+    const ComplexFft<float>* plan = nullptr;
+    Phase phase = Phase::Idle;
+    bool inverse = false;
+    const std::complex<float>* source = nullptr;
+    const float* window = nullptr;
+    std::complex<float>*work = nullptr, *sum = nullptr;
+    int mask = 0, count = 0, position = 0, halfSize = 1, edge = 0;
+    std::int64_t start = 0;
 };
 
 extern template class ComplexFft<float>;

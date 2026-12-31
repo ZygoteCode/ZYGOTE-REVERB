@@ -230,6 +230,7 @@ TEST_CASE ("The tail of every model is more even than noise", "[ring][evenness]"
     const int quality = GENERATE (1, 2);
     const double t60 = algorithm == Algorithm::Cathedral ? 4.0 : 2.0;
     SpaceControls c;
+    c.generation = 6;
     c.algorithm = algorithm;
     c.quality = quality;
     c.decayS = t60;
@@ -339,6 +340,7 @@ TEST_CASE ("The energy of the tail is proportional to its decay time", "[ring][l
 {
     // Diffusers and first taps take their time: uncorrected, a tail of 0.15 s came out 2.5 dB too weak.
     SpaceControls c;
+    c.generation = 6;
     c.algorithm = GENERATE (Algorithm::Room, Algorithm::Hall, Algorithm::Plate);
     c.quality = GENERATE (0, 1);
     c.lowDecayRatio = c.highDecayRatio = 1.0;

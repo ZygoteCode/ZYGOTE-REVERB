@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Endless Tail",
   "category": "Ambient & Cinematic",
   "description": "Very long decay that fades over half a minute.",
@@ -8,7 +8,7 @@
   "intendedResult": "A tail that seems never to end.",
   "limitations": "Extremely long tail.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

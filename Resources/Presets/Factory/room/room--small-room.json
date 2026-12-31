@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Small Room",
   "category": "Room",
   "description": "Small room with a lively early field.",
@@ -8,7 +8,7 @@
   "intendedResult": "Natural small-room character.",
   "limitations": "Small rooms colour the sound by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

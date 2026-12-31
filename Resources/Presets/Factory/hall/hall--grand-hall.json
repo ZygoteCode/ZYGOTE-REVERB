@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Grand Hall",
   "category": "Hall",
   "description": "Very large hall with a long tail.",
@@ -8,11 +8,11 @@
   "intendedResult": "Grand, spacious sound.",
   "limitations": "Long decay.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -11.5,
+    "wet": -11.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 80,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Lead Vocal Hall",
   "category": "Singing & Performance",
   "description": "Concert-hall support for a sung lead.",
@@ -8,7 +8,7 @@
   "intendedResult": "Natural concert sustain around the voice.",
   "limitations": "Medium-long decay for slow to medium tempos.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

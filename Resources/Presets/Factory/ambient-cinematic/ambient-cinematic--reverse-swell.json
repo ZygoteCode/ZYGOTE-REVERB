@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Reverse Swell",
   "category": "Ambient & Cinematic",
   "description": "Reverse Swell IR: the reverb energy rises for about 2 s, then stops (reverse-reverb effect).",
@@ -8,7 +8,7 @@
   "intendedResult": "A swell that follows each note and cuts off.",
   "limitations": "Real-time processing is causal: the swell follows the note instead of leading into it (no look-ahead).",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -6,

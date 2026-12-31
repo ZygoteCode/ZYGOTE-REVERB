@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Harmony Space",
   "category": "Singing & Performance",
   "description": "Medium hall that sits harmonies just behind the lead.",
@@ -8,7 +8,7 @@
   "intendedResult": "Harmonies blend and recede slightly.",
   "limitations": "Separate from the lead vocal reverb for best depth.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

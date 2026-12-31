@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Early Digital Hall",
   "category": "Vintage Digital",
   "description": "Large hall through the converters of an early digital reverb: 24 kHz clock, twelve bits.",
@@ -8,7 +8,7 @@
   "intendedResult": "Dark, grainy depth that sits behind the source by itself.",
   "limitations": "Nothing above about 11 kHz by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

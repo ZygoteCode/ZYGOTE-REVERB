@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Vast Environment",
   "category": "Ambient & Cinematic",
   "description": "Wide, far-away cathedral with distant source position.",
@@ -8,11 +8,11 @@
   "intendedResult": "Huge outdoor-like distance.",
   "limitations": "Distance reduces clarity by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -9.5,
+    "wet": -9.0,
     "outputGain": 0.0,
     "width": 160,
     "wetLowCut": 100,

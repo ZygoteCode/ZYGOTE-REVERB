@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Hybrid Vocal Hall",
   "category": "Vocal Reverb",
   "description": "Hybrid: the first 80 ms of the Velvet Hall IR, then an algorithmic tail matched to the IR and shortened to 85 %.",
@@ -8,7 +8,7 @@
   "intendedResult": "Hall depth with a tail that can be trimmed in real time (Hybrid Decay, Hybrid Tail Level).",
   "limitations": "The matched tail follows the IR's band decays and level, not its exact fine structure.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Filtered Delay",
   "category": "Delay",
   "description": "Band-limited repeats like a telephone echo.",
@@ -8,7 +8,7 @@
   "intendedResult": "Thin, filtered echoes.",
   "limitations": "Strong filtering by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

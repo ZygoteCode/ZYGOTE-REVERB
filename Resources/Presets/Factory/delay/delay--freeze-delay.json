@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Freeze Delay",
   "category": "Delay",
   "description": "Delay buffer held in an infinite loop.",
@@ -8,7 +8,7 @@
   "intendedResult": "The current echo pattern repeats forever.",
   "limitations": "Input is muted while frozen.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0,

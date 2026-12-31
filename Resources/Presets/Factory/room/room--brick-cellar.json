@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Brick Cellar",
   "category": "Room",
   "description": "Low vaulted cellar in brick and concrete.",
@@ -8,7 +8,7 @@
   "intendedResult": "Close walls with a tail that stays low.",
   "limitations": "The low ceiling colours the early sound.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

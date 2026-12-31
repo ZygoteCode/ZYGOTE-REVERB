@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Bass",
   "category": "Instruments",
   "description": "Very short, low-cut ambience for bass.",
@@ -8,7 +8,7 @@
   "intendedResult": "A hint of space without mud.",
   "limitations": "Low end is kept dry by the wet low cut.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

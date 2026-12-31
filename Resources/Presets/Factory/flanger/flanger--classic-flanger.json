@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Classic Flanger",
   "category": "Flanger",
   "description": "Classic sweeping flanger.",
@@ -8,7 +8,7 @@
   "intendedResult": "Jet-like sweep.",
   "limitations": "Comb filtering by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,

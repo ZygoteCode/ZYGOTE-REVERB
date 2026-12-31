@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Hall without the Whisper",
   "category": "Hall",
   "description": "Hall whose last, faintest part is cut by a gate that listens to the reverb itself.",
@@ -8,7 +8,7 @@
   "intendedResult": "A full hall that never leaves a haze behind.",
   "limitations": "Quiet passages get less reverb: lower the threshold for them.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

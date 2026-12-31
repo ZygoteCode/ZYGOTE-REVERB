@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Eighth Answer Plate",
   "category": "Vocal Reverb",
   "description": "Plate that starts an eighth note late: half reverb, half echo.",
@@ -8,7 +8,7 @@
   "intendedResult": "The room replies on the off-beat.",
   "limitations": "Audible as an echo on short sounds.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

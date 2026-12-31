@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Intimate Vocal",
   "category": "Vocal Reverb",
   "description": "Small, close space with a soft short tail that stays behind a close-miked voice.",
@@ -8,7 +8,7 @@
   "intendedResult": "A sense of space without distance; the voice stays in front.",
   "limitations": "Short decay: little bloom on sustained notes.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

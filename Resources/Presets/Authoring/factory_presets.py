@@ -29,6 +29,8 @@ Again the earlier presets are trimmed to the level they had with the engine they
 v0.6 moves the library to the new tail (a ring of all-pass layers) and to walls that scatter, with
 half as much of the early reflections in the tail; those of v0.5 are trimmed too (library version 1.4.0).
 
+v0.7 moves the library to the woven tail, as loud as the ring; all earlier presets are trimmed to it (library version 1.5.0).
+
 Run:  .venv\\Scripts\\python.exe Resources\\Presets\\Authoring\\factory_presets.py
 """
 from __future__ import annotations
@@ -43,7 +45,7 @@ from presetlib import (CONV_ONLY, EARLY_ONLY, REVERB, ROOT, TAIL_ONLY, adaptive_
                        mod, modeq, morph, motion, out, pingpong, pre_note, routes, shimmer, slopes, space, spring, steel, validate, vintage)
 
 OUT = ROOT / "Resources" / "Presets" / "Factory"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 LIBRARY: list[dict] = []
 
 
@@ -53,7 +55,7 @@ def P(name: str, category: str, description: str, source: str, result: str, limi
         params.update(part)
     params.update(extra)
     validate(params)
-    LIBRARY.append({"schema": "zygote-reverb-preset", "schemaVersion": 4, "name": name, "category": category,
+    LIBRARY.append({"schema": "zygote-reverb-preset", "schemaVersion": 5, "name": name, "category": category,
                     "description": description, "intendedSource": source, "intendedResult": result,
                     "limitations": limits, "author": "ZygoteCode", "version": VERSION, "parameters": params})
 

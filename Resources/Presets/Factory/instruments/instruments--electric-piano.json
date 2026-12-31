@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Electric Piano",
   "category": "Instruments",
   "description": "Chorused plate for electric piano.",
@@ -8,7 +8,7 @@
   "intendedResult": "Vintage keys shimmer.",
   "limitations": "Chorus is part of the sound.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0,

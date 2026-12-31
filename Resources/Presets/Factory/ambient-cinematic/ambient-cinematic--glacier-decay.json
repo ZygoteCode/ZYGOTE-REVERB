@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Glacier Decay",
   "category": "Ambient & Cinematic",
   "description": "Very long cathedral whose highs outlast the lows (decay EQ).",
@@ -8,7 +8,7 @@
   "intendedResult": "A cold, glistening tail that keeps its air.",
   "limitations": "Long bright tails accumulate: keep the wet level low on busy material.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

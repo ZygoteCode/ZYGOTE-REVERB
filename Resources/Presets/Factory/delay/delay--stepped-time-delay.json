@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Stepped Time Delay",
   "category": "Delay",
   "description": "Sixteenth-note delay that jumps to every new time at once.",
@@ -8,7 +8,7 @@
   "intendedResult": "Rhythmic jumps without pitch glides.",
   "limitations": "The point is to automate Delay Time or Note.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

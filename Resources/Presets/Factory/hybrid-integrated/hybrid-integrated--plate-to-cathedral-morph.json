@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Plate to Cathedral Morph",
   "category": "Hybrid & Integrated",
   "description": "Halfway between a synthetic plate and a synthetic cathedral.",
@@ -8,7 +8,7 @@
   "intendedResult": "A dense space with a decay neither of the two has.",
   "limitations": "A designed response, not a real place.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Evolving Texture",
   "category": "Ambient & Cinematic",
   "description": "Hall tail through a slowly sweeping flanger.",
@@ -8,7 +8,7 @@
   "intendedResult": "Slowly evolving, moving texture.",
   "limitations": "Comb filtering is audible by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

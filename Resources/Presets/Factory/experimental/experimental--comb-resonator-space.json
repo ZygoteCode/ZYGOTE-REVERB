@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Comb Resonator Space",
   "category": "Experimental",
   "description": "Flanger with extreme feedback before a short room: tuned comb resonance.",
@@ -8,11 +8,11 @@
   "intendedResult": "Pitched, resonant space.",
   "limitations": "Very resonant.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": -60,
-    "wet": -14.0,
+    "wet": -14.5,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 20.0,

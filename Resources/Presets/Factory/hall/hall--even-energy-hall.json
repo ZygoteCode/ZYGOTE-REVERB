@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Even-Energy Hall",
   "category": "Hall",
   "description": "Dark, heavy hall with the tone correction that keeps its energy even over frequency.",
@@ -8,7 +8,7 @@
   "intendedResult": "Bass that lasts without being louder.",
   "limitations": "Sounds brighter at the start than the same hall without correction.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

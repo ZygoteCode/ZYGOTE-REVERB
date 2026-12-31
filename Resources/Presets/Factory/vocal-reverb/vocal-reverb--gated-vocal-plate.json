@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Gated Vocal Plate",
   "category": "Vocal Reverb",
   "description": "Plate that closes softly after each word.",
@@ -8,11 +8,11 @@
   "intendedResult": "Size on the word, silence in the gap.",
   "limitations": "The gate follows the level of the voice: set the threshold.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -9.5,
+    "wet": -10.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 220,

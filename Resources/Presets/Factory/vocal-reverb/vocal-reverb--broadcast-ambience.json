@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Broadcast Ambience",
   "category": "Vocal Reverb",
   "description": "Very short ambience for radio and broadcast voices.",
@@ -8,7 +8,7 @@
   "intendedResult": "Polished, dense voice with no audible tail.",
   "limitations": "Minimal effect by intention.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

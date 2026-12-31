@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Lead Vocal Presence",
   "category": "Vocal Reverb",
   "description": "Early-reflection-heavy room with a short tail that pushes the vocal forward.",
@@ -8,11 +8,11 @@
   "intendedResult": "Presence and density at the front of the mix.",
   "limitations": "Early reflections colour the voice slightly by design.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -13.5,
+    "wet": -14.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 250,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Room by a Stairwell",
   "category": "Room",
   "description": "Small room with a stairwell ringing behind the door.",
@@ -8,7 +8,7 @@
   "intendedResult": "Dry and close at first, then a distant ring.",
   "limitations": "The ring sits about 20 dB down.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

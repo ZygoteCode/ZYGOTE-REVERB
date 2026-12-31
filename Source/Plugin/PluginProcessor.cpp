@@ -822,19 +822,19 @@ void ZygoteReverbProcessor::setStateInformation (const void* data, int sizeInByt
             tree.removeChild (tree.getChildWithName (EditHistory::kCompareType), nullptr);
             // Parameters an older state does not know get their defaults, whatever this instance
             // was set to before; sessions keep the sound engine they were made with: Classic 0.3 before v0.4,
-            // Classic 0.4 and Classic 0.5 for the "Current" engine of those versions.
+            // Classic 0.4, 0.5 and 0.6 for the "Current" engine of those versions.
             const int version = (int) tree.getProperty (kStateVersionProperty, 1);
             for (int i = tree.getNumChildren(); --i >= 0;) // (a damaged value counts as missing)
                 if (! std::isfinite ((double) tree.getChild (i).getProperty ("value", 0.0)))
                     tree.removeChild (i, nullptr);
-            if (version == 3) // the other A/B slot too
+            if (version == 3 || version == 4) // the other A/B slot too
                 for (auto slot : compare)
                     if (slot.hasProperty ("engine") && (int) std::lround ((double) slot.getProperty ("engine")) == 0)
-                        slot.setProperty ("engine", 3.0f, nullptr);
-            if (version == 2 || version == 3)
+                        slot.setProperty ("engine", (float) version, nullptr);
+            if (version >= 2 && version <= 4)
                 if (auto engineParam = tree.getChildWithProperty ("id", "engine"); engineParam.isValid())
                     if ((int) std::lround ((double) engineParam.getProperty ("value", 0.0)) == 0)
-                        engineParam.setProperty ("value", (float) version, nullptr); // (2: Classic 0.4, 3: Classic 0.5)
+                        engineParam.setProperty ("value", (float) version, nullptr); // (2: Classic 0.4, 3: Classic 0.5, 4: Classic 0.6)
             for (auto* p : getParameters())
                 if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (p))
                     if (const auto id = param->getParameterID(); ! tree.getChildWithProperty ("id", id).isValid())

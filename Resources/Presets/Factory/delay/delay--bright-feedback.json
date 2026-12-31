@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Bright Feedback",
   "category": "Delay",
   "description": "Bright, long feedback trail.",
@@ -8,7 +8,7 @@
   "intendedResult": "Repeats that stay crisp.",
   "limitations": "Bright trails can clutter the top end.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

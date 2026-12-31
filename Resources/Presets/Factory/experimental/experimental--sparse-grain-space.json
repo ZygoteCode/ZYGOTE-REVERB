@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Sparse Grain Space",
   "category": "Experimental",
   "description": "Sparse Grain IR: velvet noise at only 300 pulses per second, so individual grains are audible.",
@@ -8,7 +8,7 @@
   "intendedResult": "A granular, crackling reverb.",
   "limitations": "Intentionally grainy: unsuitable for natural spaces.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -45,6 +45,13 @@ struct VectorKernels
     /** Two signals through one set of taps w = a + t (b - a): out[0] = sum_k w[k] x[k], out[1] =
         sum_k w[k] y[k] (n a multiple of 8, single precision). */
     void (*tapPair) (const float* a, const float* b, float t, const float* x, const float* y, int n, float* out) noexcept;
+    /** v0.7, the spectral memory of the woven tail. Real weights stand twice per complex number (g, g).
+        x[k] <- g[k] x[k], then acc[k] += x[k] h[k], for n interleaved complex numbers. */
+    void (*fadeMultiplyAdd) (float* x, const float* g, const float* h, float* acc, int n) noexcept;
+    /** y[i] += sum_u c[u] x[i + u], u < taps (a multiple of 4), for n outputs: a complex FIR with its taps reversed. */
+    void (*complexFir) (float* y, const float* x, const float* c, int taps, int n) noexcept;
+    /** out[k] = a[k] g[k] + b[k] h[k], n complex numbers a and b with real weights g and h. */
+    void (*blendWeighted) (float* out, const float* a, const float* g, const float* b, const float* h, int n) noexcept;
     const char* name;
 };
 

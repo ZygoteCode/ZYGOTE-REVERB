@@ -1,7 +1,8 @@
 # ZYGOTE REVERB — Una coda più regolare del rumore: studio
 
 26 dicembre 2026. **Solo carta**: nessun codice cambiato, nessuna prova eseguita (sul computer girava un training). Le misure citate sono quelle già
-fatte per la v0.6.0. Una revisione indipendente ha rifatto a mano i conti e controllato le fonti; le correzioni sono già nel testo.
+fatte per la v0.6.0. *Seguito: la proposta B è diventata il motore della v0.7, suonata dal vivo invece che come risposta fissa, e porta con sé D (note uguali) ed E (misure nuove):
+[WEAVE_THEORY.md](WEAVE_THEORY.md).* Una revisione indipendente ha rifatto a mano i conti e controllato le fonti; le correzioni sono già nel testo.
 
 - **[conto]** ricavato qui, a mano, con la formula scritta accanto; **[stima]** ordine di grandezza, da verificare;
 - un numero fra parentesi quadre rimanda alle fonti in fondo. Note sulla percezione, in inglese:

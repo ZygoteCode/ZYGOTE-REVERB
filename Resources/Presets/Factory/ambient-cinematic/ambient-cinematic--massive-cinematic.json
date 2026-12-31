@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Massive Cinematic",
   "category": "Ambient & Cinematic",
   "description": "Enormous space with strong low end for impacts.",
@@ -8,7 +8,7 @@
   "intendedResult": "Massive, powerful tail.",
   "limitations": "Huge low-frequency tail: use with care in dense mixes.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

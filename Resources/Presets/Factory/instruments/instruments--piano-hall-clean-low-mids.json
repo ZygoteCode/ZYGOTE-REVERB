@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Piano Hall Clean Low-Mids",
   "category": "Instruments",
   "description": "Piano hall with the low-mid tamer and low modulation.",
@@ -8,11 +8,11 @@
   "intendedResult": "Full piano hall without a woolly left hand.",
   "limitations": "Low modulation keeps the pitch stable.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -11.5,
+    "wet": -12.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 80,

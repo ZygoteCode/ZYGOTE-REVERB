@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Living Room",
   "category": "Room",
   "description": "Five by seven metres with plaster and a carpet.",
@@ -8,7 +8,7 @@
   "intendedResult": "The room next door, not a studio.",
   "limitations": "Hardly noticed until it is switched off.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,

@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Rap Vocal Space",
   "category": "Vocal Reverb",
   "description": "Short, tight ambience that ducks while the rapper speaks.",
@@ -8,11 +8,11 @@
   "intendedResult": "Depth between lines without blurring fast words.",
   "limitations": "Very short by design: no audible tail.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -13.5,
+    "wet": -13.0,
     "outputGain": 0.0,
     "width": 100.0,
     "wetLowCut": 220,

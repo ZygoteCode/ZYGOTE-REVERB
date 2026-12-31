@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Background Vocal Space",
   "category": "Vocal Reverb",
   "description": "Wider, darker, longer space that pushes backing vocals behind the lead.",
@@ -8,11 +8,11 @@
   "intendedResult": "Depth separation between lead and backing vocals.",
   "limitations": "Use a separate instance from the lead vocal reverb.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
-    "wet": -9.5,
+    "wet": -9.0,
     "outputGain": 0.0,
     "width": 140,
     "wetLowCut": 250,

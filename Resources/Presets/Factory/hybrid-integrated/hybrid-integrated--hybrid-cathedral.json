@@ -1,6 +1,6 @@
 {
   "schema": "zygote-reverb-preset",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "name": "Hybrid Cathedral",
   "category": "Hybrid & Integrated",
   "description": "Hybrid: 120 ms of the Velvet Cathedral IR handing over to a matched, gently modulated algorithmic tail.",
@@ -8,7 +8,7 @@
   "intendedResult": "A very large space whose tail moves slightly instead of repeating a fixed recording.",
   "limitations": "Matching is done in three bands; IRs that do not decay exponentially match less closely at the split.",
   "author": "ZygoteCode",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "parameters": {
     "inputGain": 0.0,
     "dry": 0.0,
