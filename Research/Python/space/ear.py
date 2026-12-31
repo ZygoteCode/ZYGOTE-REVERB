@@ -88,14 +88,14 @@ class Block(nn.Module):
         return x + self.gain * self.down(a * torch.sigmoid(b))
 
 
-DILATIONS = (1, 2, 4, 8, 16, 32, 64, 1, 4, 16, 64)
+DILATIONS = (1, 2, 4, 8, 16, 1, 4, 16)
 
 
 class Ear(nn.Module):
     """features [count, 3 BANDS, frames] -> logit of the direct share [count, BANDS, frames]. It takes `pace` frames at a time: half the work, and
     twice as much time in sight."""
 
-    def __init__(self, width=96, dilations=DILATIONS, pace=1):
+    def __init__(self, width=224, dilations=DILATIONS, pace=4):
         super().__init__()
         self.pace = pace
         self.enter = nn.Conv1d(3 * BANDS * pace, width, 1)
@@ -273,7 +273,10 @@ def train(a):
         check.g.set_state(state)
         return v
 
-    start, step, total, seen, renewed, turned = time.time(), 0, 60 * a.minutes, 0.0, 0, time.time()
+    def keep():
+        torch.save(dict(net=best.state_dict(), width=a.width, dilations=dilations, pace=a.pace, twice=True), a.out)
+
+    start, step, total, seen, renewed, turned, kept = time.time(), 0, 60 * a.minutes, 0.0, 0, time.time(), time.time()
     while True:
         spent = (time.time() - start) / total
         if spent >= 1:
@@ -304,7 +307,10 @@ def train(a):
         if step % 500 == 0:
             seen = float(l.detach())
             print(f"step {step} ({time.time() - start:.0f} s): {seen:.4f}, held back {held_back():.4f}", flush=True)
-    torch.save(dict(net=best.state_dict(), width=a.width, dilations=dilations, pace=a.pace, twice=True), a.out)
+            if time.time() - kept > 300:
+                keep()
+                kept = time.time()
+    keep()
     print(f"{step} steps, {step * a.batch * data.seconds / 3600:.0f} h of sound heard, {renewed} new examples, {data.pools * a.hours:.0f} h of dry recordings, held back {held_back():.4f}")
 
 
@@ -314,14 +320,14 @@ if __name__ == "__main__":
     p.add_argument("--out", required=True)
     p.add_argument("--minutes", type=float, default=8)
     p.add_argument("--batch", type=int, default=32)
-    p.add_argument("--width", type=int, default=96)
+    p.add_argument("--width", type=int, default=224)
     p.add_argument("--rate", type=float, default=8e-3)
-    p.add_argument("--pace", type=int, default=1, help="frames taken at a time")
+    p.add_argument("--pace", type=int, default=4, help="frames taken at a time")
     p.add_argument("--dilations", default=",".join(str(d) for d in DILATIONS))
     p.add_argument("--hours", type=float, default=2.5)
     p.add_argument("--bank", type=int, default=3000, help="examples kept on the card")
-    p.add_argument("--fresh", type=int, default=12, help="steps between eight new ones")
-    p.add_argument("--turn", type=float, default=0, help="seconds after which other dry recordings take the place of those in memory; 0: never")
+    p.add_argument("--fresh", type=int, default=8, help="steps between eight new ones")
+    p.add_argument("--turn", type=float, default=60, help="seconds after which other dry recordings take the place of those in memory; 0: never")
     p.add_argument("--natural", type=float, default=0.35, help="share of rooms as they are where people speak and play, heard by a microphone")
     p.add_argument("--seed", type=int, default=1)
     train(p.parse_args())
