@@ -25,13 +25,15 @@ namespace
         // Only after an echo:
         std::vector<const double*> again;        // repeats that went into the room (or null: none did)
         std::vector<const double*> first, train; // rests of the repeats of the direct sound
-        std::vector<double> noise;
+        std::vector<double> noise, mostNoise;    // of the recording: at least, at most
+        const std::vector<char>* cut = nullptr;  // Energies::cuts()
     };
 
     struct Fit
     {
         double t60 = 1.0, tail = 0.0, again = 0.0, first = 0.0, train = 0.0, distance = 1.0e30;
         std::array<double, Room::kGroups> early {};
+        std::array<double, 3> noise {}; // band by band
     };
 
     /** The likeliest room for one octave at one decay time. `kEcho`: after an echo, with what may be left of it. */
@@ -42,14 +44,21 @@ namespace
         const double a = std::pow (10.0, -6.0 * kHopS / t60);
         const std::size_t bands = q.y.size();
         std::vector<double> past ((std::size_t) (kParts * frames) * bands, 0.0); // energy each part would add at weight 1
+        const auto& cut = *q.cut;
         auto answer = [&] (const double* x, double* p) { // of the first reflections and the tail to x
             double tail = 0.0;
-            for (int n = 0; n < frames; ++n, p += kParts)
+            for (int n = 0, begun = 0; n < frames; ++n, p += kParts)
             {
+                if (cut[(std::size_t) n] != 0) // (behind a cut nothing answers to what was before it)
+                {
+                    begun = n + 1;
+                    tail = 0.0;
+                    continue;
+                }
                 for (int g = 0; g < Room::kGroups; ++g)
-                    for (int j = Room::kGroupStart[g]; j < Room::kGroupEnd[g] && j <= n; ++j)
+                    for (int j = Room::kGroupStart[g]; j < Room::kGroupEnd[g] && j <= n - begun; ++j)
                         p[g] += x[n - j] / (Room::kGroupEnd[g] - Room::kGroupStart[g]);
-                p[kTail] = tail = a * tail + (n >= kEarly ? (1.0 - a) * x[n - kEarly] : 0.0);
+                p[kTail] = tail = a * tail + (n - begun >= kEarly ? (1.0 - a) * x[n - kEarly] : 0.0);
             }
         };
         for (std::size_t b = 0; b < bands; ++b)
@@ -78,11 +87,16 @@ namespace
             first = from (start != nullptr ? start->first : 0.0, 0.02);
             train = from (start != nullptr ? start->train : 0.0, 0.005);
         }
+        // The noise of the recording is a part like the others: it does not answer to the sound, so it does not pass for a tail, nor a tail for it.
+        std::array<double, 3> noise {};
+        for (std::size_t b = 0; b < bands; ++b)
+            noise[b] = start != nullptr ? start->noise[b] : std::sqrt (q.noise[b] * q.mostNoise[b]);
         double distance = 0.0;
         for (int round = 0; round <= rounds; ++round)
         {
             // Multiplicative steps (majorise and minimise, hence the root): no weight ever changes its sign, and the distance only falls.
             double up[kRoom + 3] {}, down[kRoom + 3] {};
+            std::array<double, 3> noiseUp {}, noiseDown {};
             distance = 0.0;
             for (std::size_t b = 0; b < bands; ++b)
             {
@@ -90,9 +104,9 @@ namespace
                 const double *y = q.y[b], *s = q.s[b];
                 for (int n = 0; n < frames; ++n, p += kParts)
                 {
-                    if (y[n] < 1.0e-7 * q.noise[b])
-                        continue; // digital silence: here the recording was cut, and that says nothing of the room
-                    double part[kRoom + 3], m = s[n] + q.noise[b], repeated = 0.0;
+                    if (cut[(std::size_t) n] != 0 || y[n] < 1.0e-7 * q.noise[b])
+                        continue; // digital silence is no level: it says nothing of the noise, and behind a cut nothing of the room
+                    double part[kRoom + 3], m = s[n] + noise[b], repeated = 0.0;
                     for (int g = 0; g < kRoom; ++g)
                     {
                         part[g] = p[g];
@@ -121,6 +135,8 @@ namespace
                         up[g] += u * v * part[g];
                         down[g] += v * part[g];
                     }
+                    noiseUp[b] += u * v;
+                    noiseDown[b] += v;
                 }
             }
             if (round < rounds)
@@ -134,6 +150,8 @@ namespace
                     first = std::min (first * step (kRoom + 1), kMostFirst);
                     train = std::min (train * step (kRoom + 2), kMostTrain);
                 }
+                for (std::size_t b = 0; b < bands; ++b)
+                    noise[b] = std::clamp (noise[b] * std::sqrt ((noiseUp[b] + 1.0e-300) / (noiseDown[b] + 1.0e-300)), q.noise[b], q.mostNoise[b]);
             }
         }
         Fit f;
@@ -145,6 +163,7 @@ namespace
         f.again = again;
         f.first = first;
         f.train = train;
+        f.noise = noise;
         return f;
     }
 
@@ -166,7 +185,8 @@ namespace
         return v;
     }
 
-    std::vector<double> noiseOf (const std::vector<std::vector<double>>& y)
+    /** The least that the noise of a recording can be, band by band; `most`: and the most. */
+    std::vector<double> noiseOf (const std::vector<std::vector<double>>& y, std::vector<double>* most = nullptr)
     {
         std::vector<double> noise;
         for (const auto& v : y)
@@ -181,6 +201,15 @@ namespace
                 std::nth_element (sorted.begin(), sorted.begin() + k, sorted.end());
             // (at least 68 dB below the loudest moment: to a likelihood a rest nobody can hear is as good as any tail)
             noise.push_back ((sorted.empty() ? 0.0 : 0.3 * sorted[(std::size_t) k]) + 1.5e-7 * loudest + 1.0e-30);
+            if (most != nullptr) // three times the mean of the quietest twentieth: they are the quiet ones of many
+            {
+                const auto few = std::max<std::size_t> (1, sorted.size() / 20);
+                std::nth_element (sorted.begin(), sorted.begin() + (std::ptrdiff_t) std::min (few, sorted.empty() ? 0 : sorted.size() - 1), sorted.end());
+                double sum = 0.0;
+                for (std::size_t i = 0; i < std::min (few, sorted.size()); ++i)
+                    sum += sorted[i];
+                most->push_back (std::max (noise.back(), 3.0 * sum / (double) few));
+            }
         }
         return noise;
     }
@@ -194,16 +223,20 @@ namespace
     };
 
     /** The law of decay for all octaves. `stillThere`: how much of what the room made of the repeats. */
-    void fitRoom (Room& room, const PerBand& y, const PerBand& s, const PerBand& x, const Rests* rests, bool behind, int frames, Cancel cancel, std::array<double, Room::kOctaves>& stillThere)
+    void fitRoom (Room& room, const PerBand& y, const PerBand& s, const PerBand& x, const Rests* rests, bool behind, const std::vector<char>& cut, Cancel cancel, std::array<double, Room::kOctaves>& stillThere)
     {
+        const int frames = (int) cut.size();
         std::array<double, Room::kOctaves> distance {};
-        const auto noise = noiseOf (y);
+        std::vector<double> mostNoise;
+        const auto noise = noiseOf (y, &mostNoise);
         double loudest = 0.0;
         std::array<double, Room::kOctaves> energy {};
         for (int b = 0; b < kBands; ++b)
             energy[(std::size_t) Energies::octaveOf (b)] += std::accumulate (y[(std::size_t) b].begin(), y[(std::size_t) b].end(), 0.0);
         loudest = *std::max_element (energy.begin(), energy.end());
         std::array<Octave, Room::kOctaves> octaves;
+        for (auto& q : octaves)
+            q.cut = &cut;
         std::array<std::vector<Fit>, Room::kOctaves> tried;
         for (std::size_t b = 0; b < (std::size_t) kBands; ++b)
         {
@@ -212,6 +245,7 @@ namespace
             q.s.push_back (s[b].data());
             q.x.push_back (x[b].data());
             q.noise.push_back (noise[b]);
+            q.mostNoise.push_back (mostNoise[b]);
             if (rests == nullptr)
                 continue;
             q.first.push_back (rests->first[b].data());
@@ -316,8 +350,9 @@ namespace
     }
 
     /** What the law expects the room to add at every moment. */
-    std::vector<float> expectedEnergy (const Room& room, const std::vector<std::vector<double>>& s, int frames)
+    std::vector<float> expectedEnergy (const Room& room, const std::vector<std::vector<double>>& s, const std::vector<char>& cut)
     {
+        const int frames = (int) cut.size();
         std::vector<float> r ((std::size_t) (frames * kBands));
         for (int b = 0; b < kBands; ++b)
         {
@@ -325,13 +360,19 @@ namespace
             const double a = std::pow (10.0, -6.0 * kHopS / room.t60[o]);
             const auto& v = s[(std::size_t) b];
             double tail = 0.0;
-            for (int n = 0; n < frames; ++n)
+            for (int n = 0, begun = 0; n < frames; ++n)
             {
+                if (cut[(std::size_t) n] != 0)
+                {
+                    begun = n + 1;
+                    tail = 0.0;
+                    continue;
+                }
                 double e = 0.0;
                 for (int g = 0; g < Room::kGroups; ++g)
-                    for (int j = Room::kGroupStart[g]; j < Room::kGroupEnd[g] && j <= n; ++j)
+                    for (int j = Room::kGroupStart[g]; j < Room::kGroupEnd[g] && j <= n - begun; ++j)
                         e += room.early[o][(std::size_t) g] * v[(std::size_t) (n - j)] / (Room::kGroupEnd[g] - Room::kGroupStart[g]);
-                tail = a * tail + (n >= kEarly ? (1.0 - a) * v[(std::size_t) (n - kEarly)] : 0.0);
+                tail = a * tail + (n - begun >= kEarly ? (1.0 - a) * v[(std::size_t) (n - kEarly)] : 0.0);
                 r[(std::size_t) (n * kBands + b)] = (float) (e + room.tail[o] * tail);
             }
         }
@@ -359,6 +400,7 @@ namespace
     {
         constexpr int kTimes = 20, kLevels = 16, kEvery = 2; // (every second frame: they overlap by half, enough to be told apart)
         const auto y = perBand (e, nullptr);
+        const auto cut = e.cuts();
         std::vector<float> share ((std::size_t) (e.frames * kBands), 1.0f);
         std::vector<std::vector<double>> evidence ((std::size_t) kBands, std::vector<double> ((std::size_t) (kTimes * kLevels), 0.0));
         const auto noise = noiseOf (y);
@@ -377,6 +419,8 @@ namespace
                 if (v < 1.0e-7 * noise[(std::size_t) band]) // digital silence: a cut
                 {
                     source = 0.0;
+                    if (cut[(std::size_t) n] != 0)
+                        room = 0.0;
                     continue;
                 }
                 const double m = room + noise[(std::size_t) band], u = l - std::log (m);
@@ -561,6 +605,7 @@ Room findRoom (const Recording& x, bool neural, std::vector<float>* directShare,
     room.neural = neural && Ear::available();
     const bool repeats = echo != nullptr && echo->found();
     const auto y = perBand (e, nullptr);
+    const auto cut = e.cuts();
     std::vector<float> share;
     if (room.neural)
         share = Ear::directShare (e, nullptr, cancel);
@@ -572,7 +617,7 @@ Room findRoom (const Recording& x, bool neural, std::vector<float>* directShare,
         std::array<double, Room::kOctaves> stillThere {};
         if (! repeats)
         {
-            fitRoom (room, y, s, into = s, nullptr, false, e.frames, cancel, stillThere);
+            fitRoom (room, y, s, into = s, nullptr, false, cut, cancel, stillThere);
             return;
         }
         // Beside the room: the undoing has given the room repeats of its own. Behind it: the room stands on the repeats as well, and they are
@@ -586,9 +631,9 @@ Room findRoom (const Recording& x, bool neural, std::vector<float>* directShare,
         rests.first = through (s, once, energyOfRepeats);
         Room beside = room, behind = room;
         if (tellWiring || ! echo->throughRoom)
-            fitRoom (beside, y, s, into = through (s, *echo, energyThroughInverse), &rests, false, e.frames, cancel, stillThere);
+            fitRoom (beside, y, s, into = through (s, *echo, energyThroughInverse), &rests, false, cut, cancel, stillThere);
         if (tellWiring || echo->throughRoom)
-            fitRoom (behind, y, s, s, &rests, true, e.frames, cancel, stillThere);
+            fitRoom (behind, y, s, s, &rests, true, cut, cancel, stillThere);
         if (tellWiring)
         {
             // Three witnesses. The law. The tail: repeats in the wrong place pass for a longer one, whichever is wrong. And, for a delay that is
@@ -617,7 +662,7 @@ Room findRoom (const Recording& x, bool neural, std::vector<float>* directShare,
     fit();
     if (room.neural && kEarListensTwice && ! cancelled (cancel))
     {
-        const auto expected = expectedEnergy (room, into, e.frames);
+        const auto expected = expectedEnergy (room, into, cut);
         share = Ear::directShare (e, &expected, cancel);
         if (cancelled (cancel))
             return room;

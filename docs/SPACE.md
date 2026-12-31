@@ -51,7 +51,7 @@ Per ogni candidato si cercano `m`, `g` e i filtri che rendono minimo (2); per il
 dalla pendenza della fase, ben sotto il campione. Un'eco si accetta se il suono diventa più semplice di almeno 0,01 e la costanza supera 0,72 (sotto i 70 ms:
 0,12 e 0,93, perché la prima riflessione di un muro è fatta allo stesso modo).
 
-**Che cosa non è un'eco.** Una drum machine, un loop, una nota tenuta si ripetono senza fine: come eco vorrebbero un feedback vicino a 1. Oltre 0,92 si rifiuta. E un ritmo spiega
+**Che cosa non è un'eco.** Una drum machine, un loop, una nota tenuta si ripetono senza fine: come eco vorrebbero un feedback vicino a 1. Oltre 0,92, o se le ripetizioni durassero più di 45 s, si rifiuta (con un fruscio sopra, una drum machine sembra un'eco di 1,3 s con feedback 0,9: morirebbe in 83 s). E un ritmo spiega
 la registrazione altrettanto bene *a rovescio*: si rifà la prova sul nastro girato, e se guadagna più dell'80 % di quella diritta non è un'eco (la freccia del tempo, §5.3): le eco vere guadagnano fra 0 e il 35 %
 (70 % in una sala lunga), un ritmo dal 90 al 110 %.
 
@@ -134,12 +134,18 @@ provano 18 tempi per ottava (da 0,1 a 16 s) e si sceglie la strada che spiega me
 sente, e mai più di un tetto. Sotto i −68 dB dal momento più forte un resto non dice più nulla: è come rumore. E dove i dati tacciono — una stanza corta di cui si sentono solo le prime riflessioni — una stanza da un
 secondo è più probabile di una da 0,1 o da 16: una probabilità a priori larga (un fattore 3,3 in più o in meno) che pesa solo lì.
 
-**Un taglio non è una stanza.** Dove un file è digitalmente muto qualcuno ha tagliato: quegli istanti non dicono nulla e non contano, né per la legge né per la stima del rumore. (Pesavano: 0,2 s di zeri all'inizio bastavano a
-confondere il collegamento fra eco e stanza.) L'orecchio, che un silenzio così non l'ha mai incontrato, al suo posto sente il momento più quieto della registrazione.
+**Il rumore è una parte come le altre.** Fruscio, ronzio e aria della stanza dove si è registrato non rispondono al suono. Con un livello di rumore stimato una volta sola, e basso per prudenza, ciò che ne avanzava passava per una coda
+senza fine: con un fruscio 50 dB sotto la voce, nel decimo peggiore dei casi, un decadimento a 8 kHz dodici volte troppo lungo. Ora il rumore di ogni banda è un termine della (5) che si adatta con gli altri, fra il più quieto istante
+sentito e tre volte la media del ventesimo più quieto: lo stesso decimo sbaglia del 56 %, il caso tipico passa dal 26 al 6 %. Sulle registrazioni pulite non cambia nulla.
+
+**Un taglio non è una stanza.** Dove un file è digitalmente muto c'è una di due cose. O il suono si è **spento da solo** (un istante prima era già 60 dB sotto il massimo), e quel silenzio è la prova migliore di una coda corta: resta e conta.
+O qualcuno ha **tagliato** — il principio, la fine, un silenziamento a metà nota — e allora non c'è nulla da sentire: per la legge quegli istanti non esistono, e dietro di essi nessuna coda risponde a ciò che stava prima; per la freccia del
+tempo (§5.3) non conta nessun istante che ne abbia uno in vista; per l'orecchio sono come il bordo del file. Prima un solo buco di 0,7 s gli faceva credere asciutti i dieci secondi attorno: un suono che finisce di colpo sembra la prova
+che la stanza non c'è.
 
 ### 5.2 L'orecchio: una rete che dice una cosa sola
 
-Una rete minuscola (circa un milione di pesi, 2 MB, nel plug-in; una frazione di secondo per 10 s di suono) dice **quanta parte di ogni istante e banda è suono diretto**. Non vede mai un tempo di
+Una rete minuscola (1,9 milioni di pesi, 3,7 MB, nel plug-in; una frazione di secondo per 10 s di suono) dice **quanta parte di ogni istante e banda è suono diretto**. Non vede mai un tempo di
 decadimento e non deve sapere che cosa sia: lo legge la (5) da ciò che resta. Così non può *inventare* una stanza che non c'è, e una stanza mai vista non la mette in difficoltà. Ascolta **due volte**: la
 seconda sapendo quanta energia la prima stima della stanza prevede in ogni istante.
 
@@ -215,9 +221,16 @@ filo audio non fa nulla in più.
 
     |d + g r|² = |d|² + g² |r|² + 2 g Re (d r*) .                                                       (8)
 
-Bastano tre numeri per istante e banda, tenuti sulla scheda, per ricomporre lo stesso esempio a ogni livello, colore e larghezza **senza rifare il suono**: 3 000 esempi pronti in 40 s, poi un passo costa solo la rete, 11–18
-al secondo con 32 esempi da 11 s. In 8 minuti la rete ascolta da 460 a 860 ore di suono. Mentre gira, esempi nuovi prendono il posto dei più vecchi e un filo a parte legge altre registrazioni. Muon per le matrici, AdamW per il
+Bastano tre numeri per istante e banda, tenuti sulla scheda, per ricomporre lo stesso esempio a ogni livello, colore e larghezza **senza rifare il suono**: 3 000 esempi pronti in 40 s, poi un passo costa poco più della rete, circa 13
+al secondo con 32 esempi da 11 s. In 8 minuti la rete ascolta 600 ore di suono. Mentre gira, esempi nuovi prendono il posto dei più vecchi e un filo a parte legge altre registrazioni. Muon per le matrici, AdamW per il
 resto, 16 bit, media dei pesi.
+
+**Le stanze.** Tre su quattro si calcolano: rumore stereo che decade con tempi e livelli a caso per ottava, prime riflessioni, pre-delay. Un quarto degli esempi sta in **63 ambienti misurati** (uffici, aule, scale, bagni, cucine, una
+ex chiesa; licenze libere, THIRD_PARTY_NOTICES.md), con un microfono solo, ognuno un poco più grande o più piccolo del vero. Delle risposte misurate si prende soltanto ciò che segue il suono diretto: 2,5 ms di suono
+diretto non possono contenere i bassi, e una rete che imparasse da quelli chiamerebbe riverbero tutti i bassi. Gli ambienti in cui si fanno gli esami (ACE, TH Köln, Arni) non vi entrano.
+
+**Come le registrazioni sono davvero.** Sull'energia di ogni esempio si aggiunge a costo quasi nullo ciò che le registrazioni finite hanno: il rumore dei luoghi (più forte nei bassi, irregolare, che respira, col ronzio della rete elettrica)
+in sei esempi su dieci, un compressore in uno su tre; e sei sorgenti asciutte su dieci suonano fino a un sesto più veloci o più lente, come fossero altre voci e altri strumenti.
 
 **Che cosa hanno insegnato le prove da 8 minuti** (perdita su registrazioni mai sentite; più bassa è meglio):
 
@@ -228,7 +241,24 @@ resto, 16 bit, media dei pesi.
 | + le registrazioni cambiano ogni minuto (15 ore) | 1,195 |
 | + rete più larga (1,9 milioni) | 1,185 |
 
-La varietà vale più del tempo e della grandezza. Le prove hanno trovato anche tre strade che non servono: insegnare alla rete quando arriva la stanza (§5.3), insegnarle le ripetizioni di un'eco (§3), passi da un istante solo (metà
+Poi l'esame è cambiato (stanze nuove, e accanto a quello pulito uno con rumore e compressore), e la migliore è stata rimisurata:
+
+| | pulito | come le registrazioni sono |
+|---|---|---|
+| la migliore di prima | 1,107 | 1,176 |
+| + rumore dei luoghi veri | 1,075 | 1,119 |
+| + compressore, + velocità diverse | 1,053 | 1,091 |
+| + esempi nuovi in numero doppio | 1,045 | 1,078 |
+
+Infine l'esame che conta: 128 registrazioni in stanze misurate mai usate per imparare, un microfono, da 450 Hz in su.
+
+| | perdita in stanze vere |
+|---|---|
+| la migliore di prima | 1,216 |
+| + rumore, compressore, velocità, esempi nuovi | 1,151 |
+| + un quarto di stanze misurate | **1,069** |
+
+La varietà vale più del tempo e della grandezza: ciò che rende l'esercizio più difficile migliora anche le registrazioni facili. E niente vale quanto il vero: le stanze calcolate, pur scelte «naturali», erano troppo regolari. Le prove hanno trovato anche tre strade che non servono: insegnare alla rete quando arriva la stanza (§5.3), insegnarle le ripetizioni di un'eco (§3), passi da un istante solo (metà
 velocità, meno contesto).
 
 *(La rete definitiva arriva con la 0.7.0.)*

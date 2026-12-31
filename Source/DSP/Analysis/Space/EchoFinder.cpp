@@ -24,7 +24,7 @@ namespace
     constexpr int kSegment = 24000;
     constexpr double kLimit = 4.0;            // of one piece, in units of its noise
     constexpr int kTaps = 10;
-    constexpr double kEndless = 0.92; // a feedback this high: a sound that repeats itself, not an echo
+    constexpr double kEndless = 0.92, kLongest = 45.0; // a feedback this high, or repeats that would last so many seconds: a sound that repeats itself, not an echo
     constexpr double kWorthwhile = 0.01, kSteady = 0.72; // below these it is chance, a loop or the walls of the room
     constexpr double kCentral = 1.15;    // how much simpler the middle alone has to leave the sound (a clear case: 1.2 .. 2.7, the other wiring: 0.7 .. 1.1)
     constexpr double kBackwards = 0.8;   // an echo explains a recording that runs backwards 0 .. 0.35 times as well (0.7 in a long hall), a rhythm 0.9 .. 1.1
@@ -594,7 +594,8 @@ Echo findEcho (const Recording& x, const Recording& white, Cancel cancel)
     }
     // Below 70 ms the first reflection of a hard wall looks the same: only a repeat that is there without fail is taken for a delay.
     const bool near = std::min (best.timeMs[0], best.timeMs[1]) < 70.0;
-    if (best.simpler < (near ? 0.12 : kWorthwhile) || best.steadiness < (near ? 0.93 : kSteady) || best.feedback > kEndless || cancelled (cancel))
+    const double lasts = 3.0e-3 * std::max (best.timeMs[0], best.timeMs[1]) / -std::log10 (std::clamp (best.feedback, 1.0e-3, 0.999)); // s, for 60 dB
+    if (best.simpler < (near ? 0.12 : kWorthwhile) || best.steadiness < (near ? 0.93 : kSteady) || best.feedback > kEndless || lasts > kLongest || cancelled (cancel))
         return {};
     // The arrow of time: what explains the recording as well when it runs backwards is its rhythm.
     Recording back = x;

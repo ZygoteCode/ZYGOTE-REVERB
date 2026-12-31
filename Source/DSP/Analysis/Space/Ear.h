@@ -13,6 +13,7 @@ struct Energies
     std::vector<float> middle, side; // [frame][band]
 
     static Energies of (const Recording& x);
+    [[nodiscard]] std::vector<char> cuts() const; // cutsOf()
     [[nodiscard]] static int octaveOf (int band) noexcept { return band == 0 ? 0 : 1 + (band - 1) / 3; } // 0: 63 Hz .. 8: 16 kHz
     [[nodiscard]] static double edge (int band) noexcept { return band == 0 ? 44.2 : 88.4 * std::exp2 ((band - 1) / 3.0); }
     /** First and last + 1 bin of a band. */

@@ -60,6 +60,11 @@ struct Spectra
     [[nodiscard]] double hz (int bin) const noexcept { return (first + bin) * kRate / (1 << log2Size); }
 };
 
+/** Moments that hold nothing of a recording, 1 each: digital silence before its beginning, behind its end, and where it was cut or muted in the
+    middle of a sound. They say nothing of the room, and its answer to what came before is gone. A sound that has died away by itself is not
+    cut: the silence behind it tells how short the room is. `energy` of every moment; a moment reaches `overlap` steps on. */
+std::vector<char> cutsOf (const std::vector<double>& energy, int overlap);
+
 /** Both channels divided by one slowly moving level per bin: steady partials and noise count the same, delays stay as they
     are. */
 Recording whitened (const Recording& x);

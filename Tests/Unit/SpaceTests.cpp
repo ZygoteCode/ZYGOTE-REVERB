@@ -868,6 +868,71 @@ TEST_CASE ("Digital silence says nothing of the room", "[space][room]")
     CHECK_THAT (same.distance, WithinRel (plain.distance, 0.25));
 }
 
+TEST_CASE ("A cut and a sound that has died away are told apart", "[space]")
+{
+    // Energy of 100 moments: nothing at first, a sound that is cut off, one that dies away by itself, one that goes on to the end of the file.
+    std::vector<double> e (100, 0.0);
+    for (std::size_t t = 10; t < 30; ++t)
+        e[t] = 1.0;
+    for (std::size_t t = 40; t < 60; ++t)
+        e[t] = std::pow (10.0, -0.5 * (double) (t - 40));
+    for (std::size_t t = 70; t < 95; ++t)
+        e[t] = 0.5;
+    const auto cut = space::cutsOf (e, 4);
+    for (std::size_t t = 0; t < e.size(); ++t)
+    {
+        INFO ("moment " << t);
+        const bool nothing = t < 10 || (t >= 27 && t < 40) || t >= 92; // (three moments before each reach into it)
+        CHECK (cut[t] == (nothing ? 1 : 0));
+    }
+}
+
+TEST_CASE ("A hole in a recording does not make the rest of it sound dry", "[space][room]")
+{
+    const auto dry = talk (12.0, 25u);
+    const bool stereo = GENERATE (true, false);
+    auto wet = played (dry, { { params::algorithm, 0.0f }, { params::decay, 1.1f }, { params::wet, -8.0f } });
+    if (! stereo)
+    {
+        wet.stereo = false;
+        wet.channel[1].clear();
+    }
+    auto holed = wet;
+    for (auto& c : holed.channel)
+        if (! c.empty())
+            std::fill (c.begin() + 250000, c.begin() + 284000, 0.0f);
+    const auto whole = space::findRoom (wet, true), rest = space::findRoom (holed, true);
+    INFO ((stereo ? "stereo" : "mono") << ": " << whole.wetDb << " and " << rest.wetDb << " dB, " << whole.t60[4] << " and " << rest.t60[4] << " s");
+    CHECK_THAT (rest.wetDb, WithinAbs (whole.wetDb, 2.0));
+    CHECK_THAT (rest.t60[4], WithinRel (whole.t60[4], 0.15));
+    double off = 0.0;
+    for (std::size_t k = 0; k < whole.arrival.size(); ++k)
+        off += 0.5 * std::pow (std::sqrt (whole.arrival[k]) - std::sqrt (rest.arrival[k]), 2.0);
+    CHECK (off < 0.05);
+}
+
+TEST_CASE ("The noise of a recording does not pass for an endless tail", "[space][room]")
+{
+    // Hiss 50 dB below the voice. In the highs, where a tail is short, all that is left between the words is hiss.
+    const auto dry = talk (12.0, 26u);
+    const auto wet = played (dry, { { params::algorithm, 1.0f }, { params::decay, 1.2f }, { params::highDecay, 0.5f }, { params::wet, -9.0f } });
+    auto hissing = wet;
+    double level = 0.0;
+    for (const float v : wet.channel[0])
+        level += (double) v * v / (double) wet.channel[0].size();
+    Random rng (8u);
+    for (auto& c : hissing.channel)
+        for (float& v : c)
+            v += (float) (std::sqrt (level) * 3.0e-3 * rng.nextGaussian());
+    const bool neural = GENERATE (true, false);
+    const auto clean = space::findRoom (wet, neural), noisy = space::findRoom (hissing, neural);
+    for (std::size_t o = 3; o < 8; ++o)
+    {
+        INFO ((neural ? "network" : "rule") << ", octave " << o << ": " << clean.t60[o] << " s, with hiss " << noisy.t60[o] << " s");
+        CHECK (std::abs (std::log (noisy.t60[o] / clean.t60[o])) < std::log (1.45));
+    }
+}
+
 TEST_CASE ("An echo with different times is found among all their multiples, the same every time", "[space][echo]")
 {
     const auto dry = talk (12.0, 24u);

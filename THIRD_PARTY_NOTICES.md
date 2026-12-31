@@ -113,7 +113,7 @@ included in JUCE.
 
 The small network inside the plug-in (the *ear*, docs/SPACE.md section 5) was trained by this project. No recording is distributed, neither with
 the plug-in nor in this repository. Its weights were learned from dry recordings of the collections below, placed in rooms computed on the fly
-(Research/Python/space); no measured room was used.
+(Research/Python/space) and, one time in four, in rooms that were measured.
 
 | Collection | Licence | Attribution |
 |---|---|---|
@@ -126,7 +126,22 @@ the plug-in nor in this repository. Its weights were learned from dry recordings
 | FSD50K, musical instruments, clips under CC0 | CC0 1.0 | Fonseca, Favory, Pons, Font, Serra, https://zenodo.org/records/4060432; Freesound contributors |
 | FSD50K, musical instruments, clips under CC BY | CC BY 3.0 | the authors of the clips, one by one, in [docs/datasets/fsd50k_authors.txt](docs/datasets/fsd50k_authors.txt) |
 
-Changes: the recordings were cut, levelled, joined with pauses, given repeats and computed rooms. Licence of the TSP Speech Database:
+| Measured rooms | Licence | Attribution |
+|---|---|---|
+| Aachen Impulse Response Database 1.4 | MIT | RWTH Aachen University |
+| Rooms of an office building (OK5) | CC BY 4.0 | de las Heras, Meyer-Kahlen, Lokki, Arend, Aalto University, https://zenodo.org/records/18622201 |
+| Lecture rooms and offices of TU Ilmenau | CC BY 4.0 | Klein, Surdu, Aretz, Birth, https://zenodo.org/records/6541444 |
+| K-West, from a hall to the open air | CC BY 4.0 | Popp, Treybig, Stolz, Fried, TU Ilmenau, https://zenodo.org/records/24275634 |
+| Multi Room Transition Dataset | CC BY 4.0 | https://zenodo.org/records/13341566 |
+| HOMULA-RIR | CC BY 4.0 | Politecnico di Milano, https://zenodo.org/records/10479726 |
+| Impulse responses of a conference room | CC BY 4.0 | https://zenodo.org/records/2593714 |
+| MOTUS | CC BY 4.0 | G. Götz, S. J. Schlecht, V. Pulkki, Aalto University, https://zenodo.org/records/4923187 |
+
+For the measurements in docs/SPACE.md, and for nothing else, recordings were made with rooms of the ACE Challenge (CC BY 4.0, https://zenodo.org/records/6257551), of TH Köln
+(CC BY 4.0, https://zenodo.org/records/5031335) and of Arni, Aalto University (CC BY 4.0, https://zenodo.org/records/6985104).
+
+Changes: the recordings were cut, levelled, played faster or slower, joined with pauses, given repeats, noise, compression and rooms; of the measured rooms only what follows the
+direct sound was used, made a little larger or smaller. Licence of the TSP Speech Database:
 
 ```
 Copyright (c) 2018 Peter Kabal

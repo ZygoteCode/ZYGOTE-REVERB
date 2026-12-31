@@ -57,6 +57,30 @@ std::size_t bestStretch (const std::vector<double>& level, std::size_t length)
     return best;
 }
 
+std::vector<char> cutsOf (const std::vector<double>& energy, int overlap)
+{
+    const int n = (int) energy.size();
+    std::vector<char> cut (energy.size(), 0);
+    if (n == 0)
+        return cut;
+    const double loudest = *std::max_element (energy.begin(), energy.end());
+    auto silent = [&] (int t) { return energy[(std::size_t) t] <= 1.0e-14 * loudest; };
+    for (int a = 0, b = 0; a < n; a = b)
+    {
+        for (b = a + 1; b < n && silent (b) == silent (a); ++b) {}
+        if (! silent (a))
+            continue;
+        double before = 0.0; // of the last moments that hold nothing of the silence yet
+        for (int t = std::max (0, a - overlap - 2); t <= a - overlap; ++t)
+            before = std::max (before, energy[(std::size_t) t]);
+        if (a > 0 && b < n && before < 1.0e-6 * loudest)
+            continue; // it has died away by itself
+        // (The moments that hold a part of it seem to die away in no time.)
+        std::fill (cut.begin() + std::max (0, a - overlap + 1), cut.begin() + b, (char) 1);
+    }
+    return cut;
+}
+
 Recording Recording::from (const std::vector<std::vector<float>>& channels, double fs, double mostSeconds)
 {
     const ScopedFlushDenormals quick;

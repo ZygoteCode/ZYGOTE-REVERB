@@ -373,3 +373,19 @@ altri sono nati con la correzione, e tre punti minori (costo dichiarato del dise
 - **Riletta anche la correzione** da un quarto revisore: altri nove difetti, tre nati correggendo. Il peggiore: prendere una sala partendo da un preset con flanger spegneva il flanger, che in quei preset porta il suono diretto, e restava
   solo il riverbero. Uno era più vecchio: con un effetto trovato, i clic con cui si sceglie il modello passavano anche per quell'effetto. **Le correzioni si rileggono come il codice nuovo.**
 
+## 2026-12-31 — v0.7, le registrazioni come sono davvero
+
+- Le registrazioni di prova erano pulite, quelle degli utenti no. Le stesse 64, **sporcate** in cinque modi (fruscio e ronzio 50 e 38 dB sotto, MP3 a 128 kbit/s, tagli, banda stretta), hanno trovato in dieci minuti ciò che esami, test e quattro
+  revisioni non avevano visto:
+  - *fruscio a −50 dB*: negli acuti, nel decimo peggiore dei casi, un decadimento dodici volte troppo lungo. Il rumore era stimato una volta sola e per prudenza basso; il resto passava per una coda senza fine. Ora è un termine della legge;
+  - *un buco di 0,7 s*: la rete giudicava asciutti i dieci secondi attorno, perché un suono che finisce di colpo sembra la prova che la stanza non c'è. Ora un taglio è per lei come il bordo del file. Il primo rimedio (riempire il buco col momento più
+    quieto) non bastava; il secondo (ignorare ogni silenzio digitale) toglieva la prova migliore di una coda corta, quando il suono si era spento da solo. Vanno distinti;
+  - MP3 e banda stretta: nessun danno.
+- **La stessa sporcizia nel materiale di addestramento** ha fatto bene anche dove le registrazioni sono pulite: è varietà. Prove da 8 minuti, rimisurate con lo stesso esame: 1,107 com'era; 1,075 col rumore dei luoghi veri; 1,053 anche con un
+  compressore e con voci e strumenti a velocità diverse; 1,045 col doppio di esempi nuovi.
+- **Lezione:** prima di fidarsi di un esame, chiedersi quali registrazioni non contiene.
+- **L'esame giusto dura due secondi.** Provare una rete nel plug-in costa minuti; darle direttamente 128 registrazioni in stanze misurate, sulla scheda, secondi. Ha mostrato subito un divario che l'esame sintetico nascondeva: 1,15 nelle stanze vere contro
+  1,03 in quelle calcolate. Con un quarto di stanze misurate: 1,07, a parità di tempo, e solo un poco peggio in quelle calcolate (1,06).
+- **Una trappola nelle stanze misurate:** «suono diretto» = i primi 2,5 ms sembra ovvio, ma in 2,5 ms i bassi non ci stanno, e a 125 Hz il riverbero risultava 10 dB più forte di quello che è. Lo stesso difetto stava nella verità dei nostri esami: sotto i
+  450 Hz il livello in quelle stanze non è una misura.
+

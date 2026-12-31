@@ -20,7 +20,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from muon import Muon
-from rooms import DEVICE, FS, Dry, Rooms, echoes
+from rooms import DEVICE, FS, Dry, Measured, Rooms, echoes, quick_size
 
 SIZE, HOP = 2048, 512
 # 44 - 88 Hz, then thirds of the octaves around 125 Hz ... 16 kHz
@@ -152,10 +152,13 @@ class Bank:
 
     KINDS = dict(speech=1.2, books=0.8, singing=1.3, tones=1.3, music=1.4)
 
-    def __init__(self, dry_folder, seed, hours, size, seconds=11.0, part="train", natural=0.0):
-        self.source = (dry_folder, part, hours, seed)
-        self.dry = Dry(dry_folder, self.KINDS, part, seed, hours=hours)
+    def __init__(self, dry_folder, seed, hours, size, seconds=11.0, part="train", natural=0.0, noisy=0.0, pressed=0.0, vary=0.0, measured=0.0):
+        """Shares of examples. measured: in rooms that were measured, not computed; noisy: with the noise of real places, the others have a little hiss; pressed: through a compressor, as finished
+        recordings are; vary: with sources at another speed."""
+        self.source, self.noisy, self.pressed, self.vary = (dry_folder, part, hours, seed), noisy, pressed, vary
+        self.dry = Dry(dry_folder, self.KINDS, part, seed, hours=hours, vary=vary)
         self.reader, self.pools = None, 1
+        self.measured, self.places = measured, Measured(dry_folder, seed + 3, part) if measured > 0 else None
         self.seconds, self.ears, self.rooms = seconds, Ears().to(DEVICE), Rooms(seed + 2, natural=natural)
         self.g = torch.Generator(device=DEVICE).manual_seed(seed + 1)
         frames, half = (int(seconds * FS) - SIZE) // HOP + 1, dict(device=DEVICE, dtype=torch.float16)
@@ -163,6 +166,7 @@ class Bank:
         self.t60, self.level = torch.zeros(size, 10, device=DEVICE), torch.zeros(size, 10, device=DEVICE)
         self.wide, self.natural = torch.ones(size, device=DEVICE), torch.zeros(size, dtype=torch.bool, device=DEVICE)
         self.width_of_bands = self.ears.bands.sum(0)
+        self.octaves_up = torch.tensor([math.log2(math.sqrt(EDGES[b] * EDGES[b + 1]) / 1000) for b in range(BANDS)], device=DEVICE)
         self.size, self.next, self.made = size, 0, 0
         while self.made < size:
             self.renew()
@@ -174,7 +178,7 @@ class Bank:
         """Other dry recordings, read by a thread of their own while the training goes on."""
         def read(seed):
             folder, part, hours, _ = self.source
-            self.waiting = Dry(folder, self.KINDS, part, seed, hours=hours)
+            self.waiting = Dry(folder, self.KINDS, part, seed, hours=hours, vary=self.vary)
 
         if self.reader is not None:
             if self.reader.is_alive():
@@ -191,6 +195,12 @@ class Bank:
         _, x = self.dry.batch(count, self.seconds)
         r = self.rooms.draw(count)
         h = self.rooms.responses(r)
+        there = torch.nonzero(u(count) < self.measured)[:, 0] if self.measured > 0 else []
+        if len(there):
+            rest, r["t60"][there], r["level"][there] = self.places.draw(len(there))
+            h[there] = 0
+            h[there, :, :rest.shape[-1]] = rest[:, None]
+            r["stereo"][there], r["natural"][there] = False, True
         mono = ~r["stereo"]
         h = torch.where(mono[:, None, None], h[:, :1].expand(-1, 2, -1), h)
         # the source: in the middle, to one side, or two different sounds
@@ -199,11 +209,13 @@ class Bank:
         d = x[:, None] * gains[:, :, None]
         other = (u(count) < 0.15) & ~mono
         d = torch.where(other[:, None, None], 0.7 * d + 0.7 * d.roll(1, 0).flip(1), d)
-        size = 2 ** math.ceil(math.log2(x.shape[-1] + h.shape[-1]))
+        size = quick_size(x.shape[-1] + h.shape[-1])
         wet = torch.fft.irfft(torch.fft.rfft(d, size) * torch.fft.rfft(h, size), size)[..., :x.shape[-1]]
         # An echo beside the room, taken off with the engine run backwards, leaves the room with repeats of its own (docs/SPACE.md section 5).
-        own = echoes(wet, u) * (u(count) < 0.25)[:, None, None]
-        wet = wet - torch.where(mono[:, None, None], own.mean(1, keepdim=True).expand(-1, 2, -1), own)
+        some = torch.nonzero(u(count) < 0.25)[:, 0]
+        if len(some):
+            own = echoes(wet[some], u)
+            wet[some] = wet[some] - torch.where(mono[some, None, None], own.mean(1, keepdim=True).expand(-1, 2, -1), own)
         X, W = self.ears.spectra(d), self.ears.spectra(wet)
         D, R = self.ears.together(X, X), self.ears.together(W, W)
         at = torch.arange(self.next, self.next + count, device=DEVICE) % self.size
@@ -211,6 +223,33 @@ class Bank:
         self.cross[at] = (self.ears.together(X, W) / (D * R + 1e-20).sqrt()).clamp(-1, 1).half()
         self.t60[at], self.level[at], self.wide[at], self.natural[at] = r["t60"], r["level"], (~mono).float(), r["natural"]
         self.next, self.made = (self.next + count) % self.size, self.made + count
+
+    def noise(self, shape):
+        """Energies of what is on a recording besides the sound, [count, 2, BANDS, frames]. A little hiss; or the tone of a place: louder towards
+        the lows, uneven, breathing slowly, and with hum of the mains in some."""
+        u, count, W = self.u, shape[0], self.width_of_bands[None, None, :, None]
+        db = lambda x: 10 ** (x / 10)
+        scatter = lambda: (1 + torch.randn(shape, generator=self.g, device=DEVICE) / (W + 1).sqrt()).clamp(min=0.1)
+        hiss = db(-(45 + 50 * u(count, 1, 1, 1))) * 0.01 * W * scatter()
+        level, tilt = -(45 + 50 * u(count, 1, 1, 1)), -2 + 9 * u(count, 1, 1, 1)
+        slow = F.interpolate(torch.randn(count, 1, 12, generator=self.g, device=DEVICE), shape[-1], mode="linear", align_corners=True)[:, :, None] * 2.5 * u(count, 1, 1, 1)
+        place = level - tilt * self.octaves_up[None, None, :, None] + 6 * u(count, 1, BANDS, 1) - 3 + slow
+        place = db(place.clamp(max=-12)) * 0.01 * W * scatter()
+        lines = (level + 10 + 35 * u(count, 1, 1, 1) - 18 * u(count, 1, BANDS, 1)).clamp(max=-15)  # mains and what hangs on it: steady, below 800 Hz
+        hum = db(lines) * 0.01 * W * (self.octaves_up < -0.3)[None, None, :, None] * (u(count, 1, 1, 1) < 0.35)
+        return torch.where(u(count, 1, 1, 1) < self.noisy, place + hum, hiss)
+
+    def press(self, E):
+        """A compressor on the finished recording, as gains of energy [count, 1, 1, frames]: what is loud is turned down and comes back slowly, so
+        tails seem longer than they are. The shares stay what they were."""
+        u, count, n = self.u, E.shape[0], E.shape[-1]
+        level = 10 * torch.log10(E.sum((1, 2)) + 1e-12)
+        over = (level - level.amax(1, keepdim=True) + 6 + 24 * u(count, 1)).clamp(min=0)
+        slow = torch.exp(math.log(4) + math.log(12) * u(count, 1))  # 40 ms ... half a second
+        kernel = torch.exp(-torch.arange(n, device=DEVICE) / slow)
+        held = torch.fft.irfft(torch.fft.rfft(over, 2 * n) * torch.fft.rfft(kernel / kernel.sum(1, keepdim=True), 2 * n), 2 * n)[:, :n]
+        gain = -(1 - 1 / (1.5 + 4.5 * u(count, 1) ** 2)) * held * (u(count, 1) < self.pressed)
+        return (10 ** (gain / 10))[:, None, None]
 
     @torch.no_grad()
     def batch(self, count):
@@ -220,17 +259,18 @@ class Bank:
         d, r, c = self.direct[k].float(), self.room[k].float(), self.cross[k].float()
         octave = torch.arange(10, device=DEVICE)
         level = torch.where(self.natural[k][:, None], -14 + 22 * u(count, 1), -28 + 33 * u(count, 1)) + (3 * u(count, 1) - 1.5) * (octave - 5) + torch.randn(count, 10, generator=g, device=DEVICE)
-        kept = self.level[k] - self.level[k].mean(1, keepdim=True)  # half of the rooms keep the colour they were born with
+        kept = (self.level[k] - self.level[k][:, 3:9].mean(1, keepdim=True)).clamp(-12, 12)  # half of the rooms keep the colour they were born with
         level = torch.where(u(count, 1) < 0.5, level.mean(1, keepdim=True) + kept, level)
         level = torch.where(u(count, 1) < 0.08, torch.full_like(level, -90.0), level)  # some without any room
         gain = 10 ** ((level - self.level[k]) / 20)[:, [o + 1 for o in OCTAVE]]
         side = torch.where(self.wide[k] > 0, 0.4 + 1.0 * u(count), torch.ones(count, device=DEVICE))
         r = r * gain[:, None, :, None] * torch.stack([torch.ones_like(side), side], 1)[:, :, None, None]
-        hiss = 10 ** (-(45 + 50 * u(count, 1, 1, 1)) / 10) * 0.01 * self.width_of_bands[None, None, :, None]
-        n = hiss * (1 + torch.randn(d.shape, generator=g, device=DEVICE) / (self.width_of_bands[None, None, :, None] + 1).sqrt()).clamp(min=0.1)
+        n = self.noise(d.shape)
         n = n * torch.stack([torch.ones_like(side), self.wide[k]], 1)[:, :, None, None]
         E = (d * d + r * r + 2 * c * d * r).clamp(min=0) + n
         D, R = (d * d).sum(1), (r * r + n).sum(1)
+        if self.pressed > 0:
+            E = E * self.press(E)
         return E, D / (D + R + 1e-20) * E.sum(1), self.t60[k], level
 
 
@@ -239,9 +279,11 @@ def example_loss(net, data, count, step, scaled=False):
     E, D, t60, level = data.batch(count)
     half = count // 2
     with torch.no_grad():
-        with torch.autocast("cuda", torch.float16, enabled=scaled):
-            guess = net(features(E[half:]))
-        first = torch.sigmoid(guess.float()) * E[half:].sum(1) if step % 2 else D[half:]
+        first = D[half:]
+        if step % 2:
+            with torch.autocast("cuda", torch.float16, enabled=scaled):
+                guess = net(features(E[half:]))
+            first = torch.sigmoid(guess.float()) * E[half:].sum(1)
         past = expect(first, t60[half:], level[half:], generator=data.g)
         f = torch.cat([features(E[:half]), features(E[half:], past)])
     with torch.autocast("cuda", torch.float16, enabled=scaled):
@@ -253,7 +295,7 @@ def train(a):
     torch.manual_seed(a.seed)
     torch.backends.cudnn.benchmark = True
     t0 = time.time()
-    data, check = Bank(a.dry, a.seed, a.hours, a.bank, natural=a.natural), Bank(a.dry, 1000, 0.5, 256, part="valid")
+    data, check = Bank(a.dry, a.seed, a.hours, a.bank, natural=a.natural, noisy=a.noisy, pressed=a.pressed, vary=a.vary, measured=a.measured), Bank(a.dry, 1000, 0.5, 256, part="valid")
     torch.cuda.synchronize()
     print(f"{a.bank} examples ready in {time.time() - t0:.0f} s, {torch.cuda.memory_allocated() / 1e9:.2f} GB", flush=True)
     dilations = [int(d) for d in a.dilations.split(",")]
@@ -267,11 +309,14 @@ def train(a):
 
     @torch.no_grad()
     def held_back():
-        state = check.g.get_state()
-        check.g.manual_seed(7)
-        v = sum(float(example_loss(best, check, 64, k)) for k in range(12)) / 12
+        """on recordings nobody has heard: with a little hiss; with the noise of real places and a compressor"""
+        state, v = check.g.get_state(), []
+        for check.noisy in (0.0, 1.0):
+            check.pressed = check.noisy
+            check.g.manual_seed(7)
+            v.append(sum(float(example_loss(best, check, 64, k)) for k in range(12)) / 12)
         check.g.set_state(state)
-        return v
+        return f"{v[0]:.4f}, as people have them {v[1]:.4f}"
 
     def keep():
         torch.save(dict(net=best.state_dict(), width=a.width, dilations=dilations, pace=a.pace, twice=True), a.out)
@@ -306,12 +351,12 @@ def train(a):
         step += 1
         if step % 500 == 0:
             seen = float(l.detach())
-            print(f"step {step} ({time.time() - start:.0f} s): {seen:.4f}, held back {held_back():.4f}", flush=True)
+            print(f"step {step} ({time.time() - start:.0f} s): {seen:.4f}, held back {held_back()}", flush=True)
             if time.time() - kept > 300:
                 keep()
                 kept = time.time()
     keep()
-    print(f"{step} steps, {step * a.batch * data.seconds / 3600:.0f} h of sound heard, {renewed} new examples, {data.pools * a.hours:.0f} h of dry recordings, held back {held_back():.4f}")
+    print(f"{step} steps, {step * a.batch * data.seconds / 3600:.0f} h of sound heard, {renewed} new examples, {data.pools * a.hours:.0f} h of dry recordings, held back {held_back()}")
 
 
 if __name__ == "__main__":
@@ -326,8 +371,12 @@ if __name__ == "__main__":
     p.add_argument("--dilations", default=",".join(str(d) for d in DILATIONS))
     p.add_argument("--hours", type=float, default=2.5)
     p.add_argument("--bank", type=int, default=3000, help="examples kept on the card")
-    p.add_argument("--fresh", type=int, default=8, help="steps between eight new ones")
+    p.add_argument("--fresh", type=int, default=4, help="steps between eight new ones")
     p.add_argument("--turn", type=float, default=60, help="seconds after which other dry recordings take the place of those in memory; 0: never")
     p.add_argument("--natural", type=float, default=0.35, help="share of rooms as they are where people speak and play, heard by a microphone")
+    p.add_argument("--measured", type=float, default=0.25, help="share of examples in rooms that were measured")
+    p.add_argument("--noisy", type=float, default=0.6, help="share of examples with the noise of real places")
+    p.add_argument("--pressed", type=float, default=0.35, help="share of examples through a compressor")
+    p.add_argument("--vary", type=float, default=0.6, help="share of dry recordings played faster or slower")
     p.add_argument("--seed", type=int, default=1)
     train(p.parse_args())

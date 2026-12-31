@@ -120,6 +120,24 @@ Arrival findArrival (const Recording& x, Cancel cancel)
     const int frames = m.frames, n = frames - 2 * kReach;
     if (n < 4 * kReach || cancelled (cancel))
         return a;
+    // Moments with a cut anywhere in sight say nothing: what they answer to is gone. Prefix sums of the cuts, then the rest.
+    std::vector<int> cuts ((std::size_t) frames + 1, 0);
+    {
+        std::vector<double> all ((std::size_t) frames, 0.0);
+        for (int t = 0; t < frames; ++t)
+            for (int k = 0; k < m.bins; ++k)
+                all[(std::size_t) t] += std::norm (m.value[(std::size_t) (t * m.bins + k)]) + (a.fromSide ? std::norm (s.value[(std::size_t) (t * m.bins + k)]) : 0.0f);
+        const auto cut = cutsOf (all, (1 << m.log2Size) / m.hop);
+        for (int t = 0; t < frames; ++t)
+            cuts[(std::size_t) t + 1] = cuts[(std::size_t) t] + cut[(std::size_t) t];
+    }
+    std::vector<char> usable ((std::size_t) n);
+    int left = 0;
+    for (int t = 0; t < n; ++t)
+        left += usable[(std::size_t) t] = cuts[(std::size_t) (t + 2 * kReach + 1)] == cuts[(std::size_t) t] ? 1 : 0;
+    if (left < 4 * kReach) // (hardly anything between the cuts: at least not the silence itself)
+        for (int t = 0; t < n; ++t)
+            usable[(std::size_t) t] = cuts[(std::size_t) (t + kReach + 1)] == cuts[(std::size_t) (t + kReach)] ? 1 : 0;
     std::vector<int> lags;
     for (int l = -kReach; l <= kReach; ++l)
         if (l != 0 || a.fromSide)
@@ -150,11 +168,11 @@ Arrival findArrival (const Recording& x, Cancel cancel)
         for (int round = 0; round < 2; ++round)
         {
             double mean = 0.0;
-            for (const float v : power)
-                mean += v / (double) n;
+            for (int t = 0; t < n; ++t)
+                mean += usable[(std::size_t) t] != 0 ? power[(std::size_t) t] / (double) n : 0.0;
             const float quiet = (float) (1.0e-5 * mean + 1.0e-20);
             for (int t = 0; t < n; ++t)
-                w[(std::size_t) t] = 1.0f / (power[(std::size_t) t] + quiet);
+                w[(std::size_t) t] = usable[(std::size_t) t] != 0 ? 1.0f / (power[(std::size_t) t] + quiet) : 0.0f;
             for (int i = 0; i < unknown; ++i)
             {
                 const int from = kReach - lags[(std::size_t) i];

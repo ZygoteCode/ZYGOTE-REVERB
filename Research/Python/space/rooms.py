@@ -17,11 +17,26 @@ OCTAVES = torch.tensor([31.25 * 2 ** k for k in range(10)])
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def quick_size(n):
+    """The next length a Fourier transform is quick at: 2^a 3^b 5^c."""
+    best, a = 2 ** math.ceil(math.log2(n)), 1
+    while a < best:
+        b = a
+        while b < best:
+            size = b * 2 ** max(0, math.ceil(math.log2(n / b)))
+            best = min(best, size) if size >= n and size % 2 == 0 else best
+            b *= 5
+        a *= 3
+    return best
+
+
 class Dry:
     """Dry recordings kept on the graphics card, 16-bit mono at 48 kHz: `hours` of them, drawn evenly from every kind, are read from the disk
-    once; after that a batch costs nothing but the card's own work."""
+    once; after that a batch costs nothing but the card's own work. `vary`: share of them that are played faster or slower, up to a sixth:
+    other voices, other instruments."""
 
-    def __init__(self, folder, kinds, part, seed, hours=3.0, longest=12.0):
+    def __init__(self, folder, kinds, part, seed, hours=3.0, longest=12.0, vary=0.0):
+        self.vary = vary
         rng = np.random.default_rng(seed)
         total, pieces, self.kind, self.names = sum(kinds.values()), [], [], list(kinds)
         for number, (kind, weight) in enumerate(kinds.items()):
@@ -61,11 +76,22 @@ class Dry:
         t = torch.arange(n, device=DEVICE)[None]
         at = torch.zeros(count, dtype=torch.long, device=DEVICE)
         for _ in range(most):
+            if bool((at >= n).all()):
+                break
             pick = self.first_of[kind] + (torch.rand(count, generator=g, device=DEVICE) * self.count_of[kind]).long()
             length, start = self.lengths[pick], self.starts[pick]
             inside = t - at[:, None]
-            here = (inside >= 0) & (inside < length[:, None])
-            y = self.x[torch.where(here, start[:, None] + inside, torch.zeros_like(inside))].float() / (self.level[pick][:, None] + 1.0)
+            if self.vary > 0:
+                speed = torch.exp((torch.rand(count, generator=g, device=DEVICE) - 0.5) * 2 * math.log(7 / 6)) ** (torch.rand(count, generator=g, device=DEVICE) < self.vary)
+                length = (length / speed).long() - 2
+                here = (inside >= 0) & (inside < length[:, None])
+                place = torch.where(here, inside, torch.zeros_like(inside)).double() * speed[:, None]
+                whole = place.long()
+                first = start[:, None] + whole
+                y = torch.lerp(self.x[first].float(), self.x[first + 1].float(), (place - whole).float()) / (self.level[pick][:, None] + 1.0)
+            else:
+                here = (inside >= 0) & (inside < length[:, None])
+                y = self.x[torch.where(here, start[:, None] + inside, torch.zeros_like(inside))].float() / (self.level[pick][:, None] + 1.0)
             fade = torch.clamp(torch.minimum(inside + 1, length[:, None] - inside).float() / 480.0, 0, 1)
             out[:, :n] += torch.where(here, y * fade, torch.zeros_like(y)) * 10 ** (4 * (2 * torch.rand(count, 1, generator=g, device=DEVICE) - 1) / 20)
             gap = -torch.log(torch.rand(count, generator=g, device=DEVICE) + 1e-6) * 0.25 * (torch.rand(count, generator=g, device=DEVICE) < 0.7)
@@ -116,7 +142,7 @@ class Rooms:
         """[count, 2, n] without the direct sound; energy of band k = 10^(level / 10) times that of the direct sound in the band"""
         count, n = r["t60"].shape[0], int(self.longest * FS)
         t = torch.arange(n, device=DEVICE) / FS
-        size = 2 ** math.ceil(math.log2(n))
+        size = n + n % 2  # (noise may well come round)
         weights = bands_of(torch.fft.rfftfreq(size, 1 / FS).to(DEVICE))
         noise = torch.fft.rfft(torch.randn(count, 2, n, generator=self.g, device=DEVICE), size)
         h = torch.zeros(count, 2, n, device=DEVICE)
@@ -145,10 +171,64 @@ class Rooms:
         return torch.cat([middle + side, middle - side], 1)
 
 
+class Measured:
+    """Rooms as they are: responses that were measured with one microphone, in the archive of ZYGOTE REPAIR (spaces.<part>.npy: direct sound at
+    sample 48, 1.4 s). Every room comes up as often as any other, however many responses it has, a little larger or smaller than it is. Only what
+    follows the direct sound is taken: 2.5 ms of a measured one hold no lows, and an ear that learned from them would call all lows reverberation.
+
+    Those of TH Koeln and Arni are left out: the exams are held there and in the rooms of ACE, which that archive does not hold."""
+    APART, LEAD, DIRECT = ("thk", "arni", "computed"), 48, 120  # collections left out; samples before the direct sound, and of it
+
+    def __init__(self, folder, seed, part="train"):
+        f = pathlib.Path(folder) / f"spaces.{part}.npy"
+        names = json.loads(f.with_suffix(".json").read_text(encoding="utf-8"))["names"]
+        keep = [i for i, n in enumerate(names) if n.split(":")[0] not in self.APART]
+        self.h = torch.from_numpy(np.load(f, mmap_mode="r")[keep].astype(np.float32))
+        rooms = sorted({names[i] for i in keep})
+        self.of = [np.array([j for j, i in enumerate(keep) if names[i] == r]) for r in rooms]
+        self.rng = np.random.default_rng(seed)
+        self.t60, self.level = (torch.cat(v) for v in zip(*(self.measure(b.to(DEVICE)) for b in self.h.split(64))))
+
+    def rest(self, h):
+        """what the room adds"""
+        r = h[:, self.LEAD:].clone()
+        r[:, :self.DIRECT] = 0
+        return r
+
+    def measure(self, h):
+        """decay time (from 5 to 25 dB down) and energy over that of a click of height 1, in the ten octaves"""
+        rest = self.rest(h)
+        n = rest.shape[-1]
+        size, t = quick_size(2 * n), torch.arange(n, device=DEVICE) / FS
+        weights = bands_of(torch.fft.rfftfreq(size, 1 / FS).to(DEVICE))
+        X, t60, level = torch.fft.rfft(rest, size), [], []
+        for w in weights:
+            e = torch.fft.irfft(X * w, size)[:, :n].double().square()
+            left = 10 * torch.log10(e.flip(1).cumsum(1).flip(1) + 1e-30)
+            left = left - left[:, :1]
+            m = ((left < -5) & (left > -25)).double()
+            count = m.sum(1) + 1e-9
+            mt, ml = (m * t).sum(1) / count, (m * left).sum(1) / count
+            slope = (m * (t - mt[:, None]) * (left - ml[:, None])).sum(1) / ((m * (t - mt[:, None]) ** 2).sum(1) + 1e-12)
+            t60.append((-60 / slope.clamp(max=-5)).clamp(0.08, 9.0).float())
+            level.append(10 * torch.log10((X * w).abs().square().sum(1) / w.square().sum() + 1e-9))
+        return torch.stack(t60, 1), torch.stack(level, 1)
+
+    def draw(self, count):
+        """what the room adds [count, n], decay times and levels per octave"""
+        k = np.array([self.rng.choice(self.of[self.rng.integers(len(self.of))]) for _ in range(count)])
+        rest = self.rest(self.h[k].to(DEVICE))
+        scale = np.exp(self.rng.uniform(-0.2, 0.2, count))
+        n = int(rest.shape[-1] * math.exp(0.2)) + 1
+        larger = [torch.nn.functional.interpolate(r[None, None], size=int(r.numel() * s), mode="linear")[0, 0] / math.sqrt(s) for r, s in zip(rest, scale)]
+        rest = torch.stack([torch.nn.functional.pad(r, (0, n - r.numel())) for r in larger])
+        return rest, self.t60[k] * torch.tensor(scale, device=DEVICE, dtype=torch.float32)[:, None], self.level[k]
+
+
 def echoes(d, u):
     """The repeats of a delay or a ping-pong of sounds d [count, 2, n], drawn at random; u: uniform numbers of a given shape."""
     count, n = d.shape[0], d.shape[-1]
-    size = 2 ** math.ceil(math.log2(1.6 * n))
+    size = quick_size(int(1.6 * n))
     f = torch.fft.rfftfreq(size, 1 / FS).to(DEVICE)
     X = torch.fft.rfft(d, size)
     pick = lambda lo, hi: torch.exp(math.log(lo) + (math.log(hi) - math.log(lo)) * u(count, 1))
@@ -169,5 +249,5 @@ def echoes(d, u):
 
 def through(x, h):
     """dry [count, n] through responses [count, 2, m]: [count, 2, n]"""
-    size = 2 ** math.ceil(math.log2(x.shape[-1] + h.shape[-1]))
+    size = quick_size(x.shape[-1] + h.shape[-1])
     return torch.fft.irfft(torch.fft.rfft(x, size)[:, None] * torch.fft.rfft(h, size), size)[..., :x.shape[-1]]

@@ -136,48 +136,28 @@ namespace
         static const Network n;
         return n;
     }
-
-    /** Digital silence, where a recording was cut or a gate shut it off, is nothing the ear has ever met: in its place it hears the quietest that
-        the recording has, band by band, as if the pause had been left alone. */
-    Energies withoutCuts (const Energies& e)
-    {
-        constexpr int kBands = Energies::kBands;
-        std::vector<double> all ((std::size_t) e.frames, 0.0);
-        for (int t = 0; t < e.frames; ++t)
-            for (int b = 0; b < kBands; ++b)
-                all[(std::size_t) t] += (double) e.middle[(std::size_t) (t * kBands + b)] + e.side[(std::size_t) (t * kBands + b)];
-        const double least = 1.0e-14 * *std::max_element (all.begin(), all.end());
-        const auto sounding = (std::size_t) std::count_if (all.begin(), all.end(), [least] (double v) { return v > least; });
-        if (sounding == all.size() || sounding < 10)
-            return e;
-        Energies filled = e;
-        for (auto* part : { &filled.middle, &filled.side })
-            for (int b = 0; b < kBands; ++b)
-            {
-                std::vector<float> levels;
-                for (int t = 0; t < e.frames; ++t)
-                    if (all[(std::size_t) t] > least)
-                        levels.push_back ((*part)[(std::size_t) (t * kBands + b)]);
-                const auto k = (std::ptrdiff_t) (levels.size() / 20);
-                std::nth_element (levels.begin(), levels.begin() + k, levels.end());
-                for (int t = 0; t < e.frames; ++t)
-                    if (all[(std::size_t) t] <= least)
-                        (*part)[(std::size_t) (t * kBands + b)] = levels[(std::size_t) k];
-            }
-        return filled;
-    }
 } // namespace
+
+std::vector<char> Energies::cuts() const
+{
+    std::vector<double> all ((std::size_t) frames, 0.0);
+    for (int t = 0; t < frames; ++t)
+        for (int b = 0; b < kBands; ++b)
+            all[(std::size_t) t] += (double) middle[(std::size_t) (t * kBands + b)] + side[(std::size_t) (t * kBands + b)];
+    return cutsOf (all, kSize / kHop);
+}
 
 bool Ear::available() noexcept { return kEarBlocks > 0; }
 
-std::vector<float> Ear::directShare (const Energies& energies, const std::vector<float>* expected, Cancel cancel)
+std::vector<float> Ear::directShare (const Energies& e, const std::vector<float>* expected, Cancel cancel)
 {
     constexpr int kBands = Energies::kBands;
-    const auto cells = (std::size_t) (energies.frames * kBands);
+    const auto cells = (std::size_t) (e.frames * kBands);
     std::vector<float> share (cells, 1.0f);
-    if (! available() || energies.frames == 0)
+    if (! available() || e.frames == 0)
         return share;
-    const auto e = withoutCuts (energies);
+    const auto cut = e.cuts();
+    const auto uncut = (float) std::max<std::ptrdiff_t> (1, std::count (cut.begin(), cut.end(), (char) 0));
     const auto& net = network();
     // It takes kEarPace moments at a time; the last ones are held to fill the last step.
     const int width = net.width, pace = kEarPace, frames = (e.frames + pace - 1) / pace, inputs = 3 * kBands;
@@ -195,11 +175,29 @@ std::vector<float> Ear::directShare (const Energies& energies, const std::vector
             const float total = e.middle[i] + e.side[i], level = std::log (total + floor);
             float* f = heard.data() + (std::ptrdiff_t) t * inputs;
             f[b] = level;
-            mean[(std::size_t) b] += level / (float) e.frames;
+            mean[(std::size_t) b] += cut[(std::size_t) t] == 0 ? level / uncut : 0.0f; // (of what there is)
             f[kBands + b] = std::log (e.side[i] / (total + floor) + 1.0e-3f) / 3.0f;
             f[2 * kBands + b] = expected == nullptr ? -1.5f : std::clamp (std::log (((*expected)[i] + floor) / (total + floor)), -4.5f, 3.0f) / 3.0f;
         }
-    std::vector<float> x ((std::size_t) (frames * width)), y (x.size());
+    // A cut is to it what lies beyond the ends of a recording: nothing, at every stage. Heard as a sound that stops at once it would be the best of
+    // proofs that there is no room, for ten seconds around. A step that is partly cut hears the moment next to it instead.
+    auto uncutNear = [&] (int t, int p) { // the moment that stands for moment p of step t; -1: all of the step is silent
+        const int from = t * pace, end = std::min (from + pace, e.frames), at = std::min (from + p, e.frames - 1);
+        for (int d = 0; d < pace; ++d)
+            for (const int other : { at - d, at + d })
+                if (other >= from && other < end && cut[(std::size_t) other] == 0)
+                    return other;
+        return -1;
+    };
+    std::vector<int> stands ((std::size_t) (frames * pace));
+    std::vector<char> open ((std::size_t) frames);
+    for (int t = 0; t < frames; ++t)
+    {
+        for (int k = 0; k < pace; ++k)
+            stands[(std::size_t) (t * pace + k)] = uncutNear (t, k);
+        open[(std::size_t) t] = stands[(std::size_t) (t * pace)] >= 0 ? 1 : 0;
+    }
+    std::vector<float> x ((std::size_t) (frames * width), 0.0f), y (x.size());
     const int parts = 16;
     auto rows = [&] (auto&& row) {
         forEach (parts, kThreads, [&] (int part) { row (part * frames / parts, (part + 1) * frames / parts); });
@@ -208,9 +206,11 @@ std::vector<float> Ear::directShare (const Energies& energies, const std::vector
         std::vector<float> in ((std::size_t) (inputs * pace));
         for (int t = from; t < to; ++t)
         {
+            if (open[(std::size_t) t] == 0)
+                continue;
             for (int p = 0; p < pace; ++p)
             {
-                const float* f = heard.data() + (std::ptrdiff_t) std::min (t * pace + p, e.frames - 1) * inputs;
+                const float* f = heard.data() + (std::ptrdiff_t) stands[(std::size_t) (t * pace + p)] * inputs;
                 for (int k = 0; k < inputs; ++k)
                     in[(std::size_t) (k * pace + p)] = k < kBands ? (f[k] - mean[(std::size_t) k]) / 3.0f : f[k];
             }
@@ -238,6 +238,8 @@ std::vector<float> Ear::directShare (const Energies& energies, const std::vector
             std::vector<float> now ((std::size_t) width), wide ((std::size_t) (2 * net.inner)), back ((std::size_t) width);
             for (int t = from; t < to; ++t)
             {
+                if (open[(std::size_t) t] == 0)
+                    continue;
                 std::copy (block.timeBias.begin(), block.timeBias.end(), now.begin());
                 for (int k = 0; k < kEarKernel; ++k)
                 {
@@ -262,6 +264,8 @@ std::vector<float> Ear::directShare (const Energies& energies, const std::vector
         std::vector<float> out ((std::size_t) (kBands * pace));
         for (int t = from; t < to; ++t)
         {
+            if (open[(std::size_t) t] == 0)
+                continue;
             Network::multiply (x.data() + (std::ptrdiff_t) t * width, width, net.leave, net.leaveBias, out.data(), kBands * pace);
             for (int p = 0; p < pace && t * pace + p < e.frames; ++p)
                 for (int b = 0; b < kBands; ++b)
