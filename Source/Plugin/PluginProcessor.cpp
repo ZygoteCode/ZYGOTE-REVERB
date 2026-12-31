@@ -44,6 +44,7 @@ ZygoteReverbProcessor::ZygoteReverbProcessor()
         [] (const juce::String& id) { return isExcludedFromPresets (id) && id != "bypass"; });
     history->getContext = [this] { return describeContext(); };
     history->setContext = [this] (const juce::String& context) { restoreContext (context); };
+    assistant = std::make_unique<AssistantSession> (state, *spectrum, *history, [this] { return getCurrentSampleRate(); }, [this] { return getLastTempo(); });
     // A/B Morph: which parameters move continuously, which switch half way, which stay.
     const auto& table = params::specs();
     for (std::size_t i = 0; i < table.size() && i < (std::size_t) kMaxParameters; ++i)
@@ -431,6 +432,7 @@ bool ZygoteReverbProcessor::restOnSilence (juce::AudioBuffer<float>& buffer, int
     if (rests)
     {
         tailRecorder.endOfTail();
+        spectrum->pushSilence (SpectrumTap::Input, n); // (the assistant may be waiting for a sound: it hears that there is none)
         for (int c = 0; c < channels; ++c)
             buffer.clear (c, 0, n);
     }

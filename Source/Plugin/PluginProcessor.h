@@ -6,8 +6,10 @@
 #include "DSP/Reverb/Diffusion/AllpassDiffuser.h"
 #include "DSP/Engine/ParameterMapping.h"
 #include "DSP/Engine/ZusteEngine.h"
+#include "Plugin/AssistantSession.h"
 #include "Plugin/ConvolutionManager.h"
 #include "Plugin/ParameterLayout.h"
+#include "Plugin/SpaceTaker.h"
 #include "Plugin/TailAnalyzer.h"
 #include "Presets/PresetManager.h"
 #include "Plugin/EditHistory.h"
@@ -124,6 +126,10 @@ public:
     TailAnalyzer& getTailAnalyzer() noexcept { return tailAnalyzer; }
     /** Records tails from the audio for it (switched on by the TAIL page). */
     TailRecorder& getTailRecorder() noexcept { return tailRecorder; }
+    /** v0.7 "Take the space": reads the space of a recording in the background. */
+    SpaceTaker& getSpaceTaker() noexcept { return spaceTaker; }
+    /** v0.7: the assistant's session (message thread). */
+    AssistantSession& getAssistant() noexcept { return *assistant; }
 
 protected:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
@@ -168,6 +174,7 @@ private:
     std::unique_ptr<ConvolutionManager> convolution; // after the engine: destroyed first
     TailRecorder tailRecorder;
     TailAnalyzer tailAnalyzer;                       // worker joined on destruction
+    SpaceTaker spaceTaker;                           // likewise
 
     // Soft bypass (20 ms crossfade) with a pre-allocated dry copy.
     int maxBlock = 1; // longest block the buffers hold
@@ -184,6 +191,7 @@ private:
     // v0.5 undo / A/B and the A/B Morph: the inactive slot as plain values (specs order), handed to
     // the audio thread under a spin lock it only ever tries (a busy lock keeps the last copy).
     std::unique_ptr<EditHistory> history;
+    std::unique_ptr<AssistantSession> assistant; // after the history it writes to
     std::vector<juce::RangedAudioParameter*> ranged;  // specs order
     std::vector<unsigned char> morphKind;            // 0 not morphed, 1 continuous, 2 switched at half way
     mutable juce::SpinLock morphLock;

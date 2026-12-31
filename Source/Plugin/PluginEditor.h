@@ -13,6 +13,7 @@
 #include "GUI/Panels.h"
 #include "GUI/PresetBar.h"
 #include "GUI/ShapePanel.h"
+#include "GUI/SpacePanel.h"
 #include "GUI/SpectrumDisplay.h"
 #include "GUI/SmartPanel.h"
 #include "GUI/ZygoteLookAndFeel.h"
@@ -37,10 +38,12 @@ public:
     void paintOverChildren (juce::Graphics&) override;
     bool keyPressed (const juce::KeyPress& key) override;
 
-    // v0.5: an impulse response dropped anywhere on the window is loaded.
-    bool isInterestedInFileDrag (const juce::StringArray& files) override { return files.size() == 1 && ui::ConvolutionPanel::canLoad (files[0]); }
-    void fileDragEnter (const juce::StringArray&, int, int) override { setDropping (true); }
-    void fileDragExit (const juce::StringArray&) override { setDropping (false); }
+    // An audio file dropped on the window: on its left half it is loaded as an impulse response (v0.5), on its right half its space
+    // is taken (v0.7). While a file hangs over the window both halves say so.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override { return files.size() == 1 && ui::SpacePanel::canLoad (files[0]); }
+    void fileDragEnter (const juce::StringArray& files, int x, int) override { setDropping (dropFor (files, x)); }
+    void fileDragMove (const juce::StringArray& files, int x, int) override { setDropping (dropFor (files, x)); }
+    void fileDragExit (const juce::StringArray&) override { setDropping (Drop::None); }
     void filesDropped (const juce::StringArray& files, int, int) override;
 
     /** v0.5: the layout is drawn at this size and scaled to the window (fixed proportions). */
@@ -54,6 +57,14 @@ public:
         showDisplay (display);
         showPanel (panel);
     }
+    /** v0.7: the pages in place of the module panels: "Take the space" and the assistant. */
+    enum class Page
+    {
+        None,
+        Space,
+        Assistant
+    };
+    void showPage (Page page);
     /** Shows the EQ panel on one of its pages (EqPanel::PageIndex) and the EQ display (tools). */
     void showEqPage (int page)
     {
@@ -84,14 +95,27 @@ private:
     void refreshEditButtons();
     void showDisplay (int index);
     void showPanel (int index);
-    void setDropping (bool shouldShow)
+    enum class Drop
     {
-        dropping = shouldShow;
+        None,
+        Impulse,
+        Recording
+    };
+    [[nodiscard]] Drop dropFor (const juce::StringArray& files, int x) const
+    {
+        const bool impulse = ! files.isEmpty() && ui::ConvolutionPanel::canLoad (files[0]);
+        return impulse && x < getWidth() / 2 ? Drop::Impulse : Drop::Recording;
+    }
+    void setDropping (Drop now)
+    {
+        if (now == dropping)
+            return;
+        dropping = now;
         repaint();
     }
 
     ZygoteReverbProcessor& processor;
-    bool dropping = false;
+    Drop dropping = Drop::None;
     ui::ConvolutionPanel* convolutionPanel = nullptr; // one of `panels`
     ui::ZygoteLookAndFeel lookAndFeel;
     juce::TooltipWindow tooltips { this, 600 };
@@ -99,8 +123,12 @@ private:
     ui::PresetBar presetBar;
     // v0.5 undo / redo, A/B compare and the morph between the two slots
     juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, slotA { "A" }, slotB { "B" }, copyButton { "A > B" };
-    juce::TextButton assistButton { "ASSIST" }; // v0.5 assistant
-    void showAssistant();
+    juce::TextButton assistButton { "ASSIST" };          // the assistant (v0.5, new in v0.7)
+    juce::TextButton spaceButton { "TAKE THE SPACE" };  // v0.7
+    std::unique_ptr<ui::SpacePanel> spacePanel;         // made when first shown
+    std::unique_ptr<ui::AssistantPanel> assistantPanel; // likewise
+    Page currentPage = Page::None;
+    juce::Rectangle<int> panelArea;
     ui::ParameterSlider morphSlider;
     juce::Label morphLabel { {}, "MORPH" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> morphAttachment;

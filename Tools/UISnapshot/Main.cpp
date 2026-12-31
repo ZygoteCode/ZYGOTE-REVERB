@@ -9,7 +9,9 @@
 // eqPage=N (not a parameter) opens page N of the EQ panel (0..10, EqPanel::PageIndex); analyse=1
 // runs the tail analysis of the setting first (EQ panel, TAIL page); uiScale=S sizes the editor
 // (0.7 .. 2, relative to 1200 x 800); callOut=N opens a call-out: 1 preset search, 2 IR browser
-// (CONVOLUTION panel), 3 assistant with what it says about a synthetic drum loop.
+// (CONVOLUTION panel); page=N opens a page in place of the module panels: 1 the assistant, comparing two
+// settings for a synthetic drum loop, 2 the same with the setting it found, 3 TAKE THE SPACE, empty, or
+// with what it finds on take=<file> (which must be the last argument).
 //
 // With an output file that ends in .md it writes docs/CONTROL_REFERENCE.md instead: every control of
 // every panel with its range, default and the help text shown in the plug-in.
@@ -18,6 +20,7 @@
 #include "Plugin/PluginProcessor.h"
 #include "GUI/AssistantPanel.h"
 #include "GUI/Panels.h"
+#include "GUI/SpacePanel.h"
 
 #include "DSP/Routing/InteractionMatrix.h"
 
@@ -153,10 +156,13 @@ int main (int argc, char** argv)
     const juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
     std::vector<int> positional;
     std::vector<std::pair<juce::String, float>> overrides;
+    juce::String take;
     for (int i = 2; i < argc; ++i)
     {
         const juce::String a (argv[i]);
-        if (a.containsChar ('='))
+        if (a.startsWith ("take="))
+            take = a.fromFirstOccurrenceOf ("=", false, false);
+        else if (a.containsChar ('='))
             overrides.emplace_back (a.upToFirstOccurrenceOf ("=", false, false), a.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
         else
             positional.push_back (a.getIntValue());
@@ -201,7 +207,7 @@ int main (int argc, char** argv)
         set ("convSource", (float) convSource);
     int eqPage = -1;
     bool analyse = false;
-    int callOut = 0;
+    int callOut = 0, page = 0;
     for (const auto& [id, value] : overrides)
     {
         if (id == "eqPage")
@@ -222,6 +228,11 @@ int main (int argc, char** argv)
         if (id == "callOut")
         {
             callOut = (int) value;
+            continue;
+        }
+        if (id == "page")
+        {
+            page = (int) value;
             continue;
         }
         if (state.getParameter (id) == nullptr)
@@ -284,15 +295,56 @@ int main (int argc, char** argv)
     editor->refreshNow();
     if (callOut > 0)
     {
-        const char* const buttons[] = { "FIND", "BROWSE", "ASSIST" };
-        auto* button = findChild<juce::TextButton> (*editor, buttons[juce::jlimit (1, 3, callOut) - 1]);
+        const char* const buttons[] = { "FIND", "BROWSE" };
+        auto* button = findChild<juce::TextButton> (*editor, buttons[juce::jlimit (1, 2, callOut) - 1]);
         if (button == nullptr || ! button->onClick)
             return 1;
         button->onClick();
-        if (auto* assistant = findChild<zygote::ui::AssistantPanel> (*editor))
-            assistant->analyse (drumLoop (fs));
+    }
+    using Page = zygote::reverb::plugin::ZygoteReverbEditor::Page;
+    if (page == 1 || page == 2)
+    {
+        auto& session = processor.getAssistant();
+        editor->showPage (Page::Assistant);
+        session.listenTo (drumLoop (fs));
+        auto finished = [&session] {
+            session.update();
+            session.wait();
+            session.update();
+        };
+        finished();
+        for (const int answer : { 1, 3, 4, 1 })
+        {
+            if (page == 1 && session.getQuestion() >= 3)
+                break;
+            session.answer (answer);
+            finished();
+        }
+        if (page == 2)
+        {
+            session.finish();
+            finished();
+        }
+        if (auto* panelShown = findChild<zygote::ui::AssistantPanel> (*editor))
+            panelShown->refresh();
+        std::printf ("assistant: %s, %lld settings weighed, question %d\n", session.getProfile().kind.c_str(), session.getSettingsWeighed(), session.getQuestion());
+    }
+    else if (page == 3)
+    {
+        editor->showPage (Page::Space);
+        auto* spacePanel = findChild<zygote::ui::SpacePanel> (*editor);
+        if (spacePanel == nullptr)
+            return 1;
+        if (take.isNotEmpty())
+        {
+            spacePanel->loadFile (juce::File::getCurrentWorkingDirectory().getChildFile (take));
+            while (processor.getSpaceTaker().isBusy())
+                juce::Thread::sleep (50);
+        }
+        spacePanel->refresh();
     }
 
+    editor->refreshNow();
     const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
     out.deleteFile();
     juce::FileOutputStream stream (out);

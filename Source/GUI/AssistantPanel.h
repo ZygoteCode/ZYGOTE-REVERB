@@ -1,43 +1,41 @@
 #pragma once
 
-#include "DSP/Analysis/Assistant.h"
-#include "DSP/Analysis/SpectrumTap.h"
-#include "GUI/Theme.h"
+#include "GUI/Controls.h"
+#include "Plugin/AssistantSession.h"
 
-#include <functional>
-#include <vector>
+#include <array>
 
 namespace zygote::ui
 {
-/** v0.5 assistant: LISTEN records 8 s of the input (from the analyser feed), describes the source
-    and proposes a setting with its reasons; APPLY sets it in one undoable step. */
+/** ASSISTANT (v0.5, new in v0.7, docs/ASSISTANT.md): listens to the source, works out settings for it and finds the user's taste from a
+    few comparisons of two. A click on a card is heard at once. */
 class AssistantPanel final : public juce::Component, private juce::Timer
 {
 public:
-    AssistantPanel (const reverb::SpectrumTap& tap, std::function<double()> sampleRate, std::function<double()> tempo,
-                    std::function<void (const reverb::Suggestion&)> apply);
+    explicit AssistantPanel (reverb::plugin::AssistantSession& session);
     ~AssistantPanel() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
-
-    /** What LISTEN does once it has heard enough: the profile and the suggestion for this recording. */
-    void analyse (const std::vector<float>& mono);
+    void mouseDown (const juce::MouseEvent& e) override;
+    /** Pulls the state of the session now (tools and tests). */
+    void refresh();
 
 private:
-    void timerCallback() override;
-    void finish();
+    using Slot = reverb::plugin::AssistantSession::Slot;
+    using Stage = reverb::plugin::AssistantSession::Stage;
 
-    const reverb::SpectrumTap& tap;
-    std::function<double()> sampleRate, tempo;
-    std::function<void (const reverb::Suggestion&)> apply;
-    juce::TextButton listenButton { "LISTEN (8 s)" }, applyButton { "APPLY" };
-    std::vector<float> recording;
-    std::int64_t readPosition = -1;
-    bool listening = false;
-    reverb::SourceProfile profile;
-    reverb::Suggestion suggestion;
-    juce::String status { "Play the source (a vocal, a drum loop, a pad...) and press LISTEN." };
+    void timerCallback() override { refresh(); }
+    void drawCard (juce::Graphics& g, juce::Rectangle<int> area, Slot slot, const juce::String& title) const;
+    void drawTaste (juce::Graphics& g, juce::Rectangle<int> area) const;
+
+    reverb::plugin::AssistantSession& session;
+    juce::TextButton listenButton { "LISTEN" }, forgetButton { "FORGET" }, finishButton { "FINISH" }, keepButton { "KEEP" }, backButton { "BACK" }, beforeButton { "HEAR BEFORE" };
+    std::array<juce::TextButton, reverb::TasteFinder::kAnswers> answers;
+    juce::ComboBox kindBox;
+    std::uint64_t seen = ~std::uint64_t {};
+    juce::Rectangle<int> sourceArea, compareArea, tasteArea, cardA, cardB;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AssistantPanel)
 };
-
 } // namespace zygote::ui

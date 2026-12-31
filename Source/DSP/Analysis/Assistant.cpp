@@ -21,6 +21,68 @@ namespace
         std::nth_element (v.begin(), v.begin() + (std::ptrdiff_t) (v.size() / 2), v.end());
         return v[v.size() / 2];
     }
+
+    /** Steadiness and wander of the air, from spectra of 21 ms every 10 ms where the source sounds (levelDb: per 10 ms). */
+    void spectraOverTime (const std::vector<float>& x, double fs, const std::vector<double>& levelDb, SourceProfile& p)
+    {
+        const int order = 10 + std::max (0, (int) std::lround (std::log2 (fs / 48000.0))), size = 1 << order, hop = std::max (1, (int) std::lround (0.010 * fs));
+        const double perBin = fs / size, loudest = *std::max_element (levelDb.begin(), levelDb.end());
+        const int from = (int) std::ceil (150.0 / perBin), to = (int) (4000.0 / perBin), lowTo = (int) (2000.0 / perBin), airTo = (int) (std::min (10000.0, 0.45 * fs) / perBin);
+        RealFft<float> fft;
+        fft.prepare (order);
+        std::vector<float> window ((std::size_t) size), in (window);
+        for (int i = 0; i < size; ++i)
+            window[(std::size_t) i] = (float) (0.5 - 0.5 * std::cos (6.283185307179586 * i / size));
+        std::vector<std::complex<float>> out ((std::size_t) (size / 2 + 1));
+        const int frames = std::min ((int) levelDb.size(), ((int) x.size() - size) / hop + 1), bins = to - from;
+        if (frames < 10)
+            return;
+        std::vector<std::vector<float>> shape ((std::size_t) frames);
+        std::vector<double> alike, air;
+        const float quiet = (float) (std::pow (10.0, 0.1 * (loudest - 70.0)) * size); // of a bin
+        for (int t = 0; t < frames; ++t)
+        {
+            if (levelDb[(std::size_t) t] < std::max (loudest - 45.0, -60.0))
+                continue;
+            for (int i = 0; i < size; ++i)
+                in[(std::size_t) i] = window[(std::size_t) i] * x[(std::size_t) (t * hop + i)];
+            fft.forward (in.data(), out.data());
+            double low = 1.0e-12, high = 1.0e-12, mean = 0.0;
+            auto& s = shape[(std::size_t) t];
+            s.resize ((std::size_t) bins);
+            for (int k = from; k < airTo; ++k)
+            {
+                const float e = std::norm (out[(std::size_t) k]);
+                low += k < lowTo ? e : 0.0f;
+                high += k >= to ? e : 0.0f;
+                if (k < to)
+                    mean += (s[(std::size_t) (k - from)] = std::log (e + quiet)) / bins;
+            }
+            double energy = 1.0e-12;
+            for (float& v : s)
+            {
+                v -= (float) mean;
+                energy += (double) v * v;
+            }
+            for (float& v : s)
+                v /= (float) std::sqrt (energy);
+            air.push_back (10.0 * std::log10 (high / low));
+            if (t >= 5 && ! shape[(std::size_t) (t - 5)].empty())
+            {
+                double c = 0.0;
+                for (int k = 0; k < bins; ++k)
+                    c += s[(std::size_t) k] * shape[(std::size_t) (t - 5)][(std::size_t) k];
+                alike.push_back (c);
+            }
+        }
+        p.steadiness = median (alike);
+        double mean = 0.0, square = 0.0;
+        for (const double a : air)
+            mean += a / (double) air.size();
+        for (const double a : air)
+            square += (a - mean) * (a - mean) / (double) air.size();
+        p.airWanderDb = std::sqrt (square);
+    }
 } // namespace
 
 SourceProfile analyseSource (const std::vector<float>& x, double fs)
@@ -71,6 +133,7 @@ SourceProfile analyseSource (const std::vector<float>& x, double fs)
             e += rms[(std::size_t) k] * rms[(std::size_t) k];
         smooth[(std::size_t) f] = 10.0 * std::log10 (std::max (e / c, 1.0e-18));
     }
+    std::vector<double> falls;
     for (int f = 0; f < frames; ++f)
     {
         double floor = smooth[(std::size_t) f];
@@ -81,6 +144,11 @@ SourceProfile analyseSource (const std::vector<float>& x, double fs)
         {
             ++onsets;
             sinceOnset = 0;
+            if (f + 32 < frames)
+            {
+                const auto top = std::max_element (smooth.begin() + f, smooth.begin() + f + 12);
+                falls.push_back (*top - *(top + 20));
+            }
         }
     }
     // Dynamic crest: loudest point of the 30 ms envelope over the mean level of each second, median
@@ -105,6 +173,7 @@ SourceProfile analyseSource (const std::vector<float>& x, double fs)
     p.seconds = active * 0.010;
     p.levelDb = 10.0 * std::log10 (activeEnergy / active);
     p.onsetsPerSecond = onsets / (0.010 * playing);
+    p.fallDb = median (falls);
 
     // Long-term spectrum: Hann frames of about 0.17 s (8192 samples at 48 kHz) with half overlap, long enough
     // for several bins in every third octave from 40 Hz on.
@@ -168,18 +237,32 @@ SourceProfile analyseSource (const std::vector<float>& x, double fs)
     const double o = p.onsetsPerSecond; // syllables: 2 .. 8 per second
     const double syllabic = o < 2.0 ? std::clamp (o / 2.0, 0.0, 1.0) : (o <= 8.0 ? 1.0 : std::clamp ((14.0 - o) / 6.0, 0.0, 1.0));
     p.voiceShare = std::clamp (share, 0.0, 1.0) * syllabic;
+    p.midShare = std::clamp (share, 0.0, 1.0);
+    {
+        double mean31 = 0.0, square = 0.0;
+        int bands = 0;
+        for (int b = 4; b <= 27; ++b, ++bands) // 50 Hz .. 10 kHz
+            mean31 += p.thirdOctaveDb[(std::size_t) b];
+        for (int b = 4; b <= 27; ++b)
+            square += std::pow (p.thirdOctaveDb[(std::size_t) b] - mean31 / bands, 2.0);
+        p.unevennessDb = std::sqrt (square / bands);
+    }
+    spectraOverTime (x, fs, db, p);
 
-    // Kinds from the dynamics and the spectrum (dynamic crest: steady sounds ~1 dB, hits > 6 dB).
-    if (p.crestDb > 6.0 && p.onsetsPerSecond >= 1.0 && p.onsetsPerSecond <= 14.0 && p.voiceShare < 0.5)
-        p.kind = "drums";
-    else if (p.voiceShare >= 0.45 && p.crestDb > 2.5)
+    // Kinds from the dynamics, the spectrum and how it changes (v0.7: docs/ASSISTANT.md section 2, with how often each is right).
+    const double onsetRate = p.onsetsPerSecond;
+    const bool words = p.steadiness < 0.72 && onsetRate >= 1.8 && onsetRate <= 8.0 && p.voiceShare >= 0.6 && p.crestDb > 2.5;
+    const bool singing = p.airWanderDb < 9.5 && p.midShare >= 0.8 && onsetRate < 1.2 && p.steadiness > 0.5 && p.steadiness < 0.95 && p.crestDb >= 2.0 && p.unevennessDb >= 9.5;
+    if (words || singing)
         p.kind = "vocal";
-    else if (p.crestDb < 2.5 && p.onsetsPerSecond < 1.5)
-        p.kind = "sustained";
-    else if (p.crestDb >= 4.0)
-        p.kind = "plucked";
-    else
+    else if (p.crestDb > 6.0 && onsetRate >= 1.0 && onsetRate <= 14.0 && p.voiceShare < 0.5 && p.steadiness < 0.8)
+        p.kind = "drums";
+    else if (p.unevennessDb < 5.5 && p.midShare < 0.8 && p.steadiness < 0.9)
         p.kind = "full mix";
+    else if ((p.crestDb < 2.5 && onsetRate < 1.5) || (p.steadiness >= 0.9 && p.fallDb < 5.0 && onsetRate < 2.5))
+        p.kind = "sustained";
+    else
+        p.kind = onsetRate >= 0.3 || p.fallDb >= 5.0 ? "plucked" : "sustained";
     p.valid = true;
     return p;
 }

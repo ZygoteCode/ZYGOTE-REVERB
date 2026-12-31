@@ -22,8 +22,19 @@ add_library(zygote_reverb_dsp STATIC
     Dynamics/SmartControls.cpp
     Analysis/TailAnalysis.cpp
     Analysis/TailEstimate.cpp
+    Analysis/Advisor.cpp
     Analysis/Assistant.cpp
+    Analysis/Rehearsal.cpp
+    Analysis/TasteFinder.cpp
     Analysis/DecayFit.cpp
+    Analysis/Space/SpaceSignal.cpp
+    Analysis/Space/ArrivalFinder.cpp
+    Analysis/Space/EchoFinder.cpp
+    Analysis/Space/SweepFinder.cpp
+    Analysis/Space/Ear.cpp
+    Analysis/Space/EarWeights.cpp
+    Analysis/Space/RoomFinder.cpp
+    Analysis/Space/SpaceFinder.cpp
     Reverb/FDN/FdnKernel.cpp
     Reverb/FDN/FractionalInterpolator.cpp
     Reverb/FDN/DecayFilters.cpp

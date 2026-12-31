@@ -17,6 +17,12 @@ struct SourceProfile
     double centroidHz = 1000.0;     // spectral centroid of the long-term spectrum
     double tiltDbPerOctave = 0.0;   // slope of the third-octave levels (pink noise: 0)
     double voiceShare = 0.0;        // energy share 200 Hz .. 4 kHz with syllabic level changes (0 .. 1)
+    // v0.7
+    double midShare = 0.0;          // energy share 200 Hz .. 4 kHz
+    double steadiness = 0.0;        // likeness of the spectrum (150 Hz .. 4 kHz) to itself 50 ms before, median: speech 0.6, a held note 0.95
+    double airWanderDb = 0.0;       // scatter of the level above 4 kHz against that below 2 kHz: small in singing, large where hits, frets and consonants come and go
+    double fallDb = 0.0;            // how far a sound has fallen 200 ms after its loudest moment, median: a pluck falls, a held note does not
+    double unevennessDb = 0.0;      // scatter of the third octaves from 50 Hz to 10 kHz: a full mix is even, one instrument is not
     std::vector<double> thirdOctaveDb; // 31 ISO bands, 20 Hz .. 20 kHz, relative to pink (mean 0)
     std::string kind;               // "drums", "vocal", "sustained", "plucked", "full mix"
 };

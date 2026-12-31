@@ -38,6 +38,8 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
   misurato con altri prodotti. *Fatto.*
 - **v0.6.0** — coda nuova (anello di strati passa-tutto) regolare e densa come il rumore in ogni modello, con meno operazioni della v0.5; ogni
   controllo si muove senza click; pareti che diffondono; *Classic 0.5* identico al bit. *Fatto.*
+- **v0.7.0** — coda disegnata e suonata da una memoria che decade, più ferma del rumore; *Prendi lo spazio*: riverbero, delay, ping-pong, chorus e flanger da una registrazione alle manopole; assistente che calcola e poi
+  chiede; chorus classico; *Classic 0.6* identico al bit.
 - **Successive** — test d'ascolto con protocollo, prova con pluginval e nelle DAW, installer, firma dei binari, macOS (AU),
   riverbero indipendente per diffusore nel surround.
 
@@ -50,8 +52,8 @@ passo sono in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 | Prese bianche nell'anello | §5 | no: superato dalla coda calcolata |
 | Ogni nota tenuta riceve lo stesso riverbero | §8 | no: *fatto (v0.7)* |
 | Voce senza la sua stanza e senza rumore sulla mandata | [NEURAL_STUDY.md](NEURAL_STUDY.md) §5.2 | sì, già addestrata in ZYGOTE REPAIR |
-| Prendere lo spazio da una registrazione | §4 | prima la formula, poi forse una rete minuscola |
-| Assistente che calcola, con poche scelte A/B | §6 | no |
+| Prendere lo spazio da una registrazione | §4 | una rete minuscola, facoltativa: *fatto (v0.7)*, [SPACE.md](SPACE.md) |
+| Assistente che calcola, con poche scelte A/B | §6 | no: *fatto (v0.7)*, [ASSISTANT.md](ASSISTANT.md) |
 
 Ogni rilascio è una release GitHub normale (non pre-release) con changelog in inglese e VST3.
 

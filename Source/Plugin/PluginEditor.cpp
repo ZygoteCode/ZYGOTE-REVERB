@@ -200,9 +200,12 @@ ZygoteReverbEditor::ZygoteReverbEditor (ZygoteReverbProcessor& p)
         copyButton.onClick = [this] { processor.getEditHistory().copyToOtherSlot(); refreshEditButtons(); };
         for (auto* b : { &undoButton, &redoButton, &slotA, &slotB, &copyButton, &assistButton })
             addAndMakeVisible (b);
-        assistButton.setTooltip ("Assistant: listens to your source for 8 s and proposes a setting (space, decay, pre-delay, "
-                                 "clarity controls, an EQ that frees the source); APPLY is one undo step.");
-        assistButton.onClick = [this] { showAssistant(); };
+        assistButton.setTooltip ("Assistant: listens to your source for ten seconds, weighs thousands of settings on it and finds your taste "
+                                 "from a few comparisons of two. KEEP is one undo step, BACK leaves everything as it was.");
+        assistButton.onClick = [this] { showPage (currentPage == Page::Assistant ? Page::None : Page::Assistant); };
+        spaceButton.setTooltip ("Drop a recording: the reverb, the delay and the modulation on it become settings of this plug-in.");
+        spaceButton.onClick = [this] { showPage (currentPage == Page::Space ? Page::None : Page::Space); };
+        addAndMakeVisible (spaceButton);
         slotA.setClickingTogglesState (false);
         slotB.setClickingTogglesState (false);
         morphSlider.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -246,22 +249,34 @@ void ZygoteReverbEditor::refreshEditButtons()
     processor.refreshMorphTarget();
 }
 
-void ZygoteReverbEditor::showAssistant()
+void ZygoteReverbEditor::showPage (Page page)
 {
-    auto panel = std::make_unique<ui::AssistantPanel> (
-        processor.getSpectrumTap(), [this] { return processor.getCurrentSampleRate(); }, [this] { return processor.getLastTempo(); },
-        [this] (const reverb::Suggestion& s) {
-            const EditHistory::ScopedAction step (&processor.getEditHistory());
-            auto& state = processor.getValueTreeState();
-            for (const auto& [id, value] : s.values)
-                if (auto* p = state.getParameter (juce::String (id)))
-                {
-                    p->beginChangeGesture();
-                    p->setValueNotifyingHost (p->convertTo0to1 (value));
-                    p->endChangeGesture();
-                }
-        });
-    ui::showCallOut (std::move (panel), assistButton);
+    if (page == Page::Space && spacePanel == nullptr)
+    {
+        spacePanel = std::make_unique<ui::SpacePanel> (processor.getValueTreeState(), processor.getSpaceTaker(), [this] { return processor.getLastTempo(); });
+        addChildComponent (*spacePanel);
+        spacePanel->setBounds (panelArea);
+        spacePanel->setTransform (panels.getFirst()->getTransform());
+    }
+    if (page == Page::Assistant && assistantPanel == nullptr)
+    {
+        assistantPanel = std::make_unique<ui::AssistantPanel> (processor.getAssistant());
+        addChildComponent (*assistantPanel);
+        assistantPanel->setBounds (panelArea);
+        assistantPanel->setTransform (panels.getFirst()->getTransform());
+    }
+    currentPage = page;
+    if (spacePanel != nullptr)
+        spacePanel->setVisible (page == Page::Space);
+    if (assistantPanel != nullptr)
+        assistantPanel->setVisible (page == Page::Assistant);
+    spaceButton.setToggleState (page == Page::Space, juce::dontSendNotification);
+    assistButton.setToggleState (page == Page::Assistant, juce::dontSendNotification);
+    for (int i = 0; i < panels.size(); ++i)
+    {
+        panels[i]->setVisible (page == Page::None && i == currentPanel);
+        panelTabs[i]->setToggleState (page == Page::None && i == currentPanel, juce::dontSendNotification);
+    }
 }
 
 bool ZygoteReverbEditor::keyPressed (const juce::KeyPress& key)
@@ -284,6 +299,8 @@ ZygoteReverbEditor::~ZygoteReverbEditor()
     processor.getEditHistory().commitOpenActions();
     presetBar.setEditHistory (nullptr);
     processor.getTailRecorder().setEnabled (false); // nobody reads the recordings any more
+    spacePanel.reset();
+    assistantPanel.reset();
     setLookAndFeel (nullptr);
 }
 
@@ -304,11 +321,7 @@ void ZygoteReverbEditor::showPanel (int index)
     if (index == eqPanelIndex && currentPanel != index)
         showDisplay (3); // the EQ panel edits what the EQ display draws
     currentPanel = index;
-    for (int i = 0; i < panels.size(); ++i)
-    {
-        panels[i]->setVisible (i == index);
-        panelTabs[i]->setToggleState (i == index, juce::dontSendNotification);
-    }
+    showPage (Page::None);
 }
 
 void ZygoteReverbEditor::refreshModel (bool force)
@@ -431,22 +444,45 @@ void ZygoteReverbEditor::paint (juce::Graphics& g)
 
 void ZygoteReverbEditor::paintOverChildren (juce::Graphics& g)
 {
-    if (! dropping)
+    if (dropping == Drop::None)
         return;
-    g.fillAll (c::background.withAlpha (0.6f));
-    g.setColour (c::convolution);
-    g.drawRect (getLocalBounds(), 3);
-    g.setFont (ui::font (18.0f * (float) getWidth() / kBaseWidth, true));
-    g.drawText ("Drop to load this impulse response", getLocalBounds(), juce::Justification::centred);
+    g.fillAll (c::background.withAlpha (0.72f));
+    const float scale = (float) getWidth() / kBaseWidth;
+    auto r = getLocalBounds().toFloat().reduced (24.0f * scale);
+    const auto left = r.removeFromLeft (r.getWidth() * 0.5f - 12.0f * scale);
+    r.removeFromLeft (24.0f * scale);
+    auto half = [&] (juce::Rectangle<float> area, juce::Colour colour, const char* title, const char* text, bool lit) {
+        g.setColour (colour.withAlpha (lit ? 0.22f : 0.06f));
+        g.fillRoundedRectangle (area, 12.0f * scale);
+        g.setColour (colour.withAlpha (lit ? 1.0f : 0.4f));
+        g.drawRoundedRectangle (area, 12.0f * scale, (lit ? 3.0f : 1.5f) * scale);
+        g.setFont (ui::displayFont (26.0f * scale));
+        auto words = area.withSizeKeepingCentre (area.getWidth() - 40.0f * scale, 80.0f * scale);
+        g.drawText (title, words.removeFromTop (40.0f * scale), juce::Justification::centred);
+        g.setFont (ui::font (15.0f * scale));
+        g.setColour (c::textSecondary);
+        g.drawFittedText (text, words.toNearestInt(), juce::Justification::centredTop, 2);
+    };
+    half (left, c::convolution, "IMPULSE RESPONSE", "loads it into the CONVOLUTION", dropping == Drop::Impulse);
+    half (r, c::accent, "TAKE THE SPACE", "finds the reverb, the delay and the modulation on this recording", dropping == Drop::Recording);
 }
 
-void ZygoteReverbEditor::filesDropped (const juce::StringArray& files, int, int)
+void ZygoteReverbEditor::filesDropped (const juce::StringArray& files, int x, int)
 {
-    setDropping (false);
-    if (convolutionPanel == nullptr || files.isEmpty())
+    const auto where = dropFor (files, x);
+    setDropping (Drop::None);
+    if (files.isEmpty())
         return;
-    convolutionPanel->loadFile (juce::File (files[0]));
-    showPanel (panels.indexOf (convolutionPanel));
+    if (where == Drop::Impulse && convolutionPanel != nullptr)
+    {
+        convolutionPanel->loadFile (juce::File (files[0]));
+        showPanel (panels.indexOf (convolutionPanel));
+    }
+    else if (where == Drop::Recording)
+    {
+        showPage (Page::Space);
+        spacePanel->loadFile (juce::File (files[0]));
+    }
 }
 
 void ZygoteReverbEditor::resized()
@@ -464,6 +500,8 @@ void ZygoteReverbEditor::resized()
         bypassToggle.setBounds (h.removeFromRight (96));
         h.removeFromRight (12);
         presetBar.setBounds (h.removeFromRight (520));
+        h.removeFromRight (14);
+        spaceButton.setBounds (h.removeFromRight (132));
     }
     r.reduce (12, 8);
 
@@ -535,8 +573,12 @@ void ZygoteReverbEditor::resized()
     for (int i = 0; i < panelTabs.size(); ++i)
         panelTabs[i]->setBounds (tabRow.getX() + i * ptw, tabRow.getY(), ptw - 4, tabRow.getHeight());
     r.removeFromTop (6);
+    panelArea = r;
     for (auto* panel : panels)
         panel->setBounds (r);
+    for (auto* page : std::initializer_list<juce::Component*> { spacePanel.get(), assistantPanel.get() })
+        if (page != nullptr)
+            page->setBounds (r);
 }
 
 } // namespace zygote::reverb::plugin

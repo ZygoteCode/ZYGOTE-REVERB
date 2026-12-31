@@ -325,3 +325,33 @@ vengono riscritte: le correzioni successive compaiono come nuove voci.
 - **Test a pezzi, di nuovo.** Dividendo la serie in tre senza `--order decl` ogni pezzo mescolava i test a modo suo e qualcuno non girava mai. Ora l'ordine è fisso.
 - **Garanzia contro le regressioni:** *Classic 0.6* identico al bit alla v0.6.0 pubblicata: 84 preset e 60 regolazioni casuali, 144 rese su 144.
 - **Test:** 245 casi della libreria DSP e 46 del plug-in, tutti superati. CPU non misurata.
+
+## 2026-12-31 — v0.7, secondo blocco: Prendi lo spazio
+
+- **Richiesta del titolare:** trascinare una registrazione e ritrovarne lo spazio nelle manopole, scegliendo che cosa copiare (spazio, coda, riverbero, delay, ping-pong, chorus, flanger). Reti di ZYGOTE REPAIR
+  utilizzabili; reti comunque facoltative.
+- **Come è andata a finire** è in [SPACE.md](SPACE.md). Qui le strade sbagliate, perché nessuno le riprenda:
+  - *Reti di REPAIR* (2,9 milioni di pesi) come suono asciutto: decadimento entro il 3–11 % con la voce, molto peggio con la musica. Una rete sei volte più piccola, che dice solo quanta parte è suono diretto e lascia
+    il decadimento a una legge, fa meglio su tutto.
+  - *Chiedere alla rete quando arriva la stanza*: dopo sei minuti dava a tutti la risposta media. La **freccia del tempo** — il passato spiega il presente, il futuro no — lo dice a 1 ms, senza addestramento.
+  - *Insegnare all'orecchio che le ripetizioni sono suono diretto*: con molte ripetizioni prendeva anche la stanza per un'eco. Tolto.
+  - *Misurare l'eco dopo aver tolto la stanza*: la maschera toglie anche pezzi d'eco, livello 6 dB troppo basso invece di 1,8. Tolto; il livello lo aggiusta l'autoascolto.
+  - *Eco e stanza affiancate*: togliere l'eco a rovescio dà alla stanza ripetizioni sue, e la coda sembrava lunga il doppio o il triplo. Provati quattro rimedi; quello giusto è lasciarle e metterle nella legge, perché la loro
+    energia si conosce — ma sommando prima le ampiezze di ciò che arriva insieme: nel ping-pong due strade interferiscono, e la prima formula sbagliava di quattro volte.
+  - *Eco in fila con una stanza che si muove*: l'inverso, esatto per una stanza ferma, su una modulata raddoppia invece di togliere. Serve un termine libero per ottava (SPACE.md §3).
+  - *Correggere il livello di eco e chorus riascoltando la copia*: il suono asciutto stimato è più «bucato» del vero, e la copia sembrava sempre più sbagliata di com'era (fino a +9 dB). La strada buona è chiederlo alla
+    registrazione stessa, mettendovi un effetto **noto** a un altro ritardo: errore tipico 0,3 dB per l'eco e per il chorus.
+- **Due difetti trovati riascoltandosi:** *Width* agisce su tutto il wet, delay compreso, e restringeva la copia di un'eco con tempi diversi sui due lati; una coda a −60 dB, che nessuno sente, per la verosimiglianza valeva quanto quella vera
+  (ora un pavimento, e le ottave vicine decidono insieme).
+- **Trappole prima dei complimenti.** 38 registrazioni senza effetti che sembrano averne (drum machine, loop, note tenute, vibrato, voci doppiate, limiter): alla prima prova 19 falsi allarmi, tutti con la stessa firma, una ripetizione senza fine. Dopo: uno, poi nessuno.
+- **Le stanze vere hanno detto ciò che quelle sintetiche tacevano** (44 misurate, mai usate per addestrare): con un microfono solo la coda era giusta, ma mancavano le prime riflessioni. E nel materiale di addestramento le stanze
+  così — nessun vuoto dopo il suono diretto, coda corta, un microfono — erano il 5 %.
+- **Il chorus del plug-in** non poteva suonare come un chorus ordinario: aggiunto il modo *Classic*. *Ensemble* resta identico al bit.
+
+## 2026-12-31 — v0.7, terzo blocco: l'assistente che calcola
+
+- **Richiesta del titolare:** prevedere migliaia di regolazioni sulla ripresa, poi poche scelte A/B per trovare il gusto; nessuna rete ([ASSISTANT.md](ASSISTANT.md)).
+- La prima versione del punteggio sommava grandezze assolute, e la pratica vinceva sempre: tutte le voci ricevevano 1,60 s. In proporzione (logaritmi) la ripresa sposta la scelta.
+- **La sorgente veniva riconosciuta male:** su 48 registrazioni di canto 3 erano «voce», e 37 note singole di strumenti su 48 lo erano. Quattro misure nuove, scelte guardando 192 registrazioni di tipo noto.
+- Il confronto avviene sulle manopole vere, allo stesso volume, senza lasciare passi di annulla.
+- Un test ha trovato un difetto vecchio della 0.5: col silenzio in ingresso il motore si riposa, e l'assistente restava in ascolto per sempre. Ora sente il silenzio e lo dice.

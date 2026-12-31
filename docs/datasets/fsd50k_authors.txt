@@ -1,0 +1,1402 @@
+Sounds of musical instruments from https://freesound.org under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), through FSD50K
+(Fonseca et al., zenodo 4060432). They were cut, placed in computed rooms and used to train the ear of "Take the space"; none is distributed.
+The address of a sound is https://freesound.org/s/<number>/.
+
+number | title | author
+410 | thump 1.wav | TicTacShutUp
+427 | prac - kick light.wav | TicTacShutUp
+441 | prac - snare rim.wav | TicTacShutUp
+443 | prac - snare rimshot.wav | TicTacShutUp
+1283 | arpegio2.wav | plagasul
+1909 | pianoLoopDriving.wav | nicStage
+1911 | pianoLoopTrem.wav | nicStage
+1977 | rbh 126bpm Tabla 04.wav | RHumphries
+1978 | rbh 126bpm Tabla 05.wav | RHumphries
+1979 | rbh 126bpm Tabla 06.wav | RHumphries
+1980 | rbh 126bpm Tabla 09.wav | RHumphries
+1981 | rbh 126bpm tabla 01.wav | RHumphries
+1982 | rbh 126bpm tabla 02.wav | RHumphries
+1983 | rbh 126bpm tabla 03.wav | RHumphries
+1984 | rbh 126bpm tabla 07.wav | RHumphries
+1985 | rbh 126bpm tabla 08.wav | RHumphries
+1986 | rbh 126bpm tabla 10.wav | RHumphries
+1987 | rbh tabla sting x 2.wav | RHumphries
+2323 | TrumpetLoop01.aif | Synapse
+2617 | 133 bpm ATTACK LOOP 04 electrified analog kit variation 03 mastered 16 bit.wav | Jovica
+2691 | 115 BPM STAB LOOP 01 mastered 16 bit.wav | Jovica
+2706 | 115 BPM STAB LOOP 16 mastered 16 bit.wav | Jovica
+2717 | 115 BPM STAB LOOP 27 mastered 16 bit.wav | Jovica
+3167 | DM_ludwig22_room.wav | robbiesurp
+3431 | Creamy.wav | patchen
+4251 | toy.harp_detuned_beaten.mp3 | dobroide
+4252 | toy.harp_detuned_picked.mp3 | dobroide
+4259 | Bdive.wav | NoiseCollector
+4260 | Ddive.wav | NoiseCollector
+4261 | E2dive.wav | NoiseCollector
+4263 | Gdive.wav | NoiseCollector
+4265 | Bhammer.wav | NoiseCollector
+4266 | Dhammer.wav | NoiseCollector
+4270 | Chug.wav | NoiseCollector
+4272 | Chug3.wav | NoiseCollector
+4277 | Emute.wav | NoiseCollector
+4279 | A#power.wav | NoiseCollector
+4280 | Apower.wav | NoiseCollector
+4283 | Cpower.wav | NoiseCollector
+4284 | D#power.wav | NoiseCollector
+4289 | Fpower.wav | NoiseCollector
+4290 | G#power.wav | NoiseCollector
+4291 | Gpower.wav | NoiseCollector
+4501 | toy.harp.arpeggio.wav | dobroide
+4503 | violin.open.strings.chords.wav | dobroide
+4781 | PPG 008 Dissonant Space Organ C1.wav | Jovica
+4783 | PPG 008 Dissonant Space Organ C3.wav | Jovica
+4789 | PPG 008 Dissonant Space Organ E3.wav | Jovica
+5099 | Attack loop 114 bpm-05.wav | Jovica
+5111 | Attack loop 114 bpm-17.wav | Jovica
+5128 | ATTACK loop 140 bpm-14.wav | Jovica
+5132 | ATTACK loop 140 bpm-18.wav | Jovica
+5146 | Rhythmmakerloop 125 bpm-00.wav | Jovica
+5181 | Rhythmmakerloop 125 bpm-35.wav | Jovica
+5317 | dynaA#2.wav | NoiseCollector
+5355 | dynaC#.wav | NoiseCollector
+5360 | dynaC3.wav | NoiseCollector
+5364 | dynaD.wav | NoiseCollector
+5366 | dynaD3.wav | NoiseCollector
+5370 | dynaF#3.wav | NoiseCollector
+5373 | dynaF3.wav | NoiseCollector
+5376 | dynaG#3.wav | NoiseCollector
+6034 | Rhythmmaker Randomized 140 bpm loop -37.wav | Jovica
+6054 | Rhythmmaker Randomized 140 bpm loop -57.wav | Jovica
+6377 | PPG 022 Claviwave C3.wav | Jovica
+6380 | PPG 022 Claviwave C6.wav | Jovica
+6385 | PPG 022 Claviwave E5.wav | Jovica
+6388 | PPG 022 Claviwave G#3.wav | Jovica
+7883 | seq_2_5.wav | DOCSURREAL
+8890 | alarm1.ogg | bjornredtail
+11468 | fiddle04.flac | dobroide
+12750 | EP 1 E1.wav | Jovica
+12754 | EP 1 E5.wav | Jovica
+12756 | EP 1 G#2.wav | Jovica
+12762 | EP 2 C3.wav | Jovica
+12766 | EP 2 E1.wav | Jovica
+12769 | EP 2 E4.wav | Jovica
+12771 | EP 2 G#1.wav | Jovica
+12772 | EP 2 G#2.wav | Jovica
+12778 | EP 3 C3.wav | Jovica
+12784 | EP 3 E3.wav | Jovica
+12791 | EP 3 G#5.wav | Jovica
+13198 | ultrakik.aif | ramjac
+13699 | A.mp3 | harri
+14284 | cln_muted_A_guitar.wav | TwistedLemon
+14290 | cln_muted_D_guitar.wav | TwistedLemon
+14297 | dis_muted_B_guitar.wav | TwistedLemon
+15141 | organ pad C2.wav | Jovica
+15144 | organ pad C5.wav | Jovica
+15149 | organ pad E4.wav | Jovica
+15153 | organ pad G#3.wav | Jovica
+15154 | organ pad G#4.wav | Jovica
+15753 | clean riff.mp3 | eriatarka
+16773 | Guitar Lead Noise 1.wav | brucie
+17747 | Harmonica_At_River.wav | Krisboruff
+18335 | piano charge 5.wav | luffy
+18427 | ramjacigroove.aif | ramjac
+20166 | Influx 145.wav | patchen
+20174 | Spring Spank 100.wav | patchen
+20454 | Aerobic Loop -23.wav | Jovica
+22511 | d_haunt_by_iktinus.ogg | iktinus
+22867 | LoopIt_Rock_01 (124.716 bpm).wav | deleted_user_133379
+22868 | LoopIt_Rock_02 (109.6 bpm).wav | deleted_user_133379
+22869 | LoopIt_Rock_04 (139.909 bpm).wav | deleted_user_133379
+24695 | organ moving.wav | patchen
+24696 | panning bell tones.wav | patchen
+25483 | Rhodes loop 01 - 116.wav | Raggaman
+26198 | Medieval Fanfare.aiff | tobyk
+26202 | DL_L014_110.mp3 | bassmatiker
+26354 | Fusion loop 2b.wav | klikerus
+26468 | Loop 1.wav | klikerus
+26469 | Loop 2.wav | klikerus
+26656 | oh14.wav | altemark
+26776 | accordeon_01.wav | junggle
+26874 | cf_FX_batch_jingle_glock_N--kling.aif | cfork
+27353 | accordeon_16.wav | junggle
+27354 | accordeon_20.wav | junggle
+27355 | accordeon_21.wav | junggle
+27356 | accordeon_22.wav | junggle
+27357 | accordeon_25.wav | junggle
+28620 | 78_fis5.aif | thanvannispen
+28625 | 83_b5.aif | thanvannispen
+28628 | 86_d6.aif | thanvannispen
+28746 | ridecrash.wav | teleport8
+29624 | harpsicord_dream-enter1.flac | zerolagtime
+29626 | harpsicord_dream-leave1.flac | zerolagtime
+29627 | harpsicord_dream-leave2.flac | zerolagtime
+29698 | PianoMood10.wav | HerbertBoland
+29703 | PianoMood4.wav | HerbertBoland
+29705 | PianoMood6.wav | HerbertBoland
+29707 | PianoMood8.wav | HerbertBoland
+29823 | PianoMood18.wav | HerbertBoland
+29830 | PianoMood25.wav | HerbertBoland
+30964 | piano_riff_02.wav | junggle
+31225 | piano_taik.wav | riwid
+31260 | P-Strum02.wav | dessek
+31313 | Silent Movie - Sam Fox - Sailor (take 2).wav | FreqMan
+31674 | bass_loop_13.wav | junggle
+31718 | Massive Loop -22.wav | Jovica
+31719 | Massive Loop -23.wav | Jovica
+32305 | startup_beat_140bpm.wav | -zin-
+33143 | kick_low-1.wav | mattlohkamp
+33863 | harmonica02-01.wav | 2NiD
+33864 | harmonica02-02.wav | 2NiD
+33865 | harmonica02-03.wav | 2NiD
+33866 | harmonica02-04.wav | 2NiD
+33867 | harmonica02-05.wav | 2NiD
+33868 | harmonica02-06.wav | 2NiD
+33869 | harmonica02-07.wav | 2NiD
+34131 | Drum8.mp3 | dangerbabe
+34513 | wooden frog.wav | ERH
+35654 | BNE KICK 001.wav | sandyrb
+35656 | GP KICK 001.wav | sandyrb
+36004 | BNE KICK 003.wav | sandyrb
+36021 | GF SYNTH KICK 004C.wav | sandyrb
+36028 | MM SYNTH KICK 002.wav | sandyrb
+38292 | 20070627 093201 olifant met harmonica.wav | TwistedLemon
+38329 | Ace Tone-Basspedal 003.aif | Schalkalwis
+38910 | MTLP KICK 001.wav | sandyrb
+38912 | MTLP KICK 003.wav | sandyrb
+39150 | Piano ff 003.wav | jobro
+39151 | Piano ff 004.wav | jobro
+39176 | Piano ff 029.wav | jobro
+39188 | Piano ff 041.wav | jobro
+39194 | Piano ff 046.wav | jobro
+39197 | Piano ff 049.wav | jobro
+39201 | Piano ff 053.wav | jobro
+39202 | Piano ff 054.wav | jobro
+39209 | Piano ff 061.wav | jobro
+40195 | bcl 07.wav | hubertmichel
+40205 | bcl 17.wav | hubertmichel
+40208 | bcl 20.wav | hubertmichel
+40209 | bcl 21.wav | hubertmichel
+40261 | Basse 12.wav | hubertmichel
+40275 | Basse 26.wav | hubertmichel
+40279 | Basse 30.wav | hubertmichel
+40280 | Basse 31.wav | hubertmichel
+40282 | Basse 33.wav | hubertmichel
+40284 | Basse 35.wav | hubertmichel
+40289 | Basse 40.wav | hubertmichel
+40296 | Basse 47.wav | hubertmichel
+40306 | Basse 57.wav | hubertmichel
+40363 | Batterie 54.wav | hubertmichel
+40406 | Guitare3 04.wav | hubertmichel
+40409 | Guitare3 07.wav | hubertmichel
+40414 | Guitare3 12.wav | hubertmichel
+40415 | Guitare3 13.wav | hubertmichel
+40418 | Guitare3 16.wav | hubertmichel
+40426 | Guitare3 24.wav | hubertmichel
+40429 | Guitare3 27.wav | hubertmichel
+40431 | Guitare3 29.wav | hubertmichel
+40434 | Guitare3 32.wav | hubertmichel
+40439 | Guitare3 37.wav | hubertmichel
+40443 | Guitare3 41.wav | hubertmichel
+40446 | Guitare3 44.wav | hubertmichel
+40450 | Guitare3 48.wav | hubertmichel
+40451 | Guitare3 49.wav | hubertmichel
+40454 | Guitare3 52.wav | hubertmichel
+40457 | Guitare3 55.wav | hubertmichel
+40463 | Guitare3 61.wav | hubertmichel
+40465 | Guitare3 63.wav | hubertmichel
+40471 | Guitare3 69.wav | hubertmichel
+40475 | Guitare3 73.wav | hubertmichel
+40478 | arp 01.wav | hubertmichel
+40481 | arp 05.wav | hubertmichel
+40483 | arp 07.wav | hubertmichel
+40487 | arp 11.wav | hubertmichel
+40488 | arp 12.wav | hubertmichel
+40489 | arp 13.wav | hubertmichel
+40493 | arp 16.wav | hubertmichel
+40500 | bcl 006.wav | hubertmichel
+40503 | bcl 02.wav | hubertmichel
+40505 | bcl 04.wav | hubertmichel
+40510 | bcl 09.wav | hubertmichel
+40511 | bcl 10.wav | hubertmichel
+40514 | gui (11).wav | hubertmichel
+40520 | gui (17).wav | hubertmichel
+40522 | gui (19).wav | hubertmichel
+40526 | gui (5).wav | hubertmichel
+40527 | gui (6).wav | hubertmichel
+40528 | gui (7).wav | hubertmichel
+40529 | gui (8).wav | hubertmichel
+41425 | MUBR KICK 001.wav | sandyrb
+41661 | yamah_Cm_torture_position.wav | NoiseCollector
+41664 | yamaha_C7.wav | NoiseCollector
+41666 | yamaha_Caug_ugly.wav | NoiseCollector
+41986 | Flamenco Loop 3.wav | digifishmusic
+41989 | Flamenco Loop 6.wav | digifishmusic
+44784 | AB Clarinet#01.aif | alikirodgers
+44829 | rhodes045.aif | Corsica_S
+44962 | Hihat Op2 C3000B-04.wav | Sascha Burghard
+45025 | cdrkik_015d.wav | cdrk
+45612 | Glider 2_Flicker.wav | Flick3r
+46170 | Hihat Op2 SM58-02.wav | Sascha Burghard
+46177 | Hihat Op2 SM58-09.wav | Sascha Burghard
+46662 | LOOP 2.aif | franz.noob
+47306 | 5-4 Loop 5.wav | Audio Morphology
+47307 | 5-4 Loop 6.wav | Audio Morphology
+47308 | 5-4 Loop 7.wav | Audio Morphology
+47553 | track12 rrrr.wav | Nirvanabfg
+47556 | kick82.wav | Nirvanabfg
+48446 | Yellowjacket.wav | fathead74
+48608 | Metal.wav | Flick3r
+49477 | fanfare1.flac | neonaeon
+51425 | shivvle.aif | Corsica_S
+51870 | Ultra Subs 031.wav | striptheband
+51878 | Ultra Subs 039.wav | striptheband
+52347 | ScotGuitarStrum2.wav | shaktiman
+53277 | acoustic riff.wav | THE_bizniss
+53815 | Caroli-Analog-Block.aif | jfcharles
+53843 | harp002.wav | t1mp
+53845 | harp004.wav | t1mp
+53846 | harp005.wav | t1mp
+53848 | harp007.wav | t1mp
+53850 | harp009.wav | t1mp
+53851 | harp010.wav | t1mp
+53853 | harp012.wav | t1mp
+53855 | harpsmallwobble001.wav | t1mp
+53856 | harpsmallwobble002.wav | t1mp
+53857 | harpsmallwobble003.wav | t1mp
+53859 | harpsmallwobble005.wav | t1mp
+53861 | harpsmallwobble007.wav | t1mp
+53862 | harpsmallwobble008.wav | t1mp
+53864 | harpwobble001.wav | t1mp
+53867 | harpwobble004.wav | t1mp
+53870 | harpwobble007.wav | t1mp
+53871 | nastyharp001.wav | t1mp
+53875 | nastyharp005.wav | t1mp
+53880 | pickedharp001.wav | t1mp
+53881 | smallharp001.wav | t1mp
+53883 | smallharp003.wav | t1mp
+53884 | smallharp004.wav | t1mp
+53885 | smallharp005.wav | t1mp
+53886 | verysmallharp001.wav | t1mp
+55084 | guitredhaus.wav | james duckett
+56426 | Kick-Coin-PlasticBeater-Medium.wav | Surfjira
+56429 | Kick-Coin-PlasticBeater-Medium4.wav | Surfjira
+56440 | Kick-FeltBeater-Soft2.wav | Surfjira
+56630 | SimpleDrumLoop.wav | Natrousoxide
+58022 | chord_D.wav | NoiseCollector
+58024 | chord_D7.wav | NoiseCollector
+58026 | chord_Daug.wav | NoiseCollector
+58027 | chord_Ddim.wav | NoiseCollector
+58030 | chord_Dflat7.wav | NoiseCollector
+58031 | chord_Dflat9.wav | NoiseCollector
+58035 | chord_Dflatm7.wav | NoiseCollector
+58036 | chord_Dm.wav | NoiseCollector
+58037 | chord_Dm6.wav | NoiseCollector
+58044 | chord_Edim.wav | NoiseCollector
+58048 | chord_Eflat9.wav | NoiseCollector
+58056 | chord_F.wav | NoiseCollector
+58060 | chord_F9.wav | NoiseCollector
+58062 | chord_Fdim.wav | NoiseCollector
+58071 | chord_Fsharpm.wav | NoiseCollector
+58072 | chord_Fsharpm6.wav | NoiseCollector
+58085 | fret_noise2.wav | NoiseCollector
+58100 | student_guitar_chord_11.wav | NoiseCollector
+58101 | student_guitar_chord_12.wav | NoiseCollector
+58103 | student_guitar_chord_5.wav | NoiseCollector
+58104 | student_guitar_chord_6.wav | NoiseCollector
+58105 | student_guitar_chord_7.wav | NoiseCollector
+58112 | student_guitar_fretnoise.wav | NoiseCollector
+58121 | student_guitar_vibrato_B.wav | NoiseCollector
+58656 | Zajo_loop33_organized-duo-rwrk.wav | suonho
+59063 | 080809_17_Kastav_Crkva_Subota.WAV | dkustic
+59697 | SonoKids-Omni_20.wav | pcaeldries
+60695 | BluesStrum_96bpm_A-Chord.wav | alextundra
+61823 | C_S_rhodes_mark_2_B0.aif | Corsica_S
+61824 | C_S_rhodes_mark_2_C#1.aif | Corsica_S
+61826 | C_S_rhodes_mark_2_D#1.aif | Corsica_S
+61831 | C_S_rhodes_mark_2_G#0.aif | Corsica_S
+62088 | bassRiff.wav | NoiseCollector
+62272 | -C4.wav | Fresh G
+62273 | -D4.wav | Fresh G
+63884 | untitled_Insert 1_17.wav | DjCHAOS
+63885 | untitled_Insert 1_18.wav | DjCHAOS
+64547 | A-hard.wav | nicStage
+65177 | tea_kettle.aif | Corsica_S
+65654 | C_S Rhodes Mark II C6.aif | Corsica_S
+65658 | C_S Rhodes Mark II D6.aif | Corsica_S
+65661 | C_S Rhodes Mark II F#5.aif | Corsica_S
+65663 | C_S Rhodes Mark II G#5.aif | Corsica_S
+65664 | C_S Rhodes Mark II G5.aif | Corsica_S
+65714 | C_S Rhodes Mark II A#2.aif | Corsica_S
+65716 | C_S Rhodes Mark II B2.aif | Corsica_S
+65717 | C_S Rhodes Mark II C#2.aif | Corsica_S
+65724 | C_S Rhodes Mark II D3.aif | Corsica_S
+65727 | C_S Rhodes Mark II F#2.aif | Corsica_S
+65758 | C_S Rhodes Mark II E1.aif | Corsica_S
+67210 | XBHHOPEN.WAV | Akosombo
+67317 | toyAccordian2.WAV | nicStage
+69342 | tabla with voice.aif | rebuena
+69580 | plano.wav | Corsica_S
+69736 | fdv_basse1_C2.wav | FaireDesVagues
+70823 | Corde 42 F#1.aif | beskhu
+70864 | Corde 85 C#5.aif | beskhu
+71648 | Hardkick_5.wav | Flick3r
+72945 | piano harp up 1.wav | 3bagbrew
+73352 | piano harp up 2.wav | 3bagbrew
+74882 | Jingle_2.wav | deleted_user_877451
+74983 | Jingle_4.wav | deleted_user_877451
+75242 | gitaar.mp3 | Roger
+75243 | accordeon.mp3 | Roger
+75313 | bluesy rock guitar1.wav | oymaldonado
+77712 | solo trumpet -07in F - 90bpm.wav | sorohanro
+77763 | cello-G2-down-bow.wav | xserra
+78217 | HiHat3.wav | Spol
+78436 | Memorial-Church-Closing-Voluntary-Bach.wav | xserra
+81246 | HiHat_Mid.wav | jesterdyne
+82826 | acoustic_flamenco_imitation3.wav | NoiseCollector
+82926 | acoustic_d_fingerstrumdown.wav | NoiseCollector
+85312 | Do.aif | RandyMcMillan
+85320 | La.aif | RandyMcMillan
+85329 | Ri.mp3 | RandyMcMillan
+85334 | Ti.aif | RandyMcMillan
+85660 | Dodgy_C_Kick_Scratch.wav | Dodgy C
+85796 | TUBULAR BELL STRIKE 002.wav | sandyrb
+86100 | Funky whawha muted.wav | jobro
+86794 | 75 bpm Acoustic Fox Top Boost Attack loop 3.flac | Jovica
+86908 | 75 bpm Acoustic Party Next Door Attack loop 7.flac | Jovica
+86912 | 75 bpm Acoustic Studio Clean Attack loop 3.flac | Jovica
+90024 | MUBB_1FE.WAV | tewell
+92255 | MPM14x5½ E22 VELO2.wav | sandyrb
+92546 | TFUZ13x3 FET47 VELO10.wav | sandyrb
+92645 | Organ Ending Tune.mp3 | CGEffex
+95716 | Pump Organ - C2, C1, F0.wav | elankford
+95721 | Pump Organ - Mid C.wav | elankford
+95723 | Pump Organ - Mid E.wav | elankford
+95724 | Pump Organ - Mid F.wav | elankford
+95725 | Pump Organ - Mid G.wav | elankford
+95726 | Pump Organ - Sharps_Flats - Mid Octave.wav | elankford
+96020 | Beautiful Harp.wav | samule44
+96563 | Live_BazzKlug Guitar 07.wav | gunnbladez
+96564 | Live_Dry Oddigy Guitar 01.wav | gunnbladez
+98208 | ALLELUIA HALLELUJAH.wav | gelo_papas
+98707 | 120_Country_Drum_Loop.aif | mojomills
+98994 | 100 Glassy Piano 04.wav | gunnbladez
+99586 | Tutorial 2-5.wav | AlienXXX
+101135 | Play Ball! v2.wav | CGEffex
+101136 | Play Ball! v3.wav | CGEffex
+101765 | Moog_woodenBlocks.aiff | Feenixx
+102358 | IMPROV PERCS 021 2 BARS 130 BPM.wav | sandyrb
+102369 | IMPROV PERCS 032 4 BARS 130 BPM.wav | sandyrb
+102472 | IMPROV PERCS 084 2 BARS 130 BPM.wav | sandyrb
+102475 | IMPROV PERCS 087 2 BARS 130 BPM.wav | sandyrb
+102483 | IMPROV PERCS 095 2 BARS 130 BPM.wav | sandyrb
+102501 | IMPROV PERCS 111 2 BARS 130 BPM.wav | sandyrb
+106030 | freesoundguitar2chordist.wav | NoiseCollector
+106754 | 105 Undergrit Organ Layer 02.wav | gunnbladez
+106878 | chord 03.wav | Corsica_S
+107055 | 5.ogg | mikobuntu
+107501 | toylamexlo1.wav | NoiseCollector
+107503 | toylamexlo3.wav | NoiseCollector
+107509 | toypiano5.wav | NoiseCollector
+107512 | toyxlo3.wav | NoiseCollector
+107514 | toyxlo5.wav | NoiseCollector
+109365 | NoiseCollector_toyxylophoe_remix_Xlylophone_cross_roll_slow.wav | CGEffex
+109366 | NoiseCollector_toyxylophoe_remix_Xlylophone_major_hit.wav | CGEffex
+109553 | FX - guitarra 3.wav | vinjatovix
+109558 | FX - harmonica.wav | vinjatovix
+109963 | glockenspiel-c-f.aif | panosktn
+109966 | glockenspiel-g-m.aif | panosktn
+111384 | Harmonica ascending & descending  chromatic runs.wav | NEDDYBLOWER
+112563 | piano F Major chord.3rd octave.wav | juskiddink
+112564 | piano F Major chord.4th octave.wav | juskiddink
+112565 | piano F Major chord.5th octave.wav | juskiddink
+114026 | metal-riff-drumming-2.wav | tgfcoder
+117133 | High tension buildup.wav | juskiddink
+119196 | Alto Sax a3 v95.wav | clruwe
+119208 | Alto Sax c4 v127.wav | clruwe
+119217 | Alto Sax eb3 v115.wav | clruwe
+119236 | Alto Sax gb3 v63.wav | clruwe
+119243 | Alto Sax a2.wav | clruwe
+119248 | Alto Sax eb2.wav | clruwe
+119257 | Alto Sax c3.wav | clruwe
+119262 | Alto Sax gb2.wav | clruwe
+119313 | Alto Sax a2 v127.wav | clruwe
+119337 | Alto Sax eb2 v115.wav | clruwe
+119340 | Alto Sax eb2 v63.wav | clruwe
+119358 | Alto Sax gb3 v127.wav | clruwe
+119365 | Alto Sax gb4 v63.wav | clruwe
+119377 | Alto Sax a2 v127.wav | clruwe
+119378 | Alto Sax a2 v95.wav | clruwe
+119394 | Alto Sax gb2 v95.wav | clruwe
+119396 | Alto Sax gb3 v95.wav | clruwe
+119681 | Baritone Stacatto bb3 v64.wav | clruwe
+120066 | harmonica.wav | kklab5050
+120540 | marimba2.wav | nickgar
+120547 | vibraphone1.wav | nickgar
+120548 | vibraphone2.wav | nickgar
+120550 | vibraphone4.wav | nickgar
+120552 | vibraphone6.wav | nickgar
+120597 | Dubstep Melisma 1.wav | Ongitak
+120687 | Accordion C augmented chord.wav | juskiddink
+120688 | Accordion C diminished chord.wav | juskiddink
+120689 | Accordion C major chord.wav | juskiddink
+120690 | Accordion C minor chord.wav | juskiddink
+120691 | Accordion C sharp 7th chord.wav | juskiddink
+120692 | Accordion C sharp augmented chord.wav | juskiddink
+120693 | Accordion C sharp minor chord.wav | juskiddink
+120933 | Accordion loop2.wav | juskiddink
+121005 | 125  space harp.wav | Thirsk
+121028 | 130 glockenspiel 2.wav | Thirsk
+121037 | 135 space organ.wav | Thirsk
+121046 | 150 drum loop.wav | Thirsk
+121066 | 75 flutes 2.wav | Thirsk
+121078 | 90 piano 2.wav | Thirsk
+121084 | 92 old times organ.wav | Thirsk
+121088 | 95 far way flutes.wav | Thirsk
+121457 | Tenor Sax bb3.wav | clruwe
+121504 | TS tone trill bb2.wav | clruwe
+121508 | TS tone trill d4.wav | clruwe
+123774 | heavyguitar02.wav | luckylittleraven
+123885 | AmericanBeauty.wav | calpomatt
+124071 | JitterPerk Glockenspiel #2.aif | dal_kas
+125595 | rattlehit.wav | NoiseCollector
+125596 | rattlehit2.wav | NoiseCollector
+128794 | Chord 12 | mtcband
+128797 | Chord 1 | mtcband
+128798 | Chord 16 | mtcband
+128809 | Chord 20 | mtcband
+128816 | Chord 4 | mtcband
+128821 | Chord 1 | mtcband
+128824 | Chord 14 | mtcband
+128826 | Chord 18 | mtcband
+128828 | Chord 5 | mtcband
+128835 | Chord 21 | mtcband
+128836 | Chord 20 | mtcband
+128837 | Chord 2 | mtcband
+128838 | Chord 19 | mtcband
+128840 | Chord 24 | mtcband
+128841 | Chord 23 | mtcband
+128842 | Chord 22 | mtcband
+128843 | Chord 27 | mtcband
+128844 | Chord 26 | mtcband
+129882 | TT12x8-HP-HdC-v13.wav | quartertone
+130363 | epiano_chords.wav | veezay
+130468 | Electric Guitar 2 | be-steele
+132053 | rhodes mystery bed 1.wav | keplar
+132059 | rhodes mystery bed 6.wav | keplar
+132061 | rhodes mystery bed 8.wav | keplar
+134790 | guitarcleanmelody.wav | gerardcatala
+136026 | CC18ZM-Bw~v12.wav | quartertone
+136951 | e1.WAV | stomachache
+137052 | 120 Num AA# bonehook.wav | fran_ky
+137467 | HH13inKZ-ESO~v14.wav | quartertone
+137471 | HH13inKZ-EHO~v14.wav | quartertone
+137493 | HH13inKZ-BwSO~v07.wav | quartertone
+137537 | HH13inKZ-FtSpl~v03.wav | quartertone
+137556 | HH13inKZ-EHO~v02.wav | quartertone
+137557 | HH13inKZ-EHO~v01.wav | quartertone
+137566 | HH13inKZ-FtSpl~v02.wav | quartertone
+137571 | HH13inKZ-BlSO~v04.wav | quartertone
+137603 | HH13inKZ-BlSO~v10.wav | quartertone
+137634 | HH13inKZ-FtChk-v04.wav | quartertone
+137648 | HH13inKZ-ESC-v08.wav | quartertone
+137670 | HH13inKZ-BwHO~v09.wav | quartertone
+138453 | noisepiano 12 | schluppipuppie
+138570 | Melody - Piano.wav | joabir
+138702 | ChH18x20-1-EHO~v06.wav | quartertone
+138710 | ChH18x20-1-BlHO~v08.wav | quartertone
+138712 | ChH18x20-1-BlHO~v06.wav | quartertone
+138731 | ChH18x20-1-ESO~v11.wav | quartertone
+138812 | ChH18x20-1-BlC-v09.wav | quartertone
+138837 | ChH18x20-1-BlSO~v02.wav | quartertone
+138845 | ChH18x20-1-BlSO~v06.wav | quartertone
+138914 | ChH18x20-1-ESC-v08.wav | quartertone
+138938 | ChH18x20-1-BwHO~v11.wav | quartertone
+139821 | 120 BPM DRUMLOOPS - 32 bit export-09.wav | Jovica
+140689 | CC17-ZAMThn-Ed~v04.wav | quartertone
+141686 | 120 BPM DRUMLOOPS - 32 bit export-28.wav | Jovica
+142067 | SD14x08Tama-VHP,0Sn-HdC-v04.wav | quartertone
+142092 | SD14x08Tama-VHP,0Sn-HdE-v09.wav | quartertone
+142167 | SD14x08Tama-VHP,LSn-HdE-v08.wav | quartertone
+142205 | SD14x08Tama-VHP,LSn-RS-v12.wav | quartertone
+142243 | SD14x08Tama-VHP,TSn-HdE-v04.wav | quartertone
+142449 | SD14x08Tama-HP,LSn-HdC-v03.wav | quartertone
+142475 | SD14x08Tama-HP,LSn-HdE-v13.wav | quartertone
+142698 | SD14x08Tama-MHP,0Sn-HdE-v07.wav | quartertone
+142820 | SD14x08Tama-MHP,TSn-HdE-v13.wav | quartertone
+142843 | SD14x08Tama-MHP,0Sn-HdE-v16.wav | quartertone
+142982 | SD14x08Tama-MP,TSn-RS-v14.wav | quartertone
+143047 | SD14x08Tama-MP,LSn-Rm-v04.wav | quartertone
+143077 | SD14x08Tama-MP,0Sn-RS-v13.wav | quartertone
+143091 | SD14x08Tama-MP,TSn-CS-v04.wav | quartertone
+143134 | SD14x08Tama-MP,TSn-RS-v02.wav | quartertone
+143172 | SD14x08Tama-MP,TSn-RS-v10.wav | quartertone
+143335 | SD14x08Tama-MLP,0Sn-HdC-v11.wav | quartertone
+143479 | SD14x08Tama-MLP,LSn-HdC-v15.wav | quartertone
+143498 | SD14x08Tama-MLP,0Sn-RS-v02.wav | quartertone
+143824 | SD14x08Tama-LP,0Sn-Rm-v16.wav | quartertone
+143947 | organsounds3.wav | kgarman314
+143949 | organsounds5.wav | kgarman314
+144573 | SD14x08Tama-VLP,LSn-RS-v06.wav | quartertone
+144590 | SD14x08Tama-VLP,TSn-HdC-v10.wav | quartertone
+144599 | SD14x08Tama-VLP,0Sn-HdC-v09.wav | quartertone
+144701 | SD14x08Tama-VLP,0Sn-Rm-v03.wav | quartertone
+144776 | SD14x08Tama-VLP,TSn-RS-v06.wav | quartertone
+145338 | crash1.wav | westernsynthetics
+145421 | Haunted Organ 1 | Soughtaftersounds
+145424 | Haunted Organ 4 | Soughtaftersounds
+145425 | Haunted Organ 5 | Soughtaftersounds
+145449 | Oriental Harp 2. | Soughtaftersounds
+145450 | Oriental Harp 3 | Soughtaftersounds
+145451 | Oriental Intro/End | Soughtaftersounds
+145877 | SD13x03inPearl-VHP,LSn-Rm-v14.wav | quartertone
+146010 | SD13x03inPearl-VHP,0Sn-HdE-v13.wav | quartertone
+146090 | 3A+_Hard.wav | JamieBlam
+146098 | 2D+_Hard.wav | JamieBlam
+146520 | SD13x03-Pearl-HP,LSn-HdC-v03.wav | quartertone
+146524 | SD13x03-Pearl-HP,LSn-RS-v16.wav | quartertone
+146632 | SD13x03-Pearl-HP,TSn-Rm-v08.wav | quartertone
+146661 | SD13x03-Pearl-HP,LSn-HdC-v07.wav | quartertone
+147784 | ertaanicalo.wav | Corsica_S
+148254 | C_S P-Bass pick F#2.wav | Corsica_S
+148402 | PIANO_LOUD_BB6.wav | neatonk
+148404 | PIANO_LOUD_BB0.wav | neatonk
+148406 | PIANO_LOUD_B6.wav | neatonk
+148428 | PIANO_LOUD_BB7.wav | neatonk
+148478 | PIANO_LOUD_AB7.wav | neatonk
+148480 | PIANO_LOUD_B3.wav | neatonk
+148487 | PIANO_LOUD_A5.wav | neatonk
+148501 | PIANO_LOUD_G2.wav | neatonk
+148513 | PIANO_LOUD_D4.wav | neatonk
+148537 | PIANO_MED_A6.wav | neatonk
+148560 | PIANO_MED_BB2.wav | neatonk
+148581 | PIANO_MED_AB6.wav | neatonk
+148582 | PIANO_MED_AB5.wav | neatonk
+148591 | PIANO_MED_F6.wav | neatonk
+148597 | PIANO_MED_EB2.wav | neatonk
+148598 | PIANO_MED_F3.wav | neatonk
+149181 | 100BPM-HipHop Beat 001.wav | digitalvalues
+149395 | Tambourine | GR3AVE5Y
+149846 | 120 BPM DRUMLOOPS - 32 bit export-52.wav | Jovica
+149848 | 120 BPM DRUMLOOPS - 32 bit export-50.wav | Jovica
+150754 | SD13x03-Pearl-MHP,0Sn-HdE-v15.wav | quartertone
+150755 | SD13x03-Pearl-MHP,0Sn-HdE-v16.wav | quartertone
+150858 | key.organ5_D3_sustain.wav | Freezeman
+151354 | 16md.wav | rap2h
+152060 | SD13x03-Pearl-MP,TSn-Rm-v01.wav | quartertone
+152152 | SD13x03-Pearl-MP,LSn-HdC-v02.wav | quartertone
+152169 | SD13x03-Pearl-MP,0Sn-CS-v03.wav | quartertone
+152240 | SD13x03-Pearl-MP,LSn-HdE-v02.wav | quartertone
+152267 | SD13x03-Pearl-MP,TSn-RS-v07.wav | quartertone
+153268 | Tabla individual bols 1 | sankalp
+156021 | let-it-go_beats1 | algorhythms_co_uk
+156022 | let-it-go_beats2 | algorhythms_co_uk
+156023 | let-it-go_break3 | algorhythms_co_uk
+157328 | glases.wav | frankum
+158650 | QuickPowerChord2.mp3 | johnnypanic
+158751 | Patrolin' Hiphop DrumBeat.mp3 | AkgiRProds
+159118 | HipHop Piano Loop.mp3 | AkgiRProds
+160282 | initiation_3bPR(A2)©SW.aif | Tom_McLaughlin
+160283 | initiation_3bPR(A1)©SW.aif | Tom_McLaughlin
+160284 | initiation_3bPR(A0)©SW.aif | Tom_McLaughlin
+160286 | initiation_3bPR(A6)©SW.aif | Tom_McLaughlin
+160288 | initiation_3bPR(A4)©SW.aif | Tom_McLaughlin
+160290 | initiation_3bPR(C1)©SW.aif | Tom_McLaughlin
+160291 | initiation_3bPR(F#6)©SW.aif | Tom_McLaughlin
+160294 | initiation_3bPR(D#5)©SW.aif | Tom_McLaughlin
+160297 | initiation_3bPR(F#5)©SW.aif | Tom_McLaughlin
+160302 | initiation_3bPR(C4)©SW.aif | Tom_McLaughlin
+160305 | initiation_3bPR(D#1)©SW.aif | Tom_McLaughlin
+160307 | initiation_3bPR(C7)©SW.aif | Tom_McLaughlin
+160308 | initiation_3bPR(D#4)©SW.aif | Tom_McLaughlin
+160309 | initiation_3bPR(D#3)©SW.aif | Tom_McLaughlin
+160875 | LoopSet_01.02.wav | AlienXXX
+160877 | LoopSet_01.05.wav | AlienXXX
+160878 | LoopSet_01.06.wav | AlienXXX
+162269 | Rim.wav | britishpirate93
+162310 | 20 inch Ridebell.wav | britishpirate93
+162922 | F#1(ff).wav | Project16
+162929 | G#1(mf).wav | Project16
+162944 | C#1(mf).wav | Project16
+162948 | D1(ff).wav | Project16
+162950 | D#1(ff).wav | Project16
+162954 | E2(mf).wav | Project16
+162956 | F2(mf).wav | Project16
+162959 | F#2(mf).wav | Project16
+162967 | A2(mf).wav | Project16
+162968 | A2(ff).wav | Project16
+162976 | C2(pp).wav | Project16
+162988 | E3(mf).wav | Project16
+162989 | E3(pp).wav | Project16
+162992 | F3(ff).wav | Project16
+163012 | C3(ff).wav | Project16
+163017 | C#3(ff).wav | Project16
+163059 | Le Poule Pend Peu | lucasgonze
+163321 | F1-G1.wav | Project16
+164768 | BuffreHarp 4.wav | Puniho
+164769 | BuffreHarp 3.wav | Puniho
+164770 | BuffreHarp 2.wav | Puniho
+164771 | BuffreHarp.wav | Puniho
+165169 | symetric2.wav | Corsica_S
+165869 | Tabla.wav | Jaturo
+166359 | Glockenspiel_C7.WAV | pmedig
+166363 | Glockenspiel_E7.WAV | pmedig
+166364 | Glockenspiel_E6.WAV | pmedig
+166366 | Glockenspiel_D6.WAV | pmedig
+167728 | 108BPM Hip-Hop Loop.wav | digitalvalues
+169086 | Piano Transition [ 2 ] | NenadSimic
+170449 | MorfedUp Loop.wav | Puniho
+171904 | dhin stroke | ajaysm
+171911 | tin stroke | ajaysm
+172557 | accord_melody Long3.wav | shorthopper
+172560 | accordion_intro2.wav | shorthopper
+172563 | joura_accordion2.wav | shorthopper
+172564 | joura_accordion.wav | shorthopper
+172565 | joura_accordion_stop.wav | shorthopper
+172858 | klez_sped.wav | shorthopper
+172860 | clarinet_accord Gshort.wav | shorthopper
+172861 | clarinet_accord G.wav | shorthopper
+172863 | klezmerphrase_normal.wav | shorthopper
+173463 | Prime Light Harp Melody 165 BPM.mp3 | snikpohneb
+173551 | RIDE1.wav | beepcreep
+173642 | Tape_Shaker 4.wav | mojomills
+173685 | Tape_El Guitar 44.wav | mojomills
+173693 | Tape_Piano 15.wav | mojomills
+173718 | Tape_Piano 16.wav | mojomills
+173721 | Tape_Ac Guitar 11.wav | mojomills
+173748 | Tape_El Guitar 22.wav | mojomills
+173754 | Tape_Piano 6.wav | mojomills
+173756 | Tape_Piano 4.wav | mojomills
+173775 | Tape_Piano 21.wav | mojomills
+173778 | Tape_Slide Guitar 2.wav | mojomills
+173819 | Tape_Slide Guitar 15.wav | mojomills
+173830 | Tape_El Guitar 15.wav | mojomills
+173833 | Tape_El Guitar 12.wav | mojomills
+173835 | Tape_El Guitar 10.wav | mojomills
+173879 | Xylophon_play-melody-C5-loop.wav | toam
+173880 | Xylophon_play-melody-C4-loop.wav | toam
+176044 | Organ Loop | Goup_1
+176451 | Piano key C sharp 6 | Goup_1
+176466 | Piano key G#2 | Goup_1
+176480 | Piano Key B4 | Goup_1
+176492 | Piano Key F5 | Goup_1
+176495 | A piano played in F#6 | Goup_1
+176496 | Piano Key F#7 | Goup_1
+176500 | Piano Key F7 | Goup_1
+176519 | Piano key D7 | Goup_1
+176526 | Piano Key E4 | Goup_1
+176984 | kick_soft_1.wav | Snapper4298
+177006 | 99bpm tama break.wav | Snapper4298
+177793 | 125 tech house drum loop.aif | Louderest
+177794 | 140 break beat drum loop 4.aif | Louderest
+177796 | 140 bpm break beat drum loop 8.aif | Louderest
+178204 | BbMaj.aif | UbikPhonik
+178206 | A7.aif | UbikPhonik
+178210 | C7.aif | UbikPhonik
+178212 | Ddim.aif | UbikPhonik
+178215 | G7.aif | UbikPhonik
+182938 | GtrClass-16f,1s(80)~v03.wav | quartertone
+182961 | GtrClass-00f,5s(45)~v01.wav | quartertone
+182965 | GtrClass-00f,5s(45)~v05.wav | quartertone
+182969 | GtrClass-N5f,6s(35)~v02.wav | quartertone
+182979 | GtrClass-04f,4s(54)~v01.wav | quartertone
+182981 | GtrClass-04f,2s(63)~v05.wav | quartertone
+182996 | GtrClass-04f,5s(49)~v01.wav | quartertone
+183000 | GtrClass-04f,5s(49)~v05.wav | quartertone
+183008 | GtrClass-00f,1s(64)~v05.wav | quartertone
+183011 | GtrClass-00f,2s(59)~v03.wav | quartertone
+183023 | GtCl-FrNz3.wav | quartertone
+183028 | GtrClass-02f,5s(47)~v04.wav | quartertone
+183038 | GtrClass-04f,1s(68)~v04.wav | quartertone
+183040 | GtrClass-04f,2s(63)~v01.wav | quartertone
+183061 | GtrClass-02f,1s(66)~v02.wav | quartertone
+183066 | GtrClass-02f,2s(61)~v02.wav | quartertone
+183071 | GtrClass-07f,1s(71)~v04.wav | quartertone
+183078 | GtrClass-07f,1s(71)~v01.wav | quartertone
+183081 | GtrClass-02f,4s(52)~v03.wav | quartertone
+183084 | GtrClass-02f,3s(57)~v05.wav | quartertone
+183704 | GtClHrm-04f,6s(68)~v05.wav | quartertone
+183726 | GtClHrm-07f,6s(59)~v01.wav | quartertone
+183729 | GtClHrm-07f,5s(64)~v01.wav | quartertone
+183730 | GtClHrm-07f,5s(64)~v02.wav | quartertone
+183746 | GtClHrm-04f,3s(83)~v01.wav | quartertone
+183750 | GtClHrm-04f,3s(83)~v05.wav | quartertone
+183760 | GtClHrm-04f,1s(92)~v05.wav | quartertone
+183770 | GtClHrm-07f,1s(83)~v02.wav | quartertone
+183774 | GtClHrm-07f,3s(74)~v05.wav | quartertone
+183784 | GtClHrm-12f,6s(52)~v04.wav | quartertone
+183795 | GtClHrm-05f,3s(79)~v03.wav | quartertone
+183796 | GtClHrm-05f,3s(79)~v04.wav | quartertone
+183809 | GtClHrm-12f,3s(67)~v05.wav | quartertone
+183815 | GtClHrm-05f,6s(64)~v03.wav | quartertone
+183821 | GtClHrm-05f,5s(69)~v02.wav | quartertone
+184484 | Creepy Organ Loop3.wav | Aeonemi
+185022 | Rum (kick) | casmarrav
+186267 | Hihat 03 | unfa
+186318 | Kick 20 | unfa
+187698 | Acoustic Guitar - Sleepy - end 4 - 127bpm Gm.wav | afrodrumming
+187809 | low piano note.mp3 | sonsdebarcelona
+188021 | Organ Glissando / Rake (130 BPM) | Goup_1
+188640 | Piano Intro | HojnyTomasz
+189586 | ComicEyeBlink.wav | markboylan10
+189595 | Battery 250bpm_9.wav | PsychoticSynthesis
+189943 | bass loop 120 bpm rock eights a.wav | Robinhood76
+190028 | Antiquity Rome 2- Announcement music - Brass & Drums | FK_Prod
+190468 | Church organ music  | FK_Prod
+191170 | Walz01.aiff | cahen
+191628 | jhd_clp_9.wav | DWSD
+195278 | 2_cello_C#2_Db2.wav | flcellogrl
+195542 | 3_cello_ D3_fingeronGstring.wav | flcellogrl
+195851 | beleveds.wav | Corsica_S
+196011 | helandovr.wav | Corsica_S
+196141 | Harmonica 2.wav | BiblicalBricksProductions
+197341 | Accordion Ambience | nicStage
+198621 | fwist.wav | Corsica_S
+198874 | Fanfare | bone666138
+199993 | SD13x03-Pearl-MLP,0Sn-HdC-v12.wav | quartertone
+200124 | SD13x03-Pearl-MLP,0Sn-RS-v04.wav | quartertone
+200144 | SD13x03-Pearl-MLP,0Sn-RS-v01.wav | quartertone
+200155 | SD13x03-Pearl-MLP,LSn-HdE-v05.wav | quartertone
+200209 | SD13x03-Pearl-MLP,LSn-Rm-v10.wav | quartertone
+200526 | SD13x03-Pearl-LP,LSn-HdE-v11.wav | quartertone
+200561 | SD13x03-Pearl-LP,LSn-CS-v05.wav | quartertone
+200724 | SD13x03-Pearl-LP,TSn-HdE-v10.wav | quartertone
+202029 | Notification Chime | hykenfreak
+202187 | sombrepiano.wav | luckylittleraven
+202188 | pianochords.wav | luckylittleraven
+202575 | Xylophone for cartoon (3) | sergeeo
+202581 | Xylophone for cartoon (4) | sergeeo
+202582 | Xylophone for cartoon (9) | sergeeo
+203757 | BasBow_a33.wav | V4cuum
+203782 | BasBow_a02.wav | V4cuum
+203785 | BasBow_a07.wav | V4cuum
+203801 | BasBow_c03.wav | V4cuum
+203803 | BasBow_c05.wav | V4cuum
+203806 | BasBow_c02.wav | V4cuum
+205691 | Pipe Organ C3 note (Residual) | jebb
+205692 | Pipe Organ C3 note (Harmonic) | jebb
+205742 | Pipe Organ F#1 note | jebb
+205743 | Pipe Organ C1 note | jebb
+205822 | organ-C3.wav | xserra
+205846 | Pipe Organ G3 note (Trompette8 stop) | jebb
+207935 | Bassdrum 35 | altemark
+210635 | TamboFlam_05.wav | ahjteam
+210644 | TamboRight_20.wav | ahjteam
+210656 | TamboHit_12.wav | ahjteam
+210669 | TamboRight_09.wav | ahjteam
+210687 | TamboLeft_10.wav | ahjteam
+213504 | DnB Loop 174 BPM | Goup_1
+216911 | horror piano chord.mp3 | Taira Komori
+219164 | Another Piano riff 02 | SouthernUK
+221275 | Popcorn Dream.wav | breyenkatz
+222221 | daluo_34 | ajaysm
+222331 | xiaoluo_35 | ajaysm
+222376 | 20140306_attackloop_120BPM_4_4_Acoustic_Kit_Distorted_loop1a.flac | Jovica
+222378 | 20140306_attackloop_120BPM_4_4_Acoustic_Kit_Distorted_loop1c.flac | Jovica
+222391 | 20140306_attackloop_120BPM_4_4_Acoustic_Kit_Distorted_loop2b.flac | Jovica
+222438 | 20140306_attackloop_120BPM_4_4_Acoustic_Kit_Distorted_loop4m.flac | Jovica
+223146 | plucked harp3.wav | keweldog
+223150 | plucked harp4.wav | keweldog
+223457 | LuckyLittleLoop.flac | copyc4t
+223648 | LuckyLittleHiHatOpenLong.flac | copyc4t
+234421 | drums18b.wav | mitchelk
+234434 | newbeat003a.wav | mitchelk
+238932 | Harmonica. | flosicalcat59
+239653 | BsGr(17f,2s)[55]~v04.wav | quartertone
+239668 | BsGr(02f,1s)[45]~v07.wav | quartertone
+239677 | BsGr(12f,4s)[40]~v02.wav | quartertone
+239681 | BsGr(12f,3s)[45]~v06.wav | quartertone
+239686 | BsGr(12f,3s)[45]~v01.wav | quartertone
+239698 | BsGr(N2f,4s)[26]~v07.wav | quartertone
+239701 | BsGr(11f,2s)[49]~v04.wav | quartertone
+239706 | BsGr(11f,2s)[49]~v07.wav | quartertone
+239726 | BsGr(02f,2s)[40]~v04.wav | quartertone
+239735 | BsGr(05f,2s)[43]~v05.wav | quartertone
+239739 | BsGr(05f,1s)[48]~v07.wav | quartertone
+239752 | BsGr(16f,1s)[59]~v08.wav | quartertone
+239760 | BsGr(11f,1s)[54]~v05.wav | quartertone
+239761 | BsGr(11f,1s)[54]~v04.wav | quartertone
+239767 | BsGr(00f,2s)[38]~v02.wav | quartertone
+239768 | BsGr(00f,2s)[38]~v01.wav | quartertone
+239770 | BsGr(17f,1s)[60]~v02.wav | quartertone
+239782 | BsGr(N5f,4s)[23]~v05.wav | quartertone
+239792 | BsGr(12f,4s)[40]~v04.wav | quartertone
+239823 | BsGr(19f,1s)[62]~v06.wav | quartertone
+239830 | BsGr(02f,3s)[35]~v07.wav | quartertone
+239843 | BsGr(14f,2s)[52]~v02.wav | quartertone
+239850 | BsGr(14f,2s)[52]~v03.wav | quartertone
+239856 | BsGr(14f,2s)[52]~v05.wav | quartertone
+239860 | BsGr(14f,3s)[47]~v05.wav | quartertone
+239861 | BsGr(14f,4s)[42]~v04.wav | quartertone
+239862 | BsGr(14f,4s)[42]~v03.wav | quartertone
+239865 | BsGr(14f,3s)[47]~v08.wav | quartertone
+239869 | BsGr(14f,4s)[42]~v08.wav | quartertone
+239883 | BsGr(16f,4s)[44]~v04.wav | quartertone
+239886 | BsGr(16f,3s)[49]~v05.wav | quartertone
+239981 | BsGr(16f,4s)[44]~v08.wav | quartertone
+240138 | Drum_sample.flac | Zabuhailo
+242160 | cello-phrase.wav | xserra
+242167 | cello-phrase-synthesis.wav | xserra
+246676 | overall quality of single note - flute - F#5 | MTG
+246733 | Cello - C2 - other | MTG
+246766 | Cello - C2 - other | MTG
+246776 | Cello - G2 - other | MTG
+246831 | Cello - D3 - other | MTG
+246832 | Cello - D3 - other | MTG
+246851 | Cello - D3 - other | MTG
+246853 | Cello - D3 - other | MTG
+246858 | Cello - D3 - other | MTG
+246891 | Cello - A3 - other | MTG
+246901 | Cello - A3 - other | MTG
+246919 | Cello - A3 - other | MTG
+246924 | Cello - A3 - other | MTG
+246932 | Cello - A3 - other | MTG
+246968 | overall quality of single note - flute - G5 | MTG
+247017 | overall quality of single note - flute - G5 | MTG
+247042 | overall quality of single note - flute - G6 | MTG
+247047 | overall quality of single note - flute - G4 | MTG
+247052 | overall quality of single note - flute - G6 | MTG
+247060 | overall quality of single note - trumpet - F#5 | MTG
+247077 | overall quality of single note - trumpet - C#4 | MTG
+247078 | overall quality of single note - trumpet - C4 | MTG
+247093 | overall quality of single note - trumpet - D5 | MTG
+247110 | overall quality of single note - trumpet - A3 | MTG
+247119 | overall quality of single note - trumpet - F5 | MTG
+247127 | overall quality of single note - trumpet - A4 | MTG
+247129 | overall quality of single note - trumpet - G4 | MTG
+247130 | overall quality of single note - trumpet - F#4 | MTG
+247135 | overall quality of single note - trumpet - C#4 | MTG
+247138 | overall quality of single note - trumpet - A#3 | MTG
+247143 | overall quality of single note - trumpet - A#5 | MTG
+247151 | overall quality of single note - trumpet - D5 | MTG
+247159 | overall quality of single note - trumpet - F#4 | MTG
+247167 | overall quality of single note - trumpet - A#3 | MTG
+247169 | overall quality of single note - trumpet - G#3 | MTG
+247170 | overall quality of single note - trumpet - G3 | MTG
+247185 | overall quality of single note - trumpet - A4 | MTG
+247192 | overall quality of single note - trumpet - D4 | MTG
+247196 | overall quality of single note - trumpet - A#3 | MTG
+247214 | overall quality of single note - trumpet - A4 | MTG
+247220 | overall quality of single note - trumpet - D#4 | MTG
+247225 | overall quality of single note - trumpet - A#3 | MTG
+247227 | overall quality of single note - trumpet - G#3 | MTG
+247235 | overall quality of single note - trumpet - F5 | MTG
+247236 | overall quality of single note - trumpet - E5 | MTG
+247240 | overall quality of single note - trumpet - C5 | MTG
+247265 | overall quality of single note - trumpet - E5 | MTG
+247273 | overall quality of single note - trumpet - G#4 | MTG
+247281 | overall quality of single note - trumpet - C4 | MTG
+247288 | overall quality of single note - trumpet - A#5 | MTG
+247299 | overall quality of single note - trumpet - B4 | MTG
+247307 | overall quality of single note - trumpet - D#4 | MTG
+247313 | overall quality of single note - trumpet - A3 | MTG
+247314 | overall quality of single note - trumpet - G#3 | MTG
+247319 | overall quality of single note - trumpet - G#5 | MTG
+247323 | overall quality of single note - trumpet - E5 | MTG
+247329 | overall quality of single note - trumpet - A#4 | MTG
+247363 | overall quality of single note - trumpet - C4 | MTG
+247368 | overall quality of single note - trumpet - G3 | MTG
+247370 | overall quality of single note - trumpet - F#3 | MTG
+247374 | overall quality of single note - trumpet - A#3 | MTG
+247395 | overall quality of single note - trumpet - G5 | MTG
+247411 | overall quality of single note - violin - B4 | MTG
+247429 | overall quality of single note - violin - G4 | MTG
+247436 | overall quality of single note - violin - C5 | MTG
+247441 | overall quality of single note - violin - F5 | MTG
+247458 | overall quality of single note - violin - D#6 | MTG
+247484 | overall quality of single note - cello - F3 | MTG
+247489 | overall quality of single note - cello - A#3 | MTG
+247492 | overall quality of single note - cello - C#4 | MTG
+247510 | overall quality of single note - cello - B2 | MTG
+247547 | overall quality of single note - cello - F3 | MTG
+247562 | overall quality of single note - cello - G4 | MTG
+247568 | overall quality of single note - cello - C#4 | MTG
+247570 | overall quality of single note - cello - B3 | MTG
+247575 | overall quality of single note - cello - F#3 | MTG
+247588 | overall quality of single note - cello - F2 | MTG
+247604 | overall quality of single note - violin - G4 | MTG
+247605 | overall quality of single note - violin - G#4 | MTG
+247643 | overall quality of single note - violin - C5 | MTG
+247646 | overall quality of single note - violin - D#5 | MTG
+247739 | overall quality of single note - violin - A#3 | MTG
+247771 | overall quality of single note - violin - F#6 | MTG
+247776 | overall quality of single note - violin - A#3 | MTG
+247808 | overall quality of single note - violin - F#6 | MTG
+247843 | overall quality of single note - violin - E6 | MTG
+247854 | overall quality of single note - violin - C#4 | MTG
+247883 | overall quality of single note - violin - F#6 | MTG
+247889 | overall quality of single note - cello - E2 | MTG
+247909 | overall quality of single note - cello - C4 | MTG
+247937 | overall quality of single note - cello - B2 | MTG
+247949 | overall quality of single note - cello - C2 | MTG
+247971 | overall quality of single note - cello - A#3 | MTG
+248299 | Medium tempo breakbeat with reverb (120 BPM) | druidbloke
+248390 | Clarinet - G6 | MTG
+248394 | Clarinet - D3 | MTG
+248458 | Clarinet - F#4 | MTG
+248462 | Clarinet - A#4 | MTG
+248478 | Clarinet - D6 | MTG
+248483 | Clarinet - G6 | MTG
+248580 | Clarinet - A#3 - bad-pitch-stability-errors | MTG
+248619 | Clarinet - E3 - bad-timbre-stability | MTG
+248676 | Clarinet - F#5 | MTG
+248759 | Clarinet - C6 | MTG
+248809 | Clarinet - F4 - bad-attack-tongue-block | MTG
+248846 | Clarinet - E4 - bad-attack-too-strong | MTG
+248858 | Clarinet - E5 - bad-attack-too-strong | MTG
+248873 | Clarinet - G#6 - bad-attack-too-strong | MTG
+248912 | Clarinet - C#5 - bad-attack-gallo | MTG
+248923 | Clarinet - C6 - bad-attack-gallo | MTG
+249008 | Clarinet - G#5 - bad-richness-pato | MTG
+249063 | Clarinet - F#6 - bad-richness-gaita | MTG
+249107 | Clarinet - G#3 | MTG
+251020 | G3(v4).flac | Project16
+251034 | A1(v4).flac | Project16
+251041 | A2(v2).flac | Project16
+251044 | D2(v2).flac | Project16
+251047 | D3(v2).flac | Project16
+251061 | F#1(v1).flac | Project16
+251076 | C3(v5).flac | Project16
+251092 | A#1(v2).flac | Project16
+251097 | A#1(v5).flac | Project16
+251114 | C#1(v4).flac | Project16
+251119 | F#3(v5).flac | Project16
+251126 | C1(v2).flac | Project16
+251130 | C#3(v5).flac | Project16
+251132 | F#1(v3).flac | Project16
+251136 | G#3(v1).flac | Project16
+251158 | B2(v3).flac | Project16
+251159 | B2(v4).flac | Project16
+251193 | B3(v3).flac | Project16
+251815 | Drum_Hat_Beats.flac | Zabuhailo
+251824 | cello-double-string-C-G.wav | xserra
+251825 | cello-double-string-phrase-2.wav | xserra
+251834 | 1234567_Mixdown.mp3 | GrowingUp
+251848 | BUNG_Guitar.mp3 | GrowingUp
+251859 | CATTLE_Mixdown.mp3 | GrowingUp
+251864 | BREATH ALITTLE_Guitar.mp3 | GrowingUp
+251916 | Electronica Beat 001.wav | Stan_Rech
+252333 | DOGS_Mixdown.mp3 | GrowingUp
+252348 | DR_Mixdown.mp3 | GrowingUp
+252355 | FDG_Mixdown.mp3 | GrowingUp
+252374 | FAT_Mixdown.mp3 | GrowingUp
+252384 | FERNS_Mixdown.mp3 | GrowingUp
+252409 | FORGE_Guitar.mp3 | GrowingUp
+252440 | GATER_Mixdown.mp3 | GrowingUp
+252465 | GREEN_Guitar.mp3 | GrowingUp
+252486 | HOLD ME MY LONLEY_Mixdown.mp3 | GrowingUp
+252504 | SHOT HER DOWN2_Mixdown.mp3 | GrowingUp
+252511 | SOUL SHAKE_Mixdown.mp3 | GrowingUp
+252548 | WHAT THEY SAID ABOUT YOU_Mixdown.mp3 | GrowingUp
+252556 | WINDOW1_Guitar.mp3 | GrowingUp
+252621 | DROOD43_Guitar.mp3 | GrowingUp
+252783 | RANDOMNESS WITH XTRGAMR - I LOVE YOU MY CRAPPY UKULELE.wav | xtrgamr
+253310 | organ chord.wav | kwahmah_02
+253766 | Monochord 02.wav | Jagadamba
+253768 | Monochord 05.wav | Jagadamba
+255677 | Marimba B3 | Samulis
+255678 | Marimba A6 | Samulis
+255686 | Marimba D4 | Samulis
+255689 | Marimba G4 | Samulis
+255690 | Marimba F2 | Samulis
+255691 | Marimba F6 | Samulis
+255692 | Marimba G3 | Samulis
+255693 | Marimba F4 | Samulis
+256506 | mono-distorted-guitar.wav | smart61
+257413 | Relaxing Saxophone | Deatlev
+257629 | flute phrase | TimoRozendal
+262440 | Organ Background Chord Progressions (100 BPM).wav | Xinematix
+265983 | GuitarTrack4.flac | Zabuhailo
+265988 | GuitarTrack5.flac | Zabuhailo
+266446 | short loops 09 03 2015 3.mp3 | B_Lamerichs
+266748 | Short loops 12 03 2015 3.mp3 | B_Lamerichs
+269536 | ViolinLure 064-4mf2.wav | milanvdmeer
+269539 | ViolinLure 064-4mf5.wav | milanvdmeer
+269548 | 140bpm Piano Solo 11.Apr_1.wav | shitefromaheight
+269550 | 140bpm Piano Solo 11.Apr_3.wav | shitefromaheight
+269557 | 140bpm Piano Solo 11.Apr_9.wav | shitefromaheight
+270599 | guitar jingle4.wav | Hoerspielwerkstatt_HEF
+270601 | guitar jingle2.wav | Hoerspielwerkstatt_HEF
+273591 | Harm High Rapid Whas 2.wav | n_audioman
+273592 | Harm Bnd&Rapid Whas.wav | n_audioman
+273593 | Harm rip&bnd 1.wav | n_audioman
+273594 | Harm Rip&bnd3.wav | n_audioman
+273596 | Harm Rip&Bnd Blo.wav | n_audioman
+273597 | Harm. Rift 1.wav | n_audioman
+273598 | Harm rip&bnd2.wav | n_audioman
+275367 | Bass slide.wav | n_audioman
+275891 | Quiet Bass Pinch Harmonics (a).wav | n_audioman
+277613 | PiyanoGizem - E.wav | spidervis
+315691 | Casio 1000P Preset - Brilliant Organ C.wav | acollier123
+315693 | Casio 1000P Preset - Pipe Organ.wav | acollier123
+316995 | Cape Town Guitar (100 Bpm) A.wav | abett
+317000 | Funky Tuna Guitar (90 Bpm) in Gm.wav | abett
+317001 | Funky Tuna Guitar (90 Bpm) in Em.wav | abett
+319471 | East-115-A.wav | visual
+321387 | Sleeping Fairy Loop | rhodesmas
+321825 | Cone Bass Clean.aif | lovesbody
+323221 | semiQ_dnb_dr_001.wav | scale75
+323223 | semiQ_dnb_dr_007.wav | scale75
+323232 | semiQ_dnb_dr_021.wav | scale75
+323233 | semiQ_dnb_dr_022.wav | scale75
+323241 | semiQ_dnb_dr_013.wav | scale75
+323244 | semiQ_dnb_dr_018.wav | scale75
+323246 | semiQ_dnb_dr_016.wav | scale75
+323266 | eardigi_drums_16 | scale75
+323277 | eardigi_drums_4 | scale75
+323278 | eardigi_drums_5 | scale75
+323286 | eardigi_drums_28 | scale75
+323291 | eardigi_drums_9 | scale75
+324053 | b string.wav | Corsica_S
+324057 | guitar chord 01 long.wav | Corsica_S
+324059 | guitar chord 05.wav | Corsica_S
+325012 | TOY_GLOCK-03.wav | kilo one nine
+325015 | TOY_GLOCK-08.wav | kilo one nine
+325017 | TOY_GLOCK-06.wav | kilo one nine
+325019 | TOY_GLOCK-10.wav | kilo one nine
+325023 | TOY_GLOCK-21.wav | kilo one nine
+325024 | TOY_GLOCK-22.wav | kilo one nine
+325025 | TOY_GLOCK-25.wav | kilo one nine
+325028 | TOY_GLOCK-12.wav | kilo one nine
+325031 | TOY_GLOCK-17.wav | kilo one nine
+325032 | TOY_GLOCK-16.wav | kilo one nine
+325035 | TOY_GLOCK-19.wav | kilo one nine
+325373 | Harmonica_3_hole_blow.wav | n_audioman
+325376 | Harmonica_Fast_Rip_Bend 01.wav | n_audioman
+325377 | Harmonica_Bend_Mute 01.wav | n_audioman
+325378 | Harmonica_3_hole_draw.wav | n_audioman
+325379 | Harmonica_Rift_Key_Of_G 03.wav | n_audioman
+325393 | Harmonica_Rhythm 04 (Loopable).wav | n_audioman
+325394 | Harmonica_Rhythm 01 (loopable).wav | n_audioman
+325397 | Harmonica_Rhythm_08 (Loopable).wav | n_audioman
+325398 | Harmonica_Rhythm 02.wav | n_audioman
+325400 | Harmonica_Rip_Shift 01.wav | n_audioman
+328665 | blues_lick_hps_001_harmonic | bzamecnik
+329110 | harmonica_hpsModel.wav | Reincore
+329127 | BluesHipHop_DodgyLoops_Dodgy_C.wav | DodgyLoops
+329128 | ElectroHipHop_DodgyLoops_Dodgy_C.wav | DodgyLoops
+329131 | CaliBounce_DodgyLoops_Dodgy_C.wav | DodgyLoops
+330699 | SMARTIE.wav | troym1
+330751 | 1-3_Hole_Blow_&_Draw_Whole_Notes 01.wav | n_audioman
+330753 | 1-4_Hole_Blow_&_Draw_Chord 01.wav | n_audioman
+330754 | 1-3_Hole_Blow_M.Hohner_C_Harmonica 01.wav | n_audioman
+330755 | Fast_Glassando_Up 01.wav | n_audioman
+330756 | C_harmonica_Blow_&_Draw_Rhythm_10.wav | n_audioman
+330757 | 3_Hole_Draw_Triplets_Harmonica_Hohner_Special_20 01.wav | n_audioman
+330759 | Harmonica_Blow_Draw_Chords_Glassando_Up_&_Down 01.wav | n_audioman
+330765 | Harmonica_Glassando_Rift_Key_Of_C 02.wav | n_audioman
+330766 | Harmonica_Glassando_Key_Of_C 01.wav | n_audioman
+330769 | Harmonica_Rift_13.wav | n_audioman
+330770 | Harmonica_Rift_12.wav | n_audioman
+330771 | Harmonica_Rift_11.wav | n_audioman
+330772 | Harmonica_Rift_Key_Of_C 14.wav | n_audioman
+330868 | mono_copy_toam__orchestral-loop-with-oriental-touch.mp3 | LawrieR
+331053 | C_Harmonica_Rift 10.wav | n_audioman
+331054 | C_Harmonica_Glassando_Up_ 01.wav | n_audioman
+331055 | C_Harmonica_Glassando_Up 02.wav | n_audioman
+332024 | Fairytale (Harp & Chimes) | Slaking_97
+334090 | 140 - Distorted Guitar Riff 1 | madnessxd
+336398 | slide_fretboard.wav | chrisderweg
+338700 | GeneralUserGS with Cowbell | ProjectsU012
+342440 | insane mary jane bass loop 2.wav | mikesh
+348056 | Syn Bass Drum 5.wav | InSintesi
+348275 | Fantasy Orchestra.wav | bigmanjoe
+349515 | Trompeta: Frase con glissando hacia abajo al final con wah wah.wav | rimolvo
+351284 | Incoming call - Marimba ringtone sound | pogmothoin
+351418 | Acoustic Guitar Slap | redafs
+351566 | Game Sound Correct Organic Violin | Bertrof
+354187 | Double Bass - F#1 | MTG
+354189 | Double Bass - G#1 | MTG
+354191 | Double Bass - A#1 | MTG
+354193 | Double Bass - C2 | MTG
+354202 | Double Bass - A2 | MTG
+354208 | Double Bass - D#3 | MTG
+354211 | Double Bass - F#3 | MTG
+354212 | Double Bass - G3 | MTG
+354214 | Double Bass - A3 | MTG
+354215 | Double Bass - A#3 | MTG
+354217 | Double Bass - C4 | MTG
+354221 | Double Bass - E4 | MTG
+354229 | Double Bass - G#1 | MTG
+354250 | Double Bass - F3 | MTG
+354252 | Double Bass - G3 | MTG
+354260 | Double Bass - D#4 | MTG
+354274 | Double Bass - C#2 - pizzicato | MTG
+354279 | Double Bass - G2 - pizzicato | MTG
+354284 | Double Bass - C3 - pizzicato | MTG
+354285 | Double Bass - C#3 - pizzicato | MTG
+354286 | Double Bass - D3 - pizzicato | MTG
+354296 | Double Bass - C4 - pizzicato | MTG
+354322 | Double Bass - A#2 - pizzicato | MTG
+354331 | Double Bass - G3 - pizzicato | MTG
+354334 | Double Bass - A#3 - pizzicato | MTG
+354344 | Flute - B4 - bad-richness | MTG
+354402 | Flute - Asharp5 - bad-richness | MTG
+354434 | Flute - Dsharp5 | MTG
+354564 | Flute - F4 - bad-dynamics | MTG
+354622 | Flute - Dsharp5 - bad-attack | MTG
+354624 | Flute - Fsharp5 | MTG
+354638 | Flute - C4 | MTG
+354664 | Flute - Gsharp4 - bad-dynamics | MTG
+354671 | Flute - D4 | MTG
+354734 | Flute - F major | MTG
+354770 | Flute - F major - bad-articulation-staccato | MTG
+354867 | Flute - G major - bad-dynamics-staccato | MTG
+354987 | Flute - C major - bad-articulation-staccato | MTG
+355089 | Oboe - B4 | MTG
+355090 | Oboe - C5 | MTG
+355098 | Oboe - G#5 | MTG
+355103 | Oboe - C#6 | MTG
+355107 | Oboe - A#3 | MTG
+355117 | Oboe - G#4 | MTG
+355125 | Oboe - E5 | MTG
+355140 | Oboe - C4 - bad-attack-air | MTG
+355148 | Oboe - G#4 - bad-attack-air | MTG
+355167 | Oboe - D#6 - bad-attack-air | MTG
+355175 | Oboe - E4 - bad-attack-tongue | MTG
+355184 | Oboe - D5 - bad-attack-tongue | MTG
+355188 | Oboe - F#5 - bad-attack-tongue | MTG
+355218 | Oboe - F5 - bad-pitch-bad-timbre-notune | MTG
+355227 | Oboe - D6 - bad-pitch-bad-timbre-notune | MTG
+355250 | Oboe - F#5 - bad-dynamics-bad-timbre-bad-pitch | MTG
+355253 | Oboe - A5 - bad-dynamics-bad-timbre-bad-pitch | MTG
+355265 | Oboe - D#4 - bad-richness-too-much-reed | MTG
+355270 | Oboe - G#4 - bad-richness-too-much-reed | MTG
+355277 | Oboe - D#5 - bad-richness-too-much-reed | MTG
+355284 | Oboe - A#5 - bad-richness-too-much-reed | MTG
+355310 | Oboe - F5 - bad-pitch-stability | MTG
+355746 | Violin - C4 - bad-dynamics-crescendo | MTG
+355760 | Violin - G4 - bad-attack | MTG
+355767 | Violin - F4 - bad-richness | MTG
+355830 | Violin - E5 | MTG
+355833 | Violin - Gsharp3 - bad-dynamics | MTG
+355938 | Violin - E5 - bad-timbre | MTG
+355943 | Violin - Dsharp4 - bad-timbre | MTG
+355961 | Violin - E5 - bad-richness | MTG
+355969 | Violin - A5 - bad-dynamics | MTG
+356017 | Violin - G3 - bad-richness | MTG
+356067 | Violin - B4 - bad-pitch | MTG
+356243 | Violin - D major - bad-timbre-staccato | MTG
+356302 | Violin - D major - bad-articulation-staccato | MTG
+356417 | Violin - A major - bad-pitch-dirt-staccato | MTG
+356457 | Clarinet - C4 - bad-pitch-errors | MTG
+356526 | Clarinet - E5 - bad-dynamics-decrescendo | MTG
+356584 | Clarinet - Asharp5 - bad-attack-multiphonic | MTG
+356711 | Clarinet - C5 - bad-richness | MTG
+356721 | Clarinet - E4 - bad-timbre-errors | MTG
+356759 | Clarinet - F5 - bad-pitch-errors | MTG
+356875 | Clarinet - F3 - bad-attack-too-strong | MTG
+356890 | Clarinet - C5 - bad-timbre-errors | MTG
+356960 | Clarinet - Asharp major - bad-pitch-staccato | MTG
+356970 | Clarinet - D natural minor | MTG
+357086 | Clarinet - D natural minor - bad-timbre | MTG
+357119 | Clarinet - Dsharp major | MTG
+357295 | Clarinet - D natural minor - bad-tempo-legato-rhythm | MTG
+357319 | Trumpet - E5 - bad-attack | MTG
+357325 | Trumpet - Fsharp5 - bad-attack | MTG
+357328 | Trumpet - A5 | MTG
+357346 | Trumpet - Csharp4 - bad-timbre-errors | MTG
+357361 | Trumpet - Fsharp5 | MTG
+357362 | Trumpet - Csharp5 - bad-dynamics-errors | MTG
+357378 | Trumpet - Fsharp3 | MTG
+357390 | Trumpet - Gsharp4 | MTG
+357391 | Trumpet - A4 | MTG
+357398 | Trumpet - A4 - bad-pitch | MTG
+357404 | Trumpet - Dsharp4 - bad-pitch | MTG
+357411 | Trumpet - Asharp4 - bad-dynamics-errors | MTG
+357423 | Trumpet - A3 - bad-timbre-errors | MTG
+357438 | Trumpet - Asharp3 - bad-dynamics-errors | MTG
+357460 | Trumpet - D4 - bad-dynamics-tremolo | MTG
+357472 | Trumpet - Gsharp5 - bad-dynamics-tremolo | MTG
+357474 | Trumpet - G4 - bad-dynamics-tremolo | MTG
+357486 | Trumpet - C4 - bad-dynamics-decrescendo | MTG
+357488 | Trumpet - Asharp4 - bad-dynamics-crescendo | MTG
+357489 | Trumpet - G4 - bad-dynamics-crescendo | MTG
+357493 | Trumpet - A3 - bad-dynamics-crescendo | MTG
+357501 | Trumpet - C4 - bad-dynamics-tremolo | MTG
+357502 | Trumpet - B3 - bad-dynamics-tremolo | MTG
+357511 | Trumpet - Dsharp5 - bad-dynamics-decrescendo | MTG
+357513 | Trumpet - Fsharp5 - bad-dynamics-decrescendo | MTG
+357522 | Trumpet - C5 - bad-dynamics-crescendo | MTG
+357554 | Trumpet - D5 - bad-pitch | MTG
+357577 | Trumpet - E4 - bad-attack | MTG
+357581 | Trumpet - A4 - bad-dynamics-decrescendo | MTG
+357589 | Trumpet - Asharp3 | MTG
+357592 | Trumpet - Fsharp3 - bad-dynamics-decrescendo | MTG
+357617 | Trumpet - Csharp natural minor - bad-articulation | MTG
+357676 | Trumpet - Fsharp natural minor | MTG
+357693 | Trumpet - Csharp major | MTG
+357702 | Trumpet - Fsharp natural minor - bad-articulation | MTG
+357708 | Trumpet - Fsharp natural minor - bad-timbre-water | MTG
+357725 | Trumpet - Csharp major - bad-articulation | MTG
+357726 | Trumpet - B natural minor - bad-tempo | MTG
+357736 | Trumpet - Csharp natural minor | MTG
+357740 | Trumpet - Csharp natural minor - bad-tempo | MTG
+357741 | Trumpet - Csharp natural minor - bad-tempo | MTG
+357742 | Trumpet - Csharp natural minor - bad-timbre-water | MTG
+357758 | Trumpet - Fsharp natural minor - bad-articulation | MTG
+357779 | Trumpet - B major - bad-articulation | MTG
+357791 | Trumpet - Asharp major - bad-dynamics | MTG
+357797 | Trumpet - Csharp natural minor - bad-timbre-water | MTG
+357801 | Trumpet - Fsharp natural minor | MTG
+357813 | Trumpet - B natural minor - bad-tempo | MTG
+357849 | Trumpet - Fsharp natural minor - bad-timbre | MTG
+357881 | Trumpet - Csharp natural minor - bad-articulation | MTG
+357883 | Trumpet - Fsharp natural minor | MTG
+357919 | Cello - F3 | MTG
+357983 | Cello - D3 - bad-dynamics | MTG
+358009 | Cello - F2 - bad-dynamics | MTG
+358023 | Cello - G3 - bad-dynamics | MTG
+358029 | Cello - C#4 - bad-dynamics | MTG
+358048 | Cello - A#2 - bad-pitch | MTG
+358054 | Cello - E3 - bad-pitch | MTG
+358112 | Cello - G2 - bad-timbre | MTG
+358122 | Cello - F3 - bad-timbre | MTG
+358123 | Cello - F#3 - bad-timbre | MTG
+358164 | Cello - C4 - bad-richness | MTG
+358171 | Cello - G4 - bad-richness | MTG
+358206 | Cello - G#4 - bad-richness | MTG
+358229 | Cello - A3 | MTG
+358246 | Cello - D#2 - bad-attack | MTG
+358249 | Cello - F#2 - bad-attack | MTG
+358256 | Cello - C#3 - bad-attack | MTG
+358267 | Cello - C4 - bad-attack | MTG
+358275 | Cello - G4 - bad-attack | MTG
+358276 | Cello - G#4 - bad-attack | MTG
+358352 | Cello - E2 - bad-dynamics-tremolo | MTG
+358353 | Cello - B2 - bad-dynamics-tremolo | MTG
+358356 | Cello - Csharp3 - bad-dynamics-tremolo | MTG
+358361 | Cello - E3 - bad-dynamics-crescendo | MTG
+358450 | Sax Alto - G#3 - bad-dynamics | MTG
+358458 | Sax Alto - E4 - bad-dynamics | MTG
+358469 | Sax Alto - D3 - bad-dynamics | MTG
+358514 | Sax Alto - D#5 - bad-dynamics | MTG
+358605 | Sax Alto - F3 - bad-richness bad-timbre bad-pitch | MTG
+358661 | Sax Alto - E5 - bad-pitch bad-dynamics bad-timbre | MTG
+358724 | Sax Alto - D# Major | MTG
+358730 | Sax Alto - G# Major | MTG
+358962 | Sax Alto - A# minor - scale-bad-timbre-legato-minor | MTG
+358965 | Sax Alto - A# Major - scale-bad-timbre-legato | MTG
+359050 | Sax Alto - C minor - scale-bad-articulation-minor | MTG
+359226 | Sax Tenor - G#3 | MTG
+359243 | Sax Tenor - C#5 | MTG
+359334 | Sax Tenor - F4 - bad-pitch bad-timbre | MTG
+359367 | Sax Tenor - F4 - bad-richness | MTG
+359511 | Sax Tenor - A# Major | MTG
+359512 | Sax Tenor - A# Major | MTG
+359567 | Sax Tenor - D Major - scale-bad-pitch-staccato | MTG
+359602 | Sax Tenor - D minor - scale-bad-rithm-staccato-minor-harmonic | MTG
+359703 | Sax Soprano - D#4 - bad-dynamics | MTG
+359739 | Sax Soprano - F#4 - bad-dynamics bad-timbre | MTG
+359859 | Sax Soprano - D#6 - bad-timbre | MTG
+359981 | Sax Baritone - F3 | MTG
+360077 | Sax Baritone - D#2 - bad-dynamics | MTG
+360079 | Sax Baritone - F2 - bad-dynamics | MTG
+360189 | Sax Baritone - F2 - bad-attack | MTG
+360208 | Sax Baritone - D2 - bad-richness | MTG
+360397 | Experimental Kick Loops  (20).wav | BConstructSound
+360401 | Experimental Kick Loops  (3).wav | BConstructSound
+361396 | horn_sforzando_tone_B3.wav | TaranP
+361683 | horncall_strauss_donjuan_Emajor.wav | TaranP
+361688 | horncall_beethoven3_Eflatmajor.wav | TaranP
+362183 | horn_tone_A3.wav | TaranP
+362184 | horn_tone_B2.wav | TaranP
+362185 | horn_tone_Ab3.wav | TaranP
+362187 | horn_tone_G3.wav | TaranP
+362196 | horn_tone_F#3.wav | TaranP
+362204 | horn_fail_wahwah_3.wav | TaranP
+362208 | horn_rip_E4_E5.wav | TaranP
+362209 | horn_rip_C4_Eb5.wav | TaranP
+362279 | Modern 1 - Basic loop | Blockfighter298
+363467 | Roman Marching music loop with happy harp | deleted_user_6109353
+363689 | freepiano10.wav | Noedell
+363692 | freepiano17.wav | Noedell
+365839 | ROMAGNOLI_Marine_2016_2017_fantasticdream.wav | univ_lyon3
+365950 | geldimgördümgerdim.wav | spidervis
+367006 | Piano Loop.mp3 | JungleBean
+368089 | 231341_mono_short_5s.wav | nsauzede
+368148 | Harplove-E221.wav | visual
+368149 | Harplove-E100.wav | visual
+368509 | accordion_DFA.wav | LQ_
+368566 | accordion-dfa_44100.wav | LQ_
+368594 | Electric Piano Loop.mp3 | JungleBean
+368634 | Piano (Raw) | SSS_Samples
+371086 | EllenGuitarTada3.wav | actsofpaint
+371087 | EllenGuitarTada2.wav | actsofpaint
+372336 | F Sharp Double Bass | SSS_Samples
+372372 | G  Sharp Violin Hits | SSS_Samples
+372378 | Guitar Electric Lead 1 | SSS_Samples
+372386 | Electric Guitar C Sharp Straight | SSS_Samples
+372397 | Harp Arpeggio | SSS_Samples
+372403 | Piano decent double speed | SSS_Samples
+372411 | Double Bass Rise 7th | SSS_Samples
+372470 | Piano B + 4th Chord | SSS_Samples
+372474 | Piano Melody 3 | SSS_Samples
+372481 | Piano Run B+5th | SSS_Samples
+372488 | Harp Arpeggio | SSS_Samples
+377341 | HH_Closed_10.wav | SBAudio
+377344 | HH_Closed_01.wav | SBAudio
+377348 | HH_Closed_05.wav | SBAudio
+377378 | Snare_10.wav | SBAudio
+378011 | Slide Guitar 2 | redafs
+378012 | Slide Guitar 1 | redafs
+378144 | Guitar SNR | GioMilko
+382335 | Bim 15.wav | lomographicmusic
+382336 | Bim 04.wav | lomographicmusic
+382342 | Bim 06.wav | lomographicmusic
+382409 | Gomme longue 27 B2.wav | lomographicmusic
+382411 | Gomme longue 25 A#2.wav | lomographicmusic
+382435 | Gomme longue 22 A2.wav | lomographicmusic
+382457 | Extra 09.wav | lomographicmusic
+382478 | Gzzz court 06.wav | lomographicmusic
+382487 | Piano 22 G#4.wav | lomographicmusic
+382497 | Piano 33 C#5.wav | lomographicmusic
+382502 | Piano 14 E4.wav | lomographicmusic
+382513 | Piano 03 A3.wav | lomographicmusic
+382524 | Piano 63 B6.wav | lomographicmusic
+382527 | Piano 62 A#6.wav | lomographicmusic
+382534 | Piano 47 A#5.wav | lomographicmusic
+382537 | Piano 50 B5.wav | lomographicmusic
+382543 | Piano 55 D#6.wav | lomographicmusic
+382632 | safMetaEMPTY_N_110.wav | plagasul
+382793 | dry_snare_rim_02.wav | pjcohen
+382887 | tambourine_shake_01.wav | pjcohen
+383154 | re_frullato_tromba.mp3 | profcalla
+384068 | bassoons-(sect)-loop_test_dry.mp3 | sig_ex
+384069 | bassoon-(solo)-loop_test_dry.mp3 | sig_ex
+387354 | nappe.wav | huggymauve
+387774 | Tambourine 28 | Jagadamba
+394477 | Gamepack1 -Main Horrible finish.wav | Gameloops
+395314 | sound-of-party2.wav | soundhunterjulie
+397021 | Drum rolls6.wav | Jedo
+397025 | Drum rolls9.wav | Jedo
+397914 | Harmonica | supersound23
+399190 | Glockenspiel Brass Rolls | SpiceProgram
+399193 | Balafon2 Bright + Glockenspiel | SpiceProgram
+399197 | Marimba1 Classic Ascending | SpiceProgram
+400591 | Swingin' Compressed Drumloop | akirill
+400697 | Messenger Notification Sound Imitation.wav | Daphne_in_Wonderland
+401692 | guitar-fx5.wav | heitormar
+401707 | Dramatic Organ, B.wav | InspectorJ
+401722 | marimba do re mi fa so.WAV | pogmothoin
+403243 | Hybrid Kick [2] | YellowTree
+404024 | Victory Percussion Music Cue | joshuaempyre
+404915 | Jamaican type rhythm beat.wav | emceeciscokid
+415534 | Guitar strums.m4a | TheScarlettWitch89
+418574 | harder kick hat odd timing 120bpm-05.wav | @realdavidfloat
+418591 | harder kick hat odd timing 120bpm-18.wav | @realdavidfloat
+418745 | kick  hat tinny snare 120bpm01-08.wav | @realdavidfloat
+418748 | hi hat 120bpm01-05.wav | @realdavidfloat
+424786 | Sing in the metro.m4a | barbara.raposo
+425230 | dnb_drumloop_a_4bars_160bpm.wav | eardeer
+425234 | dnb_drumloop_c_4bars_160bpm.wav | eardeer
+425238 | dnb_drumloop_fill_c_2bars_160bpm.wav | eardeer
+426026 | breakbeat_fill_4_3bars_128bpm.wav | eardeer
+426028 | breakbeat_fill_2_3bars_128bpm.wav | eardeer
+426030 | breakbeat_loop_2_4bars_128bpm.wav | eardeer
+426033 | breakbeat_fill_5_3bars_128bpm.wav | eardeer
+426035 | breakbeat_loop_3_4bars_128bpm.wav | eardeer
+426037 | breakbeat_loop_5_4bars_128bpm.wav | eardeer
+426040 | breakbeat_loop_8_4bars_128bpm.wav | eardeer
+429432 | Beat26 (105bpm).wav | Pax11
+431330 | Orchestra Lurking Cue | joshuaempyre
+431634 | DW Kick [2] | YellowTree

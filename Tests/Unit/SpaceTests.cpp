@@ -1,0 +1,572 @@
+// Reading the space from a recording (docs/SPACE.md).
+#include "DSP/Analysis/Rehearsal.h"
+#include "DSP/Analysis/Space/EchoFinder.h"
+#include "DSP/Analysis/Space/SpaceFinder.h"
+#include "DSP/Analysis/Space/SweepFinder.h"
+#include "DSP/Core/MathUtils.h"
+#include "DSP/Core/Random.h"
+#include "DSP/Delay/DelayEngine.h"
+#include "DSP/Delay/PingPongEngine.h"
+#include "DSP/Engine/ParameterMapping.h"
+#include "DSP/Modulation/FlangerEngine.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <map>
+#include <set>
+#include <utility>
+#include <vector>
+
+using namespace zygote::reverb;
+using Catch::Matchers::WithinAbs;
+using Catch::Matchers::WithinRel;
+
+namespace
+{
+constexpr double kFs = space::kRate;
+
+/** Something like speech: bursts of coloured noise and of harmonics with pauses between them, never twice the same. */
+std::vector<float> talk (double seconds, std::uint64_t seed)
+{
+    Random rng (seed);
+    std::vector<float> x ((std::size_t) (seconds * kFs), 0.0f);
+    for (double t = 0.1; t < seconds - 0.4;)
+    {
+        const double length = 0.06 + 0.24 * rng.nextUniform(), level = 0.05 + 0.2 * rng.nextUniform(), pitch = 90.0 * std::exp2 (1.5 * rng.nextUniform());
+        const bool voiced = rng.nextUniform() < 0.6;
+        const double glide = 0.2 * rng.nextBipolar(), dark = 0.3 + 0.6 * rng.nextUniform();
+        double phase = 0.0, low = 0.0;
+        for (int i = 0; i < (int) (length * kFs); ++i)
+        {
+            const double u = i / (length * kFs), envelope = std::sin (kPi * std::pow (u, 0.6));
+            double v = 0.0;
+            if (voiced)
+            {
+                phase += pitch * (1.0 + glide * u) / kFs;
+                for (int h = 1; h <= 30; ++h)
+                    v += std::sin (kTwoPi * h * phase + h * h) / std::pow (h, 0.9);
+                v *= 0.4;
+            }
+            else
+                v = rng.nextGaussian();
+            low += dark * (v - low);
+            x[(std::size_t) (t * kFs) + (std::size_t) i] += (float) (level * envelope * low);
+        }
+        t += length + (rng.nextUniform() < 0.25 ? 0.25 + 0.4 * rng.nextUniform() : 0.02 + 0.08 * rng.nextUniform());
+    }
+    return x;
+}
+
+template <typename Engine>
+space::Recording through (Engine& e, const std::vector<float>& x, double level, double direct = 1.0)
+{
+    space::Recording y;
+    y.stereo = true;
+    for (auto& c : y.channel)
+        c.resize (x.size());
+    for (std::size_t i = 0; i < x.size(); ++i)
+    {
+        double l = 0.0, r = 0.0;
+        e.process (x[i], x[i], l, r);
+        y.channel[0][i] = (float) (direct * x[i] + level * l);
+        y.channel[1][i] = (float) (direct * x[i] + level * r);
+    }
+    return y;
+}
+
+double difference (const std::vector<float>& a, const std::vector<float>& b)
+{
+    double d = 0.0, e = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        d += ((double) a[i] - b[i]) * ((double) a[i] - b[i]);
+        e += (double) b[i] * b[i];
+    }
+    return 10.0 * std::log10 (d / e + 1.0e-30);
+}
+
+/** A dry sound through the whole plug-in with these settings (the rest at their defaults), and `tail` seconds of silence after it. */
+space::Recording played (const std::vector<float>& dry, std::initializer_list<std::pair<int, float>> settings, double tail = 1.0)
+{
+    auto v = params::defaultValues();
+    v[params::modulation] = 0.0f;
+    for (const auto& [index, value] : settings)
+        v[(std::size_t) index] = value;
+    space::Recording x;
+    x.channel[0] = dry;
+    x.channel[0].resize (dry.size() + (std::size_t) (tail * kFs), 0.0f);
+    return rehearse (x, v);
+}
+
+std::vector<std::vector<float>> channelsOf (const space::Recording& x)
+{
+    return x.stereo ? std::vector<std::vector<float>> { x.channel[0], x.channel[1] } : std::vector<std::vector<float>> { x.channel[0] };
+}
+} // namespace
+
+TEST_CASE ("Taking an echo away gives back the recording without it", "[space][echo]")
+{
+    const auto dry = talk (4.0, 1u);
+    space::Echo e;
+    e.level = 0.8;
+    e.feedback = 0.45;
+    e.highCutHz = 5000.0;
+    e.lowCutHz = 120.0;
+    space::Recording wet;
+    if (GENERATE (false, true))
+    {
+        PingPongSettings s;
+        s.input = GENERATE (PingPongInput::LeftFirst, PingPongInput::RightFirst);
+        s.timeS = 0.2371;
+        s.feedback = e.feedback;
+        s.width = 0.7;
+        s.highCutHz = e.highCutHz;
+        s.lowCutHz = e.lowCutHz;
+        PingPongEngine engine;
+        engine.prepare (kFs);
+        engine.setSettings (s);
+        engine.reset();
+        wet = through (engine, dry, e.level);
+        e.kind = space::Echo::Kind::PingPong;
+        e.timeMs[0] = e.timeMs[1] = 1000.0 * s.timeS;
+        e.width = s.width;
+        e.rightFirst = s.input == PingPongInput::RightFirst;
+    }
+    else
+    {
+        DelaySettings s;
+        s.timeLeftS = 0.2;
+        s.timeRightS = 0.3003;
+        s.feedback = e.feedback;
+        s.highCutHz = e.highCutHz;
+        s.lowCutHz = e.lowCutHz;
+        DelayEngine engine;
+        engine.prepare (kFs);
+        engine.setSettings (s);
+        engine.reset();
+        wet = through (engine, dry, e.level);
+        e.kind = space::Echo::Kind::Delay;
+        e.timeMs[0] = 200.0;
+        e.timeMs[1] = 300.3;
+    }
+    CHECK (difference (wet.channel[0], dry) > -12.0);
+    const auto back = space::withoutEcho (wet, e);
+    CHECK (difference (back.channel[0], dry) < -80.0);
+    CHECK (difference (back.channel[1], dry) < -80.0);
+}
+
+TEST_CASE ("An echo of the middle alone goes and leaves the sides as they are", "[space][echo]")
+{
+    const auto dry = talk (4.0, 3u);
+    DelaySettings s;
+    s.timeLeftS = s.timeRightS = 0.2117;
+    s.feedback = 0.55;
+    s.highCutHz = 4500.0;
+    s.lowCutHz = 90.0;
+    DelayEngine engine;
+    engine.prepare (kFs);
+    engine.setSettings (s);
+    engine.reset();
+    auto wet = through (engine, dry, 0.7);
+    Random rng (5u); // what a room adds to the sides, and the echo never saw
+    std::vector<float> side (dry.size());
+    for (std::size_t i = 0; i < side.size(); ++i)
+    {
+        side[i] = (float) (0.02 * rng.nextGaussian());
+        wet.channel[0][i] += side[i];
+        wet.channel[1][i] -= side[i];
+    }
+    space::Echo e;
+    e.kind = space::Echo::Kind::Delay;
+    e.central = true;
+    e.timeMs[0] = e.timeMs[1] = 211.7;
+    e.level = 0.7;
+    e.feedback = s.feedback;
+    e.highCutHz = s.highCutHz;
+    e.lowCutHz = s.lowCutHz;
+    const auto back = space::withoutEcho (wet, e);
+    std::vector<float> middle (dry.size()), rest (dry.size());
+    for (std::size_t i = 0; i < dry.size(); ++i)
+    {
+        middle[i] = 0.5f * (back.channel[0][i] + back.channel[1][i]);
+        rest[i] = 0.5f * (back.channel[0][i] - back.channel[1][i]);
+    }
+    CHECK (difference (middle, dry) < -80.0);
+    CHECK (difference (rest, side) < -80.0);
+}
+
+TEST_CASE ("What the inverse of an echo does to a room beside it is known", "[space][echo]")
+{
+    // Diffuse noise, half a second of it, through the inverse of an echo that never was on it.
+    space::Echo e;
+    const int kind = GENERATE (0, 1, 2);
+    e.kind = kind == 1 ? space::Echo::Kind::PingPong : space::Echo::Kind::Delay;
+    e.central = kind == 2;
+    e.timeMs[0] = 260.0;
+    e.timeMs[1] = kind == 0 ? 390.0 : 260.0;
+    e.level = 0.6;
+    e.feedback = kind == 1 ? 0.7 : 0.5; // (the two ways round a ping-pong interfere: with a high feedback the repeats it leaves last longest)
+    e.highCutHz = 4000.0;
+    e.lowCutHz = 60.0;
+    e.width = 0.8;
+    Random rng (17u);
+    space::Recording x;
+    x.stereo = true;
+    for (auto& c : x.channel)
+    {
+        c.assign ((std::size_t) (4.0 * kFs), 0.0f);
+        for (std::size_t i = 4800; i < 4800 + 24000; ++i)
+            c[i] = (float) (0.1 * rng.nextGaussian());
+    }
+    const auto before = energySteps (x), after = energySteps (space::withoutEcho (x, e));
+    for (int o = 3; o < 7; ++o)
+    {
+        std::vector<double> energy;
+        for (const auto& row : before)
+            energy.push_back (row[(std::size_t) o]);
+        const auto expected = space::energyThroughInverse (energy, e, 62.5 * std::exp2 (o), 256);
+        // In stretches of a tenth of a second, where the repeats lie.
+        for (std::size_t t = 0; t + 19 <= energy.size() / 2; t += 19)
+        {
+            double a = 0.0, b = 0.0, all = 0.0;
+            for (std::size_t k = t; k < t + 19; ++k)
+            {
+                a += after[k][(std::size_t) o];
+                b += expected[k];
+            }
+            for (const double v : energy)
+                all += v;
+            INFO ("octave " << o << ", " << (double) t * 256.0 / kFs << " s: " << a / all << ", expected " << b / all);
+            CHECK (std::abs (a - b) < 0.03 * all + 0.2 * b);
+        }
+    }
+}
+
+TEST_CASE ("The energy of the repeats is known", "[space][echo]")
+{
+    Random rng (23u);
+    std::vector<float> x ((std::size_t) (4.0 * kFs), 0.0f);
+    for (std::size_t i = 4800; i < 4800 + 9600; ++i)
+        x[i] = (float) (0.1 * rng.nextGaussian());
+    DelaySettings s;
+    s.timeLeftS = 0.24;
+    s.timeRightS = 0.36;
+    s.feedback = 0.6;
+    s.highCutHz = 5000.0;
+    s.lowCutHz = 80.0;
+    DelayEngine engine;
+    engine.prepare (kFs);
+    engine.setSettings (s);
+    engine.reset();
+    const auto wet = through (engine, x, 0.7, 0.0);
+    space::Recording dry;
+    dry.stereo = true;
+    dry.channel[0] = dry.channel[1] = x;
+    space::Echo e;
+    e.kind = space::Echo::Kind::Delay;
+    e.timeMs[0] = 240.0;
+    e.timeMs[1] = 360.0;
+    e.level = 0.7;
+    e.feedback = s.feedback;
+    e.highCutHz = s.highCutHz;
+    e.lowCutHz = s.lowCutHz;
+    const auto before = energySteps (dry), after = energySteps (wet);
+    for (int o = 3; o < 7; ++o)
+    {
+        std::vector<double> energy;
+        for (const auto& row : before)
+            energy.push_back (row[(std::size_t) o]);
+        const auto expected = space::energyOfRepeats (energy, e, 62.5 * std::exp2 (o), 256);
+        double a = 0.0, b = 0.0;
+        for (std::size_t t = 0; t < energy.size(); ++t)
+        {
+            a += after[t][(std::size_t) o];
+            b += expected[t];
+        }
+        INFO ("octave " << o);
+        CHECK_THAT (b / a, WithinRel (1.0, 0.1));
+    }
+}
+
+TEST_CASE ("Whether the repeats went through the room is heard", "[space][echo][room]")
+{
+    const bool behind = GENERATE (false, true);
+    const float into = behind ? 60.0f : 0.0f;
+    const auto wet = played (talk (12.0, 31u), { { params::algorithm, 2.0f }, { params::decay, 1.6f }, { params::wet, 0.0f }, { params::earlyLevel, -8.0f }, { params::lateLevel, -8.0f },
+                                                 { params::onDelay, 1.0f }, { params::dlySync, 0.0f }, { params::dlyTimeL, 420.0f }, { params::dlyTimeR, 420.0f }, { params::dlyFeedback, 50.0f },
+                                                 { params::sendIndex (kInputSource, (int) Node::Delay), 100.0f }, { params::sendIndex ((int) Node::Delay, kWetOutput), 60.0f },
+                                                 { params::sendIndex ((int) Node::Delay, (int) Node::EarlyReflections), into }, { params::sendIndex ((int) Node::Delay, (int) Node::LateTail), into } });
+    auto echo = space::findEcho (wet, space::whitened (wet));
+    REQUIRE (echo.found());
+    CHECK (echo.central == ! behind);
+    CHECK_THAT (echo.level, WithinRel (0.6, 0.25));
+    const auto room = space::findRoom (space::withoutEcho (wet, echo), true, nullptr, nullptr, &echo, true);
+    CHECK (echo.throughRoom == behind);
+    CHECK_THAT (room.t60[4], WithinRel (1.6, 0.35)); // (not the 2.8 s of the echo)
+}
+
+TEST_CASE ("A loop, a held note and vibrato are no effects", "[space][echo][sweep]")
+{
+    std::vector<float> x ((std::size_t) (12.0 * kFs));
+    const int kind = GENERATE (0, 1, 2);
+    if (kind == 0) // 1.1 s of talk, over and over
+    {
+        const auto piece = talk (1.6, 11u);
+        for (std::size_t i = 0; i < x.size(); ++i)
+            x[i] = piece[4800 + i % 52800];
+    }
+    double phase = 0.0;
+    for (std::size_t i = 0; i < x.size() && kind > 0; ++i)
+    {
+        const double t = (double) i / kFs;
+        phase += (kind == 2 ? 220.0 * std::exp2 (0.04 * std::sin (kTwoPi * 5.6 * t)) : 220.0) / kFs;
+        for (int h = 1; h < 16; ++h)
+            x[i] += (float) (0.05 * std::sin (kTwoPi * h * phase + h) / h);
+    }
+    space::Recording r;
+    r.channel[0] = x;
+    const auto white = space::whitened (r);
+    CHECK_FALSE (space::findEcho (r, white).found());
+    const auto sweep = space::findSweep (r, white);
+    INFO ((kind == 0 ? "loop" : kind == 1 ? "held note" : "vibrato") << ": centre " << sweep.centreMs << " ms, depth " << sweep.depthMs << " ms, rate " << sweep.rateHz << " Hz, mix " << sweep.mix
+                                                                    << ", feedback " << sweep.feedback << ", simpler " << sweep.simpler);
+    CHECK_FALSE (sweep.found());
+}
+
+TEST_CASE ("A delay on a recording is found with its times, its level and its feedback", "[space][echo]")
+{
+    const auto dry = talk (9.0, 2u);
+    const bool room = GENERATE (false, true);
+    const auto wet = played (dry, { { params::onDelay, 1.0f }, { params::dlySync, 0.0f }, { params::dlyTimeL, 287.4f }, { params::dlyTimeR, 431.1f }, { params::dlyFeedback, 40.0f }, { params::dlyHighCut, 5000.0f },
+                                    { params::sendIndex (kInputSource, (int) Node::Delay), 100.0f }, { params::sendIndex ((int) Node::Delay, kWetOutput), 100.0f }, { params::wet, -8.0f },
+                                    { params::onLate, room ? 1.0f : 0.0f }, { params::onEarly, room ? 1.0f : 0.0f }, { params::decay, 1.2f }, { params::lateLevel, -6.0f }, { params::earlyLevel, -6.0f } });
+    const auto e = space::findEcho (wet, space::whitened (wet));
+    INFO (e.timeMs[0] << " / " << e.timeMs[1] << " ms, level " << e.level << ", feedback " << e.feedback << ", steadiness " << e.steadiness);
+    REQUIRE (e.kind == space::Echo::Kind::Delay);
+    CHECK_THAT (e.timeMs[0], WithinAbs (287.4, 0.05));
+    CHECK_THAT (e.timeMs[1], WithinAbs (431.1, 0.05));
+    CHECK_THAT (e.feedback, WithinAbs (0.40, room ? 0.08 : 0.02));
+    if (! room)
+        CHECK_THAT (e.level, WithinRel (0.398, 0.05));
+}
+
+TEST_CASE ("A flanger on a recording is found with its movement", "[space][sweep]")
+{
+    const auto dry = talk (9.0, 3u);
+    FlangerSettings s;
+    s.manualMs = 3.1;
+    s.depth = 0.6;
+    s.rateHz = 0.43;
+    s.feedback = 0.3;
+    s.mix = 0.7;
+    s.shape = LfoShape::Sine;
+    s.stereoPhase = GENERATE (0.0, 0.25);
+    FlangerEngine engine;
+    engine.prepare (kFs);
+    engine.setSettings (s);
+    engine.reset();
+    auto wet = through (engine, dry, 1.0, 0.0); // (its output holds the direct sound)
+    if (s.stereoPhase == 0.0)
+    {
+        wet.stereo = false;
+        wet.channel[1].clear();
+    }
+    const auto f = space::findSweep (wet, space::whitened (wet));
+    INFO (f.centreMs << " +- " << f.depthMs << " ms, " << f.rateHz << " Hz, mix " << f.mix << ", feedback " << f.feedback << ", sides " << 360.0 * f.stereoPhase << ", clearness " << f.clearness);
+    REQUIRE (f.found());
+    CHECK (f.isFlanger());
+    CHECK_THAT (f.centreMs, WithinAbs (3.1, 0.05));
+    CHECK_THAT (f.depthMs, WithinAbs (1.86, 0.06));
+    CHECK_THAT (f.rateHz, WithinAbs (0.43, 0.005));
+    CHECK_THAT (f.mix, WithinAbs (0.7, 0.08));
+    CHECK_THAT (f.feedback, WithinAbs (0.3, 0.08));
+    CHECK_THAT (std::abs (360.0 * f.stereoPhase), WithinAbs (360.0 * s.stereoPhase, 3.0));
+    // Taken away, little of it is left.
+    CHECK (difference (space::withoutSweep (wet, f).channel[0], dry) < difference (wet.channel[0], dry) - 8.0);
+}
+
+TEST_CASE ("Nothing is found on a dry recording", "[space]")
+{
+    const auto seed = GENERATE (4u, 5u, 6u);
+    space::Recording x;
+    x.channel[0] = talk (9.0, seed);
+    const auto white = space::whitened (x);
+    CHECK_FALSE (space::findEcho (x, white).found());
+    CHECK_FALSE (space::findSweep (x, white).found());
+    space::SpaceFinder finder;
+    const auto f = finder.listen ({ x.channel[0] }, kFs, {});
+    REQUIRE (f.valid);
+    CHECK_FALSE (f.reverberant);
+    INFO ("a room of " << f.room.wetDb << " dB");
+    CHECK (f.room.wetDb < -20.0);
+}
+
+TEST_CASE ("The arrow of time tells when the room answers", "[space][room]")
+{
+    const auto dry = talk (9.0, 7u);
+    const float preDelay = GENERATE (0.0f, 40.0f, 90.0f);
+    const bool stereo = GENERATE (true, false);
+    auto wet = played (dry, { { params::algorithm, 2.0f }, { params::preDelay, preDelay }, { params::decay, 1.0f }, { params::wet, -10.0f } });
+    if (! stereo)
+    {
+        wet.stereo = false;
+        wet.channel[1].clear();
+    }
+    // The truth: a click through the same settings.
+    std::vector<float> click (4800, 0.0f);
+    click[0] = 1.0f;
+    const auto h = played (click, { { params::algorithm, 2.0f }, { params::preDelay, preDelay }, { params::decay, 1.0f }, { params::wet, -10.0f }, { params::dry, -60.0f } }, 0.4);
+    double all = 0.0, sum = 0.0, truth = 0.0;
+    const auto steps = energySteps (h);
+    for (std::size_t t = 1; t < 40; ++t)
+        for (int o = 3; o < 7; ++o)
+            all += steps[t][(std::size_t) o];
+    for (std::size_t t = 1; t < 40 && sum < 0.2 * all; ++t, truth = (double) t * 256.0 / 48.0)
+        for (int o = 3; o < 7; ++o)
+            sum += steps[t][(std::size_t) o];
+    const auto a = space::findArrival (wet);
+    CHECK (a.fromSide == stereo);
+    all = sum = 0.0;
+    double found = 0.0;
+    for (const double e : a.energy)
+        all += e;
+    for (std::size_t k = 0; k < a.energy.size() && sum < 0.2 * all; ++k)
+    {
+        sum += a.energy[k];
+        found = (k + 1) * space::Arrival::kStepMs;
+    }
+    INFO ("a fifth of the energy by " << found << " ms, true " << truth << " ms, clearness " << a.clearness);
+    if (stereo) // (one microphone says it roughly; the copy is listened to in the same way, and there the error cancels)
+        CHECK_THAT (found, WithinAbs (truth, 8.0));
+    else
+        CHECK (a.clearness > 1.0);
+}
+
+TEST_CASE ("The copy of a room rings and answers like the room", "[space][room][plan]")
+{
+    // A recording in a room, its space taken; then a click through both.
+    const auto dry = talk (12.0, 8u);
+    const auto wet = played (dry, { { params::algorithm, 0.0f }, { params::size, 40.0f }, { params::preDelay, 35.0f }, { params::decay, 1.3f }, { params::lowDecay, 1.0f }, { params::highDecay, 0.6f }, { params::wet, -11.0f } });
+    space::SpaceFinder finder;
+    space::Options options;
+    options.neural = GENERATE (true, false);
+    const auto f = finder.listen (channelsOf (wet), kFs, options);
+    REQUIRE (f.valid);
+    REQUIRE (f.reverberant);
+    CHECK (f.room.neural == options.neural);
+    CHECK_FALSE (f.echo.found());
+    CHECK_FALSE (f.sweep.found());
+    const auto p = finder.plan();
+    REQUIRE (p.valid);
+    INFO ((options.neural ? "network" : "rule") << ": match " << p.match << ", decay " << f.room.t60[4] << " s, level " << f.room.wetDb << " dB, pre-delay " << p.preDelayMs << " ms");
+    CHECK (p.match > (options.neural ? 0.9 : 0.75));
+    CHECK_THAT (f.room.t60[4], WithinRel (1.3, options.neural ? 0.12 : 0.25));
+    CHECK_THAT (p.playedT60[4], WithinRel (f.room.t60[4], options.neural ? 0.1 : 0.2));
+
+    // Response against response: decay and level by octave.
+    auto values = params::defaultValues();
+    for (const auto& [index, value] : space::SpaceFinder::values (f, p, {}))
+        values[(std::size_t) index] = value;
+    values[params::dry] = -60.0f;
+    space::Recording click;
+    click.channel[0].assign ((std::size_t) (1.5 * kFs), 0.0f);
+    click.channel[0][0] = 1.0f;
+    const auto copy = energySteps (rehearse (click, values));
+    std::vector<float> one (1, 1.0f);
+    const auto truth = energySteps (played (one, { { params::algorithm, 0.0f }, { params::size, 40.0f }, { params::preDelay, 35.0f }, { params::decay, 1.3f }, { params::lowDecay, 1.0f }, { params::highDecay, 0.6f }, { params::wet, -11.0f }, { params::dry, -60.0f } }, 1.5));
+    for (int o = 2; o < 7; ++o)
+    {
+        double a = 0.0, b = 0.0;
+        for (std::size_t t = 1; t < std::min (copy.size(), truth.size()); ++t)
+        {
+            a += copy[t][(std::size_t) o];
+            b += truth[t][(std::size_t) o];
+        }
+        INFO ("octave " << o << ": " << 10.0 * std::log10 (a / b) << " dB");
+        CHECK (std::abs (10.0 * std::log10 (a / b)) < (options.neural ? 3.0 : 5.0));
+    }
+}
+
+TEST_CASE ("Only what is chosen is set", "[space][plan]")
+{
+    space::Findings f;
+    f.valid = f.reverberant = f.stereo = true;
+    space::Plan p;
+    p.valid = true;
+    p.t60.fill (1.0);
+    p.toneDb.fill (1.0);
+    p.echo.kind = space::Echo::Kind::PingPong;
+    p.echo.timeMs[0] = p.echo.timeMs[1] = 300.0;
+    p.echo.level = 0.5;
+    p.sweep.present = true;
+    p.sweep.centreMs = 12.0;
+    p.sweep.depthMs = 2.0;
+    p.sweep.mix = 0.5;
+    p.sweep.rateHz = 0.5;
+    auto only = [&] (auto member) {
+        space::Choice c { false, false, false, false, false, false, false };
+        c.*member = true;
+        std::set<int> indices;
+        for (const auto& [index, value] : space::SpaceFinder::values (f, p, c))
+        {
+            const auto& s = params::specs()[(std::size_t) index];
+            CHECK (value >= s.min);
+            CHECK (value <= s.max);
+            CHECK (indices.insert (index).second); // (each once)
+        }
+        return indices;
+    };
+    using Choice = space::Choice;
+    CHECK (only (&Choice::tail).count (params::decay) == 1);
+    CHECK (only (&Choice::tail).count (params::algorithm) == 0);
+    CHECK (only (&Choice::tail).count (params::wet) == 0);
+    CHECK (only (&Choice::space).count (params::algorithm) == 1);
+    CHECK (only (&Choice::space).count (params::decay) == 0);
+    CHECK (only (&Choice::width) == std::set<int> { params::width });
+    CHECK (only (&Choice::echo).count (params::ppTime) == 1);
+    CHECK (only (&Choice::echo).count (params::algorithm) == 0);
+    CHECK (only (&Choice::sweep).count (params::choRate) == 1);
+    CHECK (only (&Choice::sweep).count (params::decay) == 0);
+    CHECK (only (&Choice::level).count (params::wet) == 1);
+    // Beside an effect the reverb is narrowed by itself: Width would take the effect too.
+    p.width = 50.0;
+    for (const bool own : { false, true })
+    {
+        p.ownWidth = own;
+        std::map<int, float> set;
+        for (const auto& [index, value] : space::SpaceFinder::values (f, p, {}))
+            set[index] = value;
+        const int gain = params::eqBandIndex ((int) params::EqSlot::Late, 1, params::EqField::Gain), side = params::eqBandIndex ((int) params::EqSlot::Late, 1, params::EqField::Stereo);
+        CHECK (set[params::width] == (own ? 100.0f : 50.0f));
+        CHECK (std::abs (set[gain] - (own ? -6.0f : 1.0f)) < 0.05f);
+        CHECK (set[side] == (own ? (float) (int) EqStereoMode::Side : 0.0f));
+    }
+    p.sweep.centreMs = 3.0; // now a flanger: the whole sound goes through it
+    for (const auto& [index, value] : space::SpaceFinder::values (f, p, {}))
+    {
+        if (index == params::dry)
+            CHECK (value == -60.0f);
+        if (index == params::onFlanger)
+            CHECK (value == 1.0f);
+        if (index == params::onChorus)
+            CHECK (value == 0.0f);
+    }
+}
+
+TEST_CASE ("An analysis that is no longer wanted stops", "[space]")
+{
+    const auto x = talk (12.0, 9u);
+    std::atomic<bool> stop { true };
+    space::SpaceFinder finder;
+    CHECK_FALSE (finder.listen ({ x }, kFs, {}, &stop).valid);
+    CHECK_FALSE (finder.plan (&stop).valid);
+    space::SpaceFinder other;
+    CHECK_FALSE (other.listen ({ std::vector<float> (48000 * 5, 0.0f) }, kFs, {}).valid); // silence
+    CHECK_FALSE (other.listen ({ talk (1.0, 1u) }, kFs, {}).valid);                       // too short
+    CHECK_FALSE (other.listen ({}, kFs, {}).valid);
+}

@@ -55,6 +55,9 @@ juce::String parameterTooltip (const juce::String& id, const juce::String& fallb
         { "choShape", "Shape of the movement. Sample & Hold jumps, with softened steps." },
         { "choStereo", "How far the voices are spread between left and right." },
         { "choFeedback", "Feeds the voices back into the chorus; negative values invert it." },
+        { "choMode", "Ensemble: voices spread across the field, each at a speed of its own. Classic: the chorus of the old boxes, one LFO for all; left and "
+                     "right have the same voices (up to four each), the right side ahead by the Stereo Phase." },
+        { "choPhase", "Classic mode: how far the right side is ahead of the left one. 90 degrees is the usual stereo chorus, 180 the widest." },
         { "flaManual", "Resting point of the sweep: the shortest delay it moves around." },
         { "flaDepth", "How far the sweep moves." },
         { "flaRate", "Speed of the sweep." },

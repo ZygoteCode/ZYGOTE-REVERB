@@ -4,7 +4,7 @@ Questo documento descrive l'architettura del plug-in così come è implementata.
 [MATHEMATICAL_MODEL.md](MATHEMATICAL_MODEL.md); i dettagli per componente in
 [WEAVE_THEORY.md](WEAVE_THEORY.md) (coda), [RING_THEORY.md](RING_THEORY.md) e [FDN_THEORY.md](FDN_THEORY.md) (code dei motori *Classic*), [ROUTING.md](ROUTING.md), [MODULATION.md](MODULATION.md),
 [ALGORITHMS.md](ALGORITHMS.md), [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md), [EQ.md](EQ.md),
-[SMART.md](SMART.md), [CHARACTER.md](CHARACTER.md), [ASSISTANT.md](ASSISTANT.md),
+[SMART.md](SMART.md), [CHARACTER.md](CHARACTER.md), [SPACE.md](SPACE.md), [ASSISTANT.md](ASSISTANT.md),
 [PARAMETERS.md](PARAMETERS.md); il manuale per l'utente è [USER_MANUAL.md](USER_MANUAL.md) (inglese);
 la base bibliografica in
 [RESEARCH.md](RESEARCH.md).
@@ -39,6 +39,7 @@ specifica corrispondono a queste parti del codice:
 | Controlli intelligenti (v0.3, specifica §13) | `SmartProcessor`: ducking a banda piena (ingresso o bus sidechain), guardia dei transienti, de-esser del feed, tamer dei medio-bassi e damping adattivo sul bus wet; `analyseTail` + `TailAnalyzer`: analisi delle risonanze della coda fuori dal thread audio; vedi [SMART.md](SMART.md) |
 | Convoluzione e ibrido (v0.2, motori della specifica §5.4) | `ConvolutionNode`: convoluzione partizionata non uniforme a latenza zero (true stereo), IR sintetiche incorporate, analisi delle IR, modalità ibrida IR + coda FDN accordata; vedi [CONVOLUTION_ENGINE.md](CONVOLUTION_ENGINE.md) |
 | Effect Interaction Matrix | `InteractionMatrix` (ZUEIM): grafo tra i nodi con analisi di stabilità, vedi [ROUTING.md](ROUTING.md) |
+| Ascolto fuori linea (v0.7) | `DSP/Analysis/Space` (Prendi lo spazio), `Advisor` e `TasteFinder` (assistente), `Rehearsal` (il motore che si prova da solo): su fili in sottofondo di `SpaceTaker` e `AssistantSession`, mai sul thread audio; vedi [SPACE.md](SPACE.md) e [ASSISTANT.md](ASSISTANT.md) |
 | Carattere (v0.5) | `VintageConverter` attorno ai nodi EARLY e TAIL, `ReverbGate` sul bus wet; vedi [CHARACTER.md](CHARACTER.md) |
 | Output Reconstruction Engine | dry/wet, larghezza M/S, bassi in mono, EQ wet, guadagni, Cycle Guard e protezione d'uscita, meter |
 

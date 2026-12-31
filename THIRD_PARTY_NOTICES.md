@@ -109,12 +109,59 @@ table above).
 VST is a registered trademark of Steinberg Media Technologies GmbH. The VST 3 SDK interfaces (3.8.0, MIT licence) are
 included in JUCE.
 
+## Training data of the network in "Take the space"
+
+The small network inside the plug-in (the *ear*, docs/SPACE.md section 5) was trained by this project. No recording is distributed, neither with
+the plug-in nor in this repository. Its weights were learned from dry recordings of the collections below, placed in rooms computed on the fly
+(Research/Python/space); no measured room was used.
+
+| Collection | Licence | Attribution |
+|---|---|---|
+| CSTR VCTK Corpus 0.92 | CC BY 4.0 | J. Yamagishi, C. Veaux, K. MacDonald, University of Edinburgh, CSTR, https://doi.org/10.7488/ds/2645 |
+| TSP Speech Database | BSD style, below | P. Kabal, McGill University |
+| LibriVox, pieces of read books in 17 languages | public domain | the volunteers of LibriVox, https://librivox.org |
+| VocalSet 1.1 | CC BY 4.0 | J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo, https://zenodo.org/records/1442513 |
+| GuitarSet, microphone recordings | CC BY 4.0 | Xi, Bittner, Pauwels, Ye, Bello, https://zenodo.org/records/3371780 |
+| TinySOL | CC BY 4.0 | Cella, Ghisi, Lostanlen, Lévy, Fineberg, Maresz, https://zenodo.org/records/3685367 |
+| FSD50K, musical instruments, clips under CC0 | CC0 1.0 | Fonseca, Favory, Pons, Font, Serra, https://zenodo.org/records/4060432; Freesound contributors |
+| FSD50K, musical instruments, clips under CC BY | CC BY 3.0 | the authors of the clips, one by one, in [docs/datasets/fsd50k_authors.txt](docs/datasets/fsd50k_authors.txt) |
+
+Changes: the recordings were cut, levelled, joined with pauses, given repeats and computed rooms. Licence of the TSP Speech Database:
+
+```
+Copyright (c) 2018 Peter Kabal
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation and/or
+other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+OF SUCH DAMAGE.
+```
+
 ## Development-only tools (not distributed with the plug-in)
 
 | Tool | Version | Licence |
 |---|---|---|
 | Catch2 (tests) | 3.16.1 | BSL-1.0 |
 | NumPy, SciPy, Matplotlib (measurement harness) | 2.4.6, 1.17.1, 3.11.2 | BSD-3-Clause, BSD-3-Clause, PSF-based (Matplotlib licence) |
+| PyTorch (training) | 2.14.1 | BSD-3-Clause |
 
 ## Own implementations
 

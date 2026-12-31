@@ -24,6 +24,18 @@ target_link_libraries(zygote_reverb_render PRIVATE zygote_reverb_dsp)
 zygote_apply_compiler_options(zygote_reverb_render)
 set_target_properties(zygote_reverb_render PROPERTIES FOLDER "ZYGOTE")
 
+# zygote_reverb_space: what "Take the space" reads from recordings, for the measurements.
+add_executable(zygote_reverb_space SpaceTool/Main.cpp)
+target_link_libraries(zygote_reverb_space PRIVATE zygote_reverb_dsp)
+zygote_apply_compiler_options(zygote_reverb_space)
+set_target_properties(zygote_reverb_space PROPERTIES FOLDER "ZYGOTE")
+
+# zygote_reverb_advise: what the assistant proposes for recordings, for the measurements.
+add_executable(zygote_reverb_advise AdvisorTool/Main.cpp)
+target_link_libraries(zygote_reverb_advise PRIVATE zygote_reverb_dsp)
+zygote_apply_compiler_options(zygote_reverb_advise)
+set_target_properties(zygote_reverb_advise PROPERTIES FOLDER "ZYGOTE")
+
 # zygote_reverb_perf: CPU cost of the engine.
 add_executable(zygote_reverb_perf PerfTool/Main.cpp)
 target_link_libraries(zygote_reverb_perf PRIVATE zygote_reverb_dsp)
